@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hearts of Jihad</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1712; color: #e8dcc0; font-family: system-ui, sans-serif; }
+      #app { position: fixed; inset: 0; }
+      .hud { background: rgba(27,23,18,.86); border: 1px solid #5a4a2e; border-radius: 6px; user-select: none; }
+      #top { position: fixed; top: 10px; left: 10px; padding: 7px 12px; font-size: 14px; display: flex; gap: 14px; align-items: center; }
+      #players { position: fixed; top: 58px; left: 10px; padding: 6px 12px; font-size: 13px; display: none; }
+      #players .p { display: flex; gap: 10px; align-items: baseline; margin: 2px 0; } #players .p b { min-width: 58px; } #players .out { opacity: .45; text-decoration: line-through; }
+      #top .dim, .dim { opacity: .65; font-size: 12px; }
+      #speed button { margin-left: 3px; }
+      #hero { position: fixed; bottom: 10px; left: 10px; padding: 6px 12px; font-size: 13px; display: none; gap: 10px; align-items: center; }
+      .emb { display: inline-flex; align-items: center; justify-content: center; min-width: 54px; height: 54px; padding: 0 6px; box-sizing: border-box; border-radius: 50%; border: 2px solid #f2c230; background: radial-gradient(circle, #2c3d3a, #14201f); color: #f2e3b0; font: 700 17px/1.1 "Amiri", "Noto Naskh Arabic", "Geeza Pro", "Arabic Typesetting", serif; text-align: center; direction: rtl; }
+      #picker { position: fixed; inset: 0; background: rgba(14,12,9,0.94); display: none; flex-direction: column; align-items: center; justify-content: safe center; gap: 14px; z-index: 50; padding: 20px; overflow: auto; }
+      #picker h2 { margin: 0; font-weight: 600; letter-spacing: 1px; } #picker .grid { display: grid; grid-template-columns: repeat(3, minmax(190px, 240px)); gap: 10px; }
+      #picker .card { text-transform: none; display: flex; gap: 10px; align-items: center; text-align: left; padding: 10px; cursor: pointer; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.18); border-radius: 8px; color: inherit; font: inherit; }
+      #picker .maps { display: grid; grid-template-columns: repeat(3, minmax(190px, 240px)); gap: 10px; } #picker .mapcard.on { border-color: #f2c230; background: rgba(242,194,48,0.18); }
+      #picker h3 { margin: 4px 0 0; font-weight: 600; opacity: .8; font-size: 14px; letter-spacing: 1px; text-transform: uppercase; }
+      #picker .counts { display: flex; gap: 8px; } #picker .cnt { min-width: 44px; justify-content: center; font-size: 18px; } #picker .cnt.on { border-color: #f2c230; background: rgba(242,194,48,0.18); }
+      #picker .seats { display: grid; grid-template-columns: repeat(3, minmax(210px, 260px)); gap: 10px; } #picker .seat { display: flex; flex-direction: column; gap: 6px; padding: 10px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.18); border-radius: 8px; font-size: 13px; }
+      #picker .seat label { display: flex; justify-content: space-between; gap: 8px; align-items: center; } #picker .seat select { background: #2a241b; color: #f2e3b0; border: 1px solid rgba(255,255,255,0.25); border-radius: 4px; padding: 3px 4px; max-width: 150px; } #picker .seat small { opacity: .65; }
+      #picker .start { justify-content: center; font-size: 18px; padding: 10px 40px; background: rgba(242,194,48,0.22); border-color: #f2c230; }
+      #picker .online { display: flex; gap: 8px; align-items: center; } #picker input { background: #2a241b; color: #f2e3b0; border: 1px solid rgba(255,255,255,0.25); border-radius: 6px; padding: 8px 10px; font: inherit; }
+      #picker .mini { padding: 3px 8px; font-size: 12px; justify-content: center; } #picker a.start { text-decoration: none; color: inherit; }
+      #gear { position: fixed; top: 10px; right: 10px; z-index: 70; width: 36px; height: 36px; font-size: 18px; padding: 0; border-radius: 8px; cursor: pointer; background: rgba(20,17,12,0.85); color: #f2e3b0; border: 1px solid rgba(255,255,255,0.25); }
+      #settings { display: none; position: fixed; inset: 0; z-index: 80; background: rgba(8,6,4,0.75); align-items: center; justify-content: center; }
+      #settings .box { position: relative; width: min(640px, 92vw); max-height: 88vh; overflow: auto; background: #1d1912; border: 1px solid rgba(255,255,255,0.25); border-radius: 10px; padding: 16px 20px; color: #f2e3b0; }
+      #settings h2 { margin: 0 0 6px; } #settings h3 { margin: 14px 0 6px; font-size: 13px; letter-spacing: 1px; text-transform: uppercase; opacity: .75; } #settings .x { position: absolute; top: 8px; right: 10px; width: 30px; height: 30px; font-size: 20px; }
+      #settings .keys { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
+      #settings .term { height: 160px; overflow: auto; margin: 0; padding: 8px 10px; background: #0d0b08; border: 1px solid rgba(255,255,255,0.18); border-radius: 6px; font: 12px/1.5 ui-monospace, Menlo, monospace; color: #9be8a8; white-space: pre-wrap; }
+      #settings .termform { display: flex; gap: 6px; align-items: center; margin-top: 6px; font-family: ui-monospace, Menlo, monospace; } #settings .termform input { flex: 1; background: #0d0b08; color: #9be8a8; border: 1px solid rgba(255,255,255,0.18); border-radius: 6px; padding: 7px 9px; font: inherit; }
+      #selbar { display: none; position: fixed; bottom: 78px; left: 10px; display: flex; flex-direction: column; gap: 5px; padding: 6px; } #selbar button { text-align: left; }
+      #picker .card:hover { background: rgba(242,194,48,0.14); border-color: #f2c230; } #picker .card small { display: block; opacity: .7; margin-top: 2px; font-size: 11px; }
+      #panel { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); padding: 8px 12px; min-width: 260px; max-width: 560px; font-size: 13px; display: none; }
+      #panel .qbar { height: 8px; border-radius: 4px; background: rgba(255,255,255,0.15); overflow: hidden; margin: 2px 0 6px; } #panel .qbar i { display: block; height: 100%; width: 0; background: #6fc3ff; }
+      #panel .sum { margin-bottom: 6px; font-weight: 600; }
+      #panel .row { display: flex; gap: 5px; margin: 5px 0; } #panel .wrap { flex-wrap: wrap; }
+      button { background: #2f271b; color: #e8dcc0; border: 1px solid #5a4a2e; border-radius: 4px; padding: 3px 9px; cursor: pointer; font-size: 12px; text-transform: capitalize; }
+      button i { opacity: .7; font-style: normal; margin-left: 3px; }
+      button:hover:not(:disabled) { border-color: #f2c230; } button.on { background: #7a5a1e; border-color: #f2c230; } button:disabled { opacity: .4; cursor: default; }
+      #minimap { position: fixed; right: 10px; bottom: 10px; width: 180px; height: 180px; border: 2px solid #5a4a2e; border-radius: 4px; background: #000; cursor: crosshair; }
+      #help { position: fixed; top: 54px; right: 10px; padding: 6px 10px; font-size: 11px; opacity: .8; max-width: 300px; line-height: 1.5; }
+      #toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); background: rgba(27,23,18,.92); border: 1px solid #f2c230; padding: 6px 14px; border-radius: 6px; opacity: 0; transition: opacity .25s; pointer-events: none; font-size: 13px; }
+      #banner { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.55); text-align: center; }
+      #banner h1 { font-size: 64px; margin: 0 0 16px; color: #f2c230; text-shadow: 0 3px 12px #000; } #banner button { font-size: 16px; padding: 8px 20px; }
+        .coin{display:inline-block;width:.95em;height:.95em;border-radius:50%;vertical-align:-1px;background:radial-gradient(circle at 35% 30%,#fff3a8,#f2c230 45%,#b8860b);box-shadow:0 0 0 1px #8a6508 inset}
+  </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="top" class="hud"><div id="res">Loading…</div><div id="speed"><button data-s="1">1x</button><button data-s="2">2x</button><button data-s="4">4x</button><button data-s="8">8x</button></div></div>
+    <div id="players" class="hud"></div>
+    <div id="panel" class="hud"></div>
+    <div id="hero" class="hud"></div>
+    <div id="selbar" class="hud"><button data-a="sel" data-v="military">⚔ All soldiers <i>E</i></button><button data-a="sel" data-v="settlers">⛏ All settlers <i>V</i></button><button data-a="sel" data-v="idle">💤 Idle settlers <i>I</i></button></div>
+    <div id="picker"></div>
+    <button id="gear" title="Settings">⚙</button>
+    <div id="settings"></div>
+    <div id="netstatus" class="hud" style="display:none;position:fixed;top:60px;left:50%;transform:translateX(-50%);padding:6px 14px;color:#ffb199"></div>
+    <canvas id="minimap"></canvas>
+    <div id="help" class="hud">Drag: select (double-click: all of a kind) · Right-click or Shift+click: move/attack/chop/mine (drag sets facing) · Ctrl+click adds to selection · E soldiers · V settlers · I idle · 1-2 formation (line, square) · C attack (click target) · F torch · Q commander ability · U unload boat / leave pyramid · X stop · WASD pan · Wheel zoom · H home · Tab switch view</div>
+    <div id="toast"></div>
+    <div id="banner"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

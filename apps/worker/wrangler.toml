@@ -1,0 +1,24 @@
+name = "heartsofjihad"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+# Live at https://cordobatech.ca/jihad (zone must be on this Cloudflare account). Everything else on the
+# domain keeps going to the main site; only this path prefix reaches the game.
+routes = [
+  { pattern = "cordobatech.ca/jihad", zone_name = "cordobatech.ca" },
+  { pattern = "cordobatech.ca/jihad/*", zone_name = "cordobatech.ca" },
+]
+
+[assets]
+directory = "../client/dist"
+binding = "ASSETS"
+# The Worker runs first so it can strip the /jihad prefix before static files are looked up.
+run_worker_first = true
+
+[[durable_objects.bindings]]
+name = "ROOM"
+class_name = "RoomDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomDO"]

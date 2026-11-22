@@ -1,0 +1,15 @@
+{
+  "name": "@hoj/assets",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node src/toon/gen.mjs",
+    "check": "tsx src/check.ts",
+    "check-model": "tsx src/check-model.ts",
+    "models": "tsx src/build-models.ts"
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "^2.6.2"
+  }
+}

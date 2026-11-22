@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Style: Pixel Art</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark}
+body{margin:0;background:#15130f;color:#e8dcc0;font:14px/1.45 system-ui,sans-serif}
+header{padding:16px 20px 6px;max-width:820px}
+h1{margin:0 0 4px;font-size:22px;letter-spacing:.5px}
+ul{margin:6px 0 10px;padding-left:18px;color:#cdbf9f}
+li b{color:#f0d68a}
+.bar{padding:0 20px 10px;display:flex;gap:8px;align-items:center}
+button{background:#2b261c;color:#e8dcc0;border:1px solid #5a4e36;padding:5px 14px;cursor:pointer;border-radius:3px}
+button.on{background:#6b5a2c;border-color:#e0c060}
+canvas{display:block;margin:0 20px 14px;width:800px;height:600px;image-rendering:pixelated;border:1px solid #3a3223;max-width:calc(100vw - 40px)}
+</style></head><body>
+<header>
+<h1>Style 1 · Pixel Art (AoE2 / Warcraft 2)</h1>
+<ul>
+<li><b>Pro:</b> chunky, flat-shaded sprites sit naturally on a soft terrain; strong silhouettes and instantly readable team colour.</li>
+<li><b>Pro:</b> cheap and fully code-generated (about 27 colours, 1 px outlines), so animation and new units are easy to add.</li>
+<li><b>Con:</b> hard pixel edges clash a little with the smooth painterly ground; sprites need integer upscales to stay crisp (1.4x is slightly uneven).</li>
+</ul></header>
+<div class="bar"><span>Team:</span><button id="tr" class="on">Red</button><button id="tb">Blue</button></div>
+<canvas id="a" width="800" height="600"></canvas>
+<canvas id="b" width="800" height="600"></canvas>
+<script>
+const S=1.4, FPS={idle:2.5,walk:11,attack:8};
+let team='red';
+const bg=new Image(); bg.src='/demos/terrain-bg.jpg';
+const imgs={}; let man;
+const load=src=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.src=src});
+async function init(){
+  man=await (await fetch('manifest.json')).json();
+  const jobs=[];
+  for(const t of ['red','blue']){
+    for(const u in man.units) jobs.push(load(`${u}_${t}.png`).then(i=>imgs[u+t]=i));
+    for(const b in man.buildings) jobs.push(load(`${b}_${t}.png`).then(i=>imgs[b+t]=i));
+  }
+  jobs.push(new Promise(r=>bg.complete?r():bg.onload=r));
+  await Promise.all(jobs); requestAnimationFrame(loop);
+}
+function frame(ctx,unit,dir,anim,f,x,y,flip){
+  const m=man.units[unit]; const row=m.dirs.indexOf(dir)*3+m.anims.indexOf(anim);
+  const n=m.frames[anim]; f=((f%n)+n)%n;
+  const w=m.fw*S,h=m.fh*S, dx=Math.round(x-m.ax*S), dy=Math.round(y-m.ay*S);
+  const img=imgs[unit+team];
+  if(flip){ctx.save();ctx.translate(Math.round(x),0);ctx.scale(-1,1);ctx.drawImage(img,f*m.fw,row*m.fh,m.fw,m.fh,Math.round(-m.ax*S),dy,Math.round(w),Math.round(h));ctx.restore();}
+  else ctx.drawImage(img,f*m.fw,row*m.fh,m.fw,m.fh,dx,dy,Math.round(w),Math.round(h));
+}
+function building(ctx,name,x,y){const m=man.buildings[name];ctx.drawImage(imgs[name+team],Math.round(x-m.ax*S),Math.round(y-m.ay*S),Math.round(m.w*S),Math.round(m.h*S));}
+function label(ctx,t,x,y,c='#fff'){ctx.font='11px system-ui';ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillText(t,x+1,y+1);ctx.fillStyle=c;ctx.fillText(t,x,y);}
+const cols=[['idle','E',0],['idle','S',0],['idle','N',0],['walk','E',0],['walk','S',0],['walk','N',0],['walk','E',1],['attack','E',0],['attack','S',0],['attack','N',0]];
+const rowsDef=[['settler',122],['infantry',228],['archer',334],['cavalry',446]];
+const a=document.getElementById('a').getContext('2d'), b=document.getElementById('b').getContext('2d');
+a.imageSmoothingEnabled=b.imageSmoothingEnabled=false;
+// marching squad
+const squad=[['cavalry',0,0],['cavalry',0,34],['infantry',-60,-6],['infantry',-60,22],['infantry',-90,8],['infantry',-90,38],['archer',-130,0],['archer',-130,28],['settler',-165,12],['archer',-165,40]].map((s,i)=>({u:s[0],ox:s[1]*1.4,oy:s[2]*1.5}));
+function loop(ts){
+  const t=ts/1000;
+  a.drawImage(bg,0,0); b.drawImage(bg,0,0);
+  // stage A
+  const cw=76;
+  cols.forEach((c,i)=>{ if(rowsDef[0]) label(a,(c[0]+' '+(c[2]?'W':c[1])),14+i*cw,50,'#ffe9a8'); });
+  for(const [u,gy] of rowsDef){
+    cols.forEach((c,i)=>{
+      const [anim,dir,fl]=c; frame(a,u,dir,anim,Math.floor(t*FPS[anim]),48+i*cw,gy+(u==='cavalry'?0:0),fl);
+    });
+    label(a,u,6,gy-(u==='cavalry'?82:58),'#fff');
+  }
+  // stage B: buildings
+  building(b,'citadel',150,200); label(b,'citadel 3x3',100,222);
+  building(b,'barracks',380,190); label(b,'barracks 2x2',335,212);
+  building(b,'tower',540,170); label(b,'archer tower 1x1',505,192);
+  for(const [x,y] of [[620,150],[650,166],[690,148],[730,170],[765,152]]) b.drawImage(imgs['tree'+team],Math.round(x-man.buildings.tree.ax*S),Math.round(y-man.buildings.tree.ay*S),Math.round(man.buildings.tree.w*S),Math.round(man.buildings.tree.h*S));
+  label(b,'conifer',630,186);
+  // a few units standing next to the buildings
+  frame(b,'infantry','S','idle',Math.floor(t*2.5),310,215);
+  frame(b,'archer','S','attack',Math.floor(t*8),435,230);
+  frame(b,'settler','E','attack',Math.floor(t*8),590,230);
+  // squad
+  const lane=315, period=1100, sp=42;
+  const base=((t*sp)%period)-150;
+  const items=squad.map(s=>({s,x:base+s.ox+250,y:lane+s.oy})).concat(squad.map(s=>({s,x:(period-(t*sp)%period)+s.ox*-1-100,y:lane+s.oy+110,w:true})));
+  items.sort((p,q)=>p.y-q.y);
+  label(b,'marching squad (10 units, east then west)',14,262);
+  for(const it of items){
+    const dx=it.w?-1:1; let wx=it.x; if(it.w) wx=(period-(t*sp)%period)-150-it.s.ox+250;
+    frame(b,it.s.u,'E','walk',Math.floor(t*FPS.walk)+Math.round(it.s.ox/9)+(it.s.oy>20?3:0),Math.round(it.w?wx:it.x),it.y,!!it.w);
+  }
+  requestAnimationFrame(loop);
+}
+function setTeam(t){team=t;document.getElementById('tr').classList.toggle('on',t==='red');document.getElementById('tb').classList.toggle('on',t==='blue');}
+document.getElementById('tr').onclick=()=>setTeam('red');document.getElementById('tb').onclick=()=>setTeam('blue');
+init();
+</script></body></html>

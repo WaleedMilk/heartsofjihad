@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ink &amp; Watercolour - art style demo</title>
+<style>
+  :root { --paper:#efe6cf; --ink:#3a2a1d; --muted:#7a6650; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#d9ceb2; color:var(--ink); font:15px/1.45 Georgia, 'Times New Roman', serif; }
+  main { max-width: 840px; margin: 0 auto; padding: 22px 20px 60px; }
+  h1 { margin:0 0 4px; font-size:30px; letter-spacing:.3px; }
+  h1 small { font-size:15px; color:var(--muted); font-weight:normal; font-style:italic; }
+  ul { margin:8px 0 14px; padding-left:20px; }
+  li { margin:2px 0; }
+  .pro::marker { color:#4d7a3d; content:'+ '; } .con::marker { color:#a8452f; content:'\2212  '; }
+  .bar { display:flex; gap:8px; align-items:center; margin:10px 0 14px; font-family: system-ui, sans-serif; font-size:13px; }
+  button { font:inherit; padding:5px 12px; border:1px solid #8b7655; background:var(--paper); color:var(--ink); border-radius:4px; cursor:pointer; }
+  button.on { background:#3a2a1d; color:#f5ecd5; }
+  h2 { font-size:15px; margin:20px 0 6px; font-style:italic; color:var(--muted); font-weight:normal; border-bottom:1px solid #b8a984; }
+  canvas { display:block; width:800px; max-width:100%; border:1px solid #8b7655; margin-bottom:6px; image-rendering:auto; }
+  .wrap { overflow-x:auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ink &amp; Watercolour <small>storybook / hand-painted map style</small></h1>
+  <ul>
+    <li class="pro">Washed fills with a sepia ink line melt into the painterly ground yet stay readable: tools, shields and bows pop at 36 px.</li>
+    <li class="pro">Team colour lives in large pigment areas (tunics, shields, banners, saddle cloths), so red vs blue reads instantly.</li>
+    <li class="con">Wobbly line and paper grain turn muddy in dense crowds and under ~30 px; fully procedural, so it won't match the flat vector conifers perfectly.</li>
+  </ul>
+  <div class="bar"><span>Team:</span>
+    <button data-team="red" class="on">Red</button><button data-team="blue">Blue</button><button data-team="both">Both</button>
+  </div>
+  <div id="rows"></div>
+  <h2>Buildings and tree (citadel 3x3, barracks 2x2, archer tower 1x1) at game scale</h2>
+  <div class="wrap"><canvas id="bld"></canvas></div>
+  <h2>Marching squad (10 mixed units) on the real terrain</h2>
+  <div class="wrap"><canvas id="squad"></canvas></div>
+</main>
+<script>
+const Z = 1.4, SC = 2;                 // game zoom; sprites are baked at 2x
+const DPR = Math.max(1, window.devicePixelRatio || 1);
+const DIRS = ['east','south','north'], ANIMS = ['idle','walk','attack'], UNITS = ['settler','infantry','archer','cavalry'];
+let team = 'red', meta, imgs = {}, bg;
+const FPS = { idle: 1.7, walk: 9, attack: 7 };
+
+const load = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+function mk(canvas, w, h) {
+  canvas.width = w * DPR; canvas.height = h * DPR; canvas.style.height = h + 'px'; canvas.style.aspectRatio = w + '/' + h;
+  const c = canvas.getContext('2d'); c.scale(DPR, DPR); c.imageSmoothingQuality = 'high'; return c;
+}
+function backdrop(c, w, h, sy) {                     // terrain-bg crop, mirror tiled to hide seams
+  const sx = 470, sw = 250; let i = 0;
+  for (let x = 0; x < w; x += sw, i++) {
+    c.save();
+    if (i % 2) { c.translate(x + sw, 0); c.scale(-1, 1); c.drawImage(bg, sx, sy, sw, h, 0, 0, sw, h); }
+    else c.drawImage(bg, sx, sy, sw, h, x, 0, sw, h);
+    c.restore();
+  }
+}
+function unitImg(u, a, d, t) { return imgs[`${u}_${a}_${d}_${t}`]; }
+function drawUnit(c, u, a, dir, t, x, y, time, phase = 0) {   // (x,y) = feet anchor
+  const M = meta.units[u], n = M.anims[a].frames;
+  const mirror = dir === 'west', d = mirror ? 'east' : dir;
+  const f = Math.floor(time * FPS[a] + phase) % n;
+  const im = unitImg(u, a, d, t), W = M.W * SC, H = M.H * SC, k = Z / SC;
+  c.save(); c.translate(x, y);
+  if (mirror) c.scale(-1, 1);
+  c.drawImage(im, f * W, 0, W, H, -M.ax * Z, -M.ay * Z, M.W * Z, M.H * Z);
+  c.restore();
+}
+function drawStatic(c, name, t, x, y) {
+  const M = meta.statics[name], im = imgs[`${name}_${M.teams ? t : 'x'}`];
+  c.drawImage(im, x - M.ax * Z, y - M.ay * Z, M.W * Z, M.H * Z);
+}
+
+// ---------- rows
+const rowDefs = [['idle','east'],['walk','east'],['attack','east'],['idle','south'],['walk','south'],['attack','south'],['walk','north'],['attack','north'],['walk','west']];
+const rows = [];
+function buildRows() {
+  const host = document.getElementById('rows');
+  UNITS.forEach((u, ri) => {
+    const h = u === 'cavalry' ? 168 : 134;
+    const h2 = document.createElement('h2'); h2.textContent = u[0].toUpperCase() + u.slice(1) + ' - idle / walk / attack, east, south, north (west = mirrored east)';
+    const cv = document.createElement('canvas'); const wrap = document.createElement('div'); wrap.className = 'wrap'; wrap.appendChild(cv);
+    host.append(h2, wrap);
+    rows.push({ u, c: mk(cv, 800, h), h, sy: 60 + ri * 45 });
+  });
+}
+function frame(ms) {
+  const time = ms / 1000;
+  for (const r of rows) {
+    const { c, u, h } = r; c.clearRect(0, 0, 800, h); backdrop(c, 800, h, r.sy);
+    c.font = '11px system-ui, sans-serif'; c.textAlign = 'center';
+    rowDefs.forEach(([a, d], i) => {
+      const cx = 44 + i * 89, y = h - 18;
+      c.fillStyle = 'rgba(40,30,15,.55)'; c.fillText(a + ' ' + d, cx, 13);
+      drawUnit(c, u, a, d, team === 'both' ? (i % 2 ? 'blue' : 'red') : team, cx, y, time, i * 0.3);
+    });
+  }
+  // buildings
+  const c = bc; c.clearRect(0, 0, 800, 300); backdrop(c, 800, 300, 70);
+  const T = (i) => team === 'both' ? (i % 2 ? 'blue' : 'red') : team;
+  drawStatic(c, 'citadel', T(0), 130, 250);
+  drawStatic(c, 'barracks', T(1), 330, 250);
+  drawStatic(c, 'tower', T(0), 470, 250);
+  drawStatic(c, 'tower', T(1), 530, 250);
+  [[620, 210], [660, 250], [700, 222], [745, 260], [585, 120]].forEach(([x, y]) => drawStatic(c, 'tree', '', x, y));
+  c.font = '11px system-ui, sans-serif'; c.textAlign = 'center'; c.fillStyle = 'rgba(40,30,15,.6)';
+  [['citadel 3x3',130],['barracks 2x2',330],['tower 1x1',500],['conifer',670]].forEach(([s,x]) => c.fillText(s, x, 290));
+  // squad
+  drawSquad(time);
+  requestAnimationFrame(frame);
+}
+
+// ---------- squad
+let sc, squad = [], last = 0;
+function initSquad() {
+  const defs = [['cavalry','east',90,100],['infantry','east',40,150],['infantry','east',95,185],['infantry','east',45,225],['archer','east',160,150],['archer','east',170,215],['settler','east',240,180],
+    ['settler','south',450,90],['archer','south',520,60],['infantry','north',620,280]];
+  squad = defs.map(([u, dir, x, y], i) => ({ u, dir, i, x, y, ph: i * 0.37, v: u === 'cavalry' ? 52 : 34 }));
+}
+function drawSquad(time) {
+  const dt = Math.min(0.05, time - last); last = time;
+  const W = 800, H = 300; sc.clearRect(0, 0, W, H); backdrop(sc, W, H, 70);
+  for (const s of squad) {
+    if (s.dir === 'east') { s.x += s.v * dt; if (s.x > W + 80) s.x = -80; }
+    else if (s.dir === 'south') { s.y += s.v * dt; if (s.y > H + 50) s.y = 30; }
+    else { s.y -= s.v * dt; if (s.y < 30) s.y = H + 50; }
+  }
+  const order = [...squad].sort((a, b) => a.y - b.y);
+  for (const s of order) drawUnit(sc, s.u, 'walk', s.dir, team === 'both' ? (s.i % 2 ? 'blue' : 'red') : team, s.x, s.y, time, s.ph);
+  // second column marching west for crowd density
+}
+
+let bc;
+(async function main() {
+  meta = await (await fetch('sprites/meta.json')).json();
+  bg = await load('/demos/terrain-bg.jpg');
+  const jobs = [];
+  for (const u of UNITS) for (const a of ANIMS) for (const d of DIRS) for (const t of ['red','blue']) {
+    const k = `${u}_${a}_${d}_${t}`; jobs.push(load(`sprites/${k}.png`).then(i => imgs[k] = i));
+  }
+  for (const [n, M] of Object.entries(meta.statics)) for (const t of (M.teams ? ['red','blue'] : ['x'])) {
+    const k = `${n}_${t}`; jobs.push(load(`sprites/${k}.png`).then(i => imgs[k] = i));
+  }
+  await Promise.all(jobs);
+  buildRows();
+  bc = mk(document.getElementById('bld'), 800, 300);
+  sc = mk(document.getElementById('squad'), 800, 300);
+  initSquad();
+  document.querySelectorAll('[data-team]').forEach(b => b.onclick = () => {
+    team = b.dataset.team; document.querySelectorAll('[data-team]').forEach(x => x.classList.toggle('on', x === b));
+  });
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

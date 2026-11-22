@@ -1,0 +1,456 @@
+{
+ "scale": 2,
+ "teams": [
+  "red",
+  "blue",
+  "gold",
+  "green",
+  "purple",
+  "orange"
+ ],
+ "units": {
+  "settler": {
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "infantry": {
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "archer": {
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "cavalry": {
+   "w": 112,
+   "h": 80,
+   "ax": 56,
+   "ay": 72,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "boat": {
+   "w": 96,
+   "h": 64,
+   "ax": 48,
+   "ay": 46,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "spearman": {
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "knight": {
+   "w": 120,
+   "h": 84,
+   "ax": 60,
+   "ay": 76,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "mangonel": {
+   "w": 96,
+   "h": 72,
+   "ax": 48,
+   "ay": 64,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "hero_agent": {
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "hero_ahmad": {
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  }
+ },
+ "buildings": {
+  "citadel": {
+   "w": 140,
+   "h": 150,
+   "ax": 70,
+   "ay": 140,
+   "team": true
+  },
+  "barracks": {
+   "w": 84,
+   "h": 80,
+   "ax": 42,
+   "ay": 70,
+   "team": true
+  },
+  "stable": {
+   "w": 84,
+   "h": 80,
+   "ax": 42,
+   "ay": 70,
+   "team": true
+  },
+  "goldMine": {
+   "w": 84,
+   "h": 80,
+   "ax": 42,
+   "ay": 70,
+   "team": true
+  },
+  "archerTower": {
+   "w": 48,
+   "h": 84,
+   "ax": 22,
+   "ay": 76,
+   "team": true
+  },
+  "watchtower": {
+   "w": 40,
+   "h": 104,
+   "ax": 20,
+   "ay": 98,
+   "team": true
+  },
+  "palisade": {
+   "w": 32,
+   "h": 44,
+   "ax": 16,
+   "ay": 34,
+   "team": true
+  },
+  "dock": {
+   "w": 84,
+   "h": 72,
+   "ax": 42,
+   "ay": 66,
+   "team": true
+  },
+  "workshop": {
+   "w": 84,
+   "h": 80,
+   "ax": 42,
+   "ay": 70,
+   "team": true
+  }
+ },
+ "points": {
+  "mosque": {
+   "w": 110,
+   "h": 120,
+   "ax": 55,
+   "ay": 112
+  },
+  "ruinTower": {
+   "w": 44,
+   "h": 80,
+   "ax": 22,
+   "ay": 74
+  },
+  "oasis": {
+   "w": 112,
+   "h": 96,
+   "ax": 56,
+   "ay": 86
+  },
+  "ruins": {
+   "w": 104,
+   "h": 80,
+   "ax": 52,
+   "ay": 72
+  },
+  "pyramid": {
+   "w": 170,
+   "h": 150,
+   "ax": 85,
+   "ay": 142
+  },
+  "goldVein": {
+   "w": 84,
+   "h": 72,
+   "ax": 42,
+   "ay": 66
+  }
+ }
+}

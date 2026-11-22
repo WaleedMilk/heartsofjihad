@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Persian Miniature — Hearts of Jihad art demo</title>
+<style>
+  :root{--ink:#1b1730;--parch:#f1e6c8;--gold:#b88a22;--lapis:#23408f}
+  *{box-sizing:border-box}
+  body{margin:0;background:#262037;color:var(--parch);font:15px/1.45 Georgia,'Iowan Old Style',serif}
+  header{max-width:900px;margin:0 auto;padding:22px 16px 8px}
+  h1{margin:0 0 4px;font-size:26px;letter-spacing:.02em;color:#f6d77a}
+  h1 small{display:block;font-size:13px;color:#b9b0d0;letter-spacing:.12em;text-transform:uppercase;font-weight:400;margin-top:2px}
+  ul{margin:10px 0 12px;padding-left:18px}li{margin:2px 0}
+  li b{color:#f6d77a}
+  .bar{display:flex;gap:8px;align-items:center;margin:10px 0}
+  button{font:inherit;padding:5px 16px;border-radius:999px;border:1px solid #6e638f;background:#3a3354;color:var(--parch);cursor:pointer}
+  button.on{background:var(--parch);color:var(--ink);border-color:var(--parch)}
+  main{max-width:900px;margin:0 auto;padding:0 0 40px}
+  canvas{display:block;width:900px;max-width:100%;height:auto;margin:10px 0 18px;border:2px solid #4a4068;image-rendering:auto}
+  h2{font-size:14px;margin:14px 16px 0;color:#b9b0d0;letter-spacing:.1em;text-transform:uppercase;font-weight:400}
+</style></head><body>
+<header>
+  <h1>Persian Miniature <small>flat-decorative · manuscript illumination meets game sprite</small></h1>
+  <ul>
+    <li><b>Pro:</b> flat jewel colours + gold detail make factions and unit roles instantly legible, and the style is culturally on-theme.</li>
+    <li><b>Pro:</b> flat shapes with a thin ink contour sit calmly on the soft painterly terrain without clashing.</li>
+    <li><b>Con:</b> ornament only survives at large motifs (shield star, hem band, sash); finer girih turns to noise at 1x, and flat shading means little sense of volume.</li>
+  </ul>
+  <div class="bar"><span>Team:</span><button id="tr" class="on">Red</button><button id="tb">Blue</button><span style="color:#9a90b8;margin-left:12px;font-size:13px">sprites 2x, drawn at 1.4x to match the terrain backdrop · west = mirrored east</span></div>
+</header>
+<main>
+  <h2>Units · south / east / north × idle / walk / attack</h2>
+  <canvas id="c1" width="900" height="470"></canvas>
+  <h2>Buildings, tree and a marching squad</h2>
+  <canvas id="c2" width="900" height="560"></canvas>
+</main>
+<script>
+const Z = 1.4, W = 900, dpr = Math.min(2, window.devicePixelRatio || 1);
+let team = 'red';
+const img = (src) => new Promise((r) => { const i = new Image(); i.onload = () => r(i); i.src = src; });
+const base = 'sprites/';
+(async () => {
+  const meta = await (await fetch(base + 'meta.json')).json();
+  const bg = await img('/demos/terrain-bg.jpg');
+  const S = { units: {}, b: {} };
+  for (const t of ['red', 'blue']) {
+    S.units[t] = {}; S.b[t] = {};
+    for (const u of Object.keys(meta.units)) S.units[t][u] = await img(`${base}${u}_${t}.png`);
+    for (const b of Object.keys(meta.buildings)) S.b[t][b] = await img(`${base}${b}_${t}.png`);
+  }
+  const tree = await img(base + 'tree.png');
+
+  const mk = (id) => { const c = document.getElementById(id); c.width = W * dpr; c.height = c.height / 1 * dpr / (c.dataset.d ? 1 : 1); return c; };
+  const c1 = document.getElementById('c1'), c2 = document.getElementById('c2');
+  const H1 = 470, H2 = 560;
+  for (const [c, h] of [[c1, H1], [c2, H2]]) { c.width = W * dpr; c.height = h * dpr; }
+  const x1 = c1.getContext('2d'), x2 = c2.getContext('2d');
+  for (const x of [x1, x2]) { x.scale(dpr, dpr); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; }
+
+  // clean terrain strip (crop away the HUD), mirrored-tiled to fill any size
+  function backdrop(ctx, h) {
+    const sx = 0, sy = 62, sw = 800, sh = 380;
+    for (let y = 0, k = 0; y < h; y += sh, k++) for (let x = 0, j = 0; x < W; x += sw, j++) {
+      ctx.save(); ctx.translate(x + (j % 2 ? sw : 0), y + (k % 2 ? sh : 0)); ctx.scale(j % 2 ? -1 : 1, k % 2 ? -1 : 1);
+      ctx.drawImage(bg, sx, sy, sw, sh, 0, 0, sw, sh); ctx.restore();
+    }
+  }
+  const shadow = (ctx, x, y, rx) => { ctx.fillStyle = 'rgba(27,23,48,.26)'; ctx.beginPath(); ctx.ellipse(x, y + 0.7, rx * Z, rx * Z * 0.28, 0, 0, 7); ctx.fill(); };
+  const SH = { settler: 9, infantry: 9.5, archer: 9, cavalry: 19 };
+  function unit(ctx, u, anim, dir, frame, x, y, mirror) {
+    const m = meta.units[u], r = m.rows[`${anim}_${dir}`], cw = m.cell[0], ch = m.cell[1], s = meta.scale;
+    const f = frame % r.frames;
+    shadow(ctx, x, y, SH[u]);
+    ctx.save(); ctx.translate(x, y); if (mirror) ctx.scale(-1, 1);
+    ctx.drawImage(S.units[team][u], f * cw * s, r.row * ch * s, cw * s, ch * s, -m.anchor[0] * Z, -m.anchor[1] * Z, cw * Z, ch * Z);
+    ctx.restore();
+  }
+  function building(ctx, name, x, y) {
+    const m = meta.buildings[name];
+    ctx.drawImage(S.b[team][name], x - m.anchor[0] * Z, y - m.anchor[1] * Z, m.size[0] * Z, m.size[1] * Z);
+  }
+  const pill = (ctx, t, x, y) => { ctx.font = '12px Georgia'; const w = ctx.measureText(t).width + 12; ctx.fillStyle = 'rgba(27,23,48,.72)'; ctx.fillRect(x, y, w, 18); ctx.fillStyle = '#f1e6c8'; ctx.fillText(t, x + 6, y + 13); };
+
+  const FPS = { idle: 2.2, walk: 10, attack: 8 };
+  const units = ['settler', 'infantry', 'archer', 'cavalry'];
+  const rowY = [], rh = [104, 104, 104, 118];
+  { let y = 34; rh.forEach((h) => { rowY.push(y + h - 14); y += h; }); }
+
+  // squad
+  const squadKinds = ['infantry', 'infantry', 'archer', 'cavalry', 'infantry', 'settler', 'archer', 'infantry', 'cavalry', 'archer'];
+  const squad = squadKinds.map((k, i) => ({ k, ox: (i % 5) * 58 + (i % 2) * 10, oy: Math.floor(i / 5) * 52 + (i * 7 % 11), ph: i * 0.37 }));
+  const t0 = performance.now();
+  function frame(now) {
+    const t = (now - t0) / 1000;
+    backdrop(x1, H1);
+    ['idle', 'walk', 'attack'].forEach((a, ai) => ['S', 'E', 'N'].forEach((d, di) => {
+      const col = di * 3 + ai; if (false) return;
+    }));
+    const dirs = ['S', 'E', 'N'], anims = ['idle', 'walk', 'attack'];
+    for (let di = 0; di < 3; di++) for (let ai = 0; ai < 3; ai++) {
+      const cx = (di * 3 + ai) * 100 + 50;
+      if (units.length) pill(x1, `${dirs[di] === 'S' ? 'south' : dirs[di] === 'E' ? 'east' : 'north'} ${anims[ai]}`, cx - 38, 8);
+    }
+    units.forEach((u, ui) => {
+      pill(x1, u, 6, rowY[ui] - rh[ui] + 22);
+      for (let di = 0; di < 3; di++) for (let ai = 0; ai < 3; ai++) {
+        const cx = (di * 3 + ai) * 100 + 50;
+        unit(x1, u, anims[ai], dirs[di], Math.floor(t * FPS[anims[ai]] + (ui + di) * 0.5), cx, rowY[ui], false);
+      }
+    });
+
+    // scene 2
+    backdrop(x2, H2);
+    building(x2, 'citadel', 150, 250);
+    building(x2, 'barracks', 400, 240);
+    building(x2, 'tower', 520, 230);
+    building(x2, 'tower', 565, 200);
+    for (const [tx, ty] of [[640, 232], [668, 218], [692, 236], [722, 222], [750, 238], [778, 226]]) x2.drawImage(tree, tx - 15 * Z, ty - 49 * Z, 30 * Z, 52 * Z);
+    pill(x2, 'citadel 3x3 · barracks 2x2 · archer tower 1x1 · conifer', 8, 8);
+    pill(x2, 'squad crossing the terrain (turns back, west = mirrored)', 8, 292);
+    const span = W - 400, sp = 38, cyc = (2 * span) / sp, tt = t % cyc, fwd = tt < cyc / 2;
+    const px = fwd ? tt * sp : span - (tt - cyc / 2) * sp;
+    const list = squad.map((s) => ({ ...s, x: 40 + px + (fwd ? s.ox : (300 - s.ox)), y: 380 + s.oy })).sort((a, b) => a.y - b.y);
+    list.forEach((s) => unit(x2, s.k, 'walk', 'E', Math.floor(t * FPS.walk + s.ph * 8), s.x, s.y, !fwd));
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  const set = (t) => { team = t; document.getElementById('tr').classList.toggle('on', t === 'red'); document.getElementById('tb').classList.toggle('on', t === 'blue'); };
+  document.getElementById('tr').onclick = () => set('red');
+  document.getElementById('tb').onclick = () => set('blue');
+})();
+</script></body></html>

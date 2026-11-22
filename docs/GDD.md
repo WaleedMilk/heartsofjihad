@@ -1,0 +1,144 @@
+# Hearts of Jihad: Game Design Document (source of truth)
+
+Starting values are tunable; real numbers live in `packages/sim/src/data/`.
+
+### Win condition and structure
+- **Destroy the enemy Citadel (Qal'a)** to eliminate that player. The Citadel is the base; there is no territory system, and buildings can go anywhere.
+- **Modes:** FFA (2–6), teams (2v2 or 3v3, shared vision, a team is out when every Citadel has fallen), and AI bots to fill slots or for practice.
+- **Pacing guards:** a surrender vote, and at 25 minutes "Sudden Siege" (Citadels take +50% damage). Hard end at 30 minutes, decided by score.
+
+### Economy (light)
+- **Gold:** settlers build a **Gold Mine** (wood cost) on a gold deposit, and settlers dig it (up to 4 per mine, 1 gold/s each). A settler carries 10 gold, walks it back to the nearest Citadel to deposit, then returns. Builders of a mine start digging when it finishes. Gold buys units; the Citadel adds only a tiny passive trickle so nobody soft-locks.
+- **Wood:** settlers chop trees, carry 10 wood at a time and walk it back to the Citadel to deposit (a Lumber Camp is a later idea). Wood pays for structures.
+- **Trees:** a cut tree respawns after **75 s** (you asked for 60 s) and a burnt tree regrows after **4 min** (you asked for 5). Research said 60 s makes wood close to infinite and 5 min is a quarter of a match, so both were nudged. A forest also regrows to at most **70%** of its original trees while being chopped. All values are in `data/world.ts`; we'll log wood per minute in bot matches and adjust.
+
+### Units (soft counter triangle; starting values, all in `data/units.ts`)
+| Unit | HP | DPS | Range | Speed | Cost | Strong vs |
+|---|---|---|---|---|---|---|
+| Settler | 40 | 2 | melee | 4 | 50g | builds, chops, captures |
+| Infantry | 100 | 10 | melee | 4 | 60g | cavalry ×1.3; can **torch trees** |
+| Archer | 60 | 5 | 6 | 4.5 | 50g+20w | infantry ×1.4 |
+| Cavalry | 120 | 10 | melee | 8 | 120g | archers ×1.5; **charge** +50% decaying over 8 s plus an impact hit; can't use cliffs (only ramps) |
+- **Formations** (one hotkey each, about 1.5 s to switch):
+  - **Line:** archers in line get a volley bonus.
+  - **Square:** −30% damage from cavalry and the front, −40% speed.
+
+### Buildings
+- **Citadel:** the starting building. It trains settlers, is the commander's respawn point, and fires arrows.
+- **Barracks** (wood): trains infantry and archers.
+- **Stable** (more wood): trains cavalry.
+- **Gold Mine:** built on a deposit.
+- **Lumber Camp.**
+- **Archer Tower.**
+- **Settler improvements:**
+  - **Watchtower:** built on hills only, with large vision and alerts for passing enemies.
+  - **Bridge:** crosses a river. It can be burned or demolished and repaired.
+  - **Road:** +20% move speed.
+  - **Palisade:** blocks cavalry and sight, and can burn.
+
+### Terrain and map mechanics
+- **Forests:**
+  - **Line of sight:** they block it. Units inside are hidden unless an enemy is adjacent.
+  - **Ambush:** the first volley from inside a forest gets +25%.
+  - **Movement:** slows units, with cavalry slowed most.
+- **Fire:**
+  - **Starting fires:** infantry torch trees, including your own forest as scorched earth, with a smoke warning about 10 s before it catches. Fire spreads by a cellular automaton over tree tiles.
+  - **Firebreaks and spread cap:** a gap of 2 or more tiles (roads, water, rock) stops it. There is also a cap on how far one fire can spread.
+  - **Units caught in it:** they **catch fire and take damage over time** until they leave.
+- **Elevation:**
+  - **High ground:** raised plateaus give +15% range and +3 vision, and attacking uphill costs −20% damage.
+  - **Ramps** are chokepoints, and **cliffs** block cavalry.
+- **Rivers:**
+  - **Crossings:** deep water is impassable, and fords slow every unit type.
+  - **Bridges:** players can build them, and **burn them** as denial.
+    - **While burning (5 s):** every unit on the bridge takes fire damage and catches fire.
+    - **On collapse:** the bridge is destroyed, and any unit still on it **falls into the river and is swept downstream** (same sweep as the flood: about 60% of max HP lost, brief stun, fire put out). The river itself never delivers the killing blow, so only fire or enemies finish a unit off. Burn rate is 9 HP/s: settlers standing on it all 5 s die, infantry and cavalry survive badly hurt. Units that run off in time are safe, so a burning bridge is a deadly trap but also a visible, escapable one.
+- **Biomes:** desert dunes, badlands, marsh, steppe, olive groves and plateaus, each with movement modifiers per unit type (a table in `data/terrain.ts`).
+- **Neutral capturable points** (occupied uncontested to capture):
+  - **Ruined mosques:** the only mosques; players can't build them.
+    - **Healing:** they heal the holder's units nearby.
+    - **Ababil swarm:** anyone who damages a mosque gets an abstract swarm of birds pelting their nearby troops.
+  - **Ruined watchtowers** on key high ground.
+  - **Oases or wells**, which boost nearby gold mines.
+  - **Ancient ruins**, with a one-time loot cache for the first to arrive.
+- **Events:**
+  - **River flood:** once per match, after minute 8, with a 10 s audio and visual warning. Units in the riverbed or on fords are **swept downstream, lose about 60% HP and are stunned briefly**. Fords stay impassable for 90 s.
+  - **Sandstorm:** once per match. It is a **moving storm front** that crosses the map and **never enters a fixed radius around any Citadel**. Inside it there is **total fog**: units see nothing and can't be seen. It is ideal cover for raids.
+- **Fog of war:** enemy positions show as ghosts for about 20 s after they were last seen. Watchtowers and high ground are the scouting tools.
+- **Map generator:** seeded noise plus Poisson-disk resources and JSON feature stamps.
+  - **Symmetry:** rotational for FFA, mirror for teams.
+  - **Fairness checks:** BFS path checks, at least 2 routes between neighbours, and resources balanced within ±5% per player. Maps that fail are regenerated.
+
+### Maps (selectable, hand-authored)
+Players pick from a list of named maps in the lobby (map picker arrives with the multiplayer milestone; for now `?map=<id>`). Each map is a `MapDef` in `packages/sim/src/maps/`. **Landmark maps are fully hand-authored**, tile by tile (an ASCII/JSON grid with a legend plus a feature list: starts, gold, ruins, landmarks), so every game on a map has the same layout. The procedural generator remains as the **Open Steppe** map. Every map must pass automated fairness checks (equal start conditions, balanced gold and wood, connected routes for infantry, path lengths between starts within a few percent) as Vitest tests.
+
+Launch list (decided with the user, 7 maps):
+- **Open Steppe:** procedural; forests, rivers, plateaus with cliffs and ramps.
+- **Constantinople:** ruined Byzantine buildings across the city and a **wide strait that splits the map**. Land units cannot cross it; players need **boats**.
+  - **Dock** (settlers build it on the shore, wood cost) trains **Transport Boats**: carry about 8 land units, slow, weak against archers and towers, can be burnt or sunk. Land units board by moving to a boat at the shore and unload at another shore. There is no navy beyond transports.
+- **Cairo:** the **Great Pyramid** is a neutral fortress anyone can capture by occupying it. The holder can **garrison about 10 units** inside (protected, slowly healing), gets **arrow fire from the top with the high-ground bonus**, and loses it if the garrison is wiped out. A fight for the middle of the map.
+- **Baghdad (Round City):** a circular walled city on the Tigris; bridges and fords (made for bridge burning).
+- **Hattin:** dry hills and scrub; fire tactics and ambushes; water is the prize.
+- **Alamut:** a mountain fortress with cliffs and one or two ramps; cavalry is weak here.
+- **Granada / Alhambra:** hills, olive groves and terraced plateaus.
+
+### Commanders (personal hero kits, not army-wide powers)
+**Design rule:** a commander is a distinctive fighter with their own **mount or weapon**, a **signature attack**, one **small personal ability**, and a **modest passive**.
+- **Who an ability can affect:** only the commander, a single target, or a tiny radius of 2 tiles or less. Cooldowns are 20–40 s.
+- **What is ruled out:** no area buffs or debuffs on whole armies, and no summons of groups.
+- **Passives:** an economy or building nudge of about 10–20%, or a small aura of 4 tiles or less for about 10%.
+- **Strength:** a hero should beat about 3 basic units but lose to 5–6 or a good counter.
+- **Death:** a dead commander respawns at the Citadel after 60 s, and the timer grows +20 s with each death. The killer gets a **150 gold bounty**.
+- **Portraits:** each commander is shown only as an **Arabic calligraphy tughra emblem** with banner colours. The hero on the field has a banner bearer and no detailed face.
+
+| Commander | Mount / weapon | Signature attack | Personal ability | Passive (modest) |
+|---|---|---|---|---|
+| Salahuddin al-Ayyubi | Horse, sword | Mounted sword strikes; fastest commander | **Gallop:** +60% speed for 4 s and passes through units | Units within 4 tiles +10% armour |
+| Ertugrul Gazi | Horse, bow | Horse archer, **shoots while moving** | **Kayi Arrow:** one target slowed 50% for 4 s | Cavalry −10% gold cost |
+| Suleiman the Magnificent | On foot, heavy armour and mace | Slow, tanky, bonus damage vs buildings | **Fortify:** one friendly building +50% armour for 12 s | Buildings +15% HP |
+| Harun al-Rashid | Camel, scimitar | Medium melee | **Purse of Baghdad:** pay gold to convert one damaged enemy basic unit (cost 1.5× unit price) | Gold mines +10% |
+| Ibn Taymiyyah | On foot, scholar's staff | **Healing beam** heals one friendly unit at a time (ranged), weak melee staff | **Ruqya:** one unit fully cleansed (fire, slow, stun) and healed 50% | Captures mosques 30% faster |
+| Nizam al-Mulk | On foot, ink and ledger | Weak ranged (thrown ink) | **Informant:** places a hidden spy marker that reveals a small area for 60 s | Settlers within 4 tiles build 20% faster |
+| Baybars | Horse, lance | Charge with impact hit | **Feigned Retreat:** dashes backwards; his next hit within 5 s deals double damage | Roads give him +40% speed (Barid) |
+| Alp Arslan | Horse, bow and sword | Strong archer that switches to sword in melee | **Lion's Leap:** short leap that stuns the units it lands on (2 tiles radius) for 1.5 s | Commander +15% HP |
+| Umar Mukhtar | On foot, long rifle | Long-range, slow single shots | **Desert Ghost:** invisible while standing still 3 s, first shot from stealth +50% | +20% speed in desert and badlands |
+
+### Fun and retention features
+- **Post-match screen:**
+  - MVP awards.
+  - Biggest fight.
+  - "Burned the most forest."
+  - Commander kills.
+  - Ababil victims.
+- **Rivalry and rematches:** persistent head-to-head records between friends, kept per room code and per name, and a one-click rematch.
+- **Learnability:** depth comes from terrain, timing and formations, not APM. Hotkeys are minimal, and there's an optional tutorial sandbox against bots.
+
+
+## M4 implementation notes (commanders and neutral points)
+- **Commanders** are ordinary body kinds (cavalry / infantry / archer sprite) drawn 1.3x with a gold ring and pennon; stats, abilities and passives live in `packages/sim/src/data/commanders.ts`. The player picks one on a start screen (`?hero=<id>|none` skips it); bots get random distinct ones. `Q` casts the ability. Dead commanders respawn at a Citadel after 60 s (+20 s per earlier death); the killer earns 150 gold.
+- **Deviations from the table above:** Desert Ghost is a timed 8 s vanish (breaks on attacking) instead of "invisible after standing still 3 s"; Ertugrul does not yet shoot while moving; Alp Arslan is an archer body with a bonus-HP passive and does not swap to a sword; Suleiman's Fortify and passive are damage reduction rather than raw HP. Bots do not cast abilities yet.
+- **Neutral points** (`data/points.ts`, mapgen places one set per player sector): ruined mosque (heals the holder's units, and striking it calls the Ababil down on the attacker's own troops nearby while the mosque stays unharmed), ruined tower (holder sees 12 tiles around it), oasis (+50% on the holder's nearby gold mines), ancient ruins (one-time 150 gold + 100 wood). Standing alone within 2.5 tiles for 8 s captures; contested points pause.
+
+## M4.5 implementation notes (maps, docks, boats, pyramid)
+- **Map authoring:** maps are small scripts in `packages/sim/src/maps/` built with `MapBuilder` (shapes, plateaus with ramps, rings with gates, paths, scatter) with 2- or 4-fold rotational symmetry, so every player gets identical surroundings. `validateMap` checks fairness (clear starts, gold and wood near each start, walkable points, connectivity, symmetry; naval maps need a dock site per start and must really be split by water). Maps: Open Steppe (procedural), Hattin, Alamut, Granada, Cairo, Baghdad, Constantinople. The start screen has a map picker (`?map=<id>` skips it).
+- **Docks and boats:** the Dock is built by settlers on a shoreline (150 wood) and trains the Transport Boat (40 gold + 120 wood). Boats sail water only, carry 8 land units (right-click a boat to board, `U` to unload on a shore) and are unarmed; a sunk boat drowns everyone aboard. Bridges block boats. Bots build a dock, make boats and ferry troops when the enemy Citadel cannot be reached on foot.
+- **Great Pyramid (Cairo):** a neutral fortress at the map centre. Stand beside it to capture it; holders garrison up to 10 units (right-click it, `U` to leave) who are untargetable, slowly heal and shoot arrows (stronger with more inside, range 10). Attackers' blows fall on the garrison one defender at a time; once it is wiped out the fortress is lost. A garrisoned pyramid cannot be captured by walking up to it.
+- **Orders:** settlers can take attack orders (2 dps, they never auto-engage). Mosques and the Pyramid can only be attacked with the deliberate attack order (`C`, then click), never by a stray right-click.
+
+## Playtest round 3 changes
+- **Combat feel:** idle soldiers (commanders included) scan well beyond weapon range (at least 9 tiles), prefer armed enemies over settlers over buildings (towers before sheds), hit back at attackers, chase only up to a leash (14 tiles) and walk back to their post. Dead target = next target at once. `C` then click the ground is attack-move; plain move ignores enemies. Settlers can be ordered to attack (2 dps) but never auto-engage.
+- **Escorts:** right-click your commander with units selected to assign them as escorts; they move with the commander, fight on their own and rejoin. Any direct order frees them. Commanders are banner units: a tall standard in team colour plus a name tag.
+- **Controls:** Shift+click = right-click (laptops); Ctrl/Cmd+click adds to the selection; double-click selects every unit of that kind on screen; `E` all soldiers, `V` all settlers, `I` idle settlers, Ctrl+A everything (also HUD buttons). Hovering shows a click box around the unit and a crosshair over enemies.
+- **Economy:** gold comes from natural **gold veins** (no mines to build): right-click a vein with settlers. Max 4 diggers per vein (extra settlers go to another vein), and each vein holds 3500 gold, so it runs dry after roughly 14 minutes of full crew. Trees no longer regrow once chopped (stumps are permanent); only burnt forest regrows, after 5 minutes. Roads cost 2 wood per tile, give +35% speed, and only go on open ground. Builders scale almost linearly (workers^0.9). Unit cap 120 per player (queued units count). Pathfinding follows roads instead of cutting corners across slower ground.
+- **Units:** cavalry is much faster (14). New: Spearman (barracks, 2.2x vs cavalry), Knight (stable, heavy Mamluk cavalry), Mangonel (new Siege Workshop, range 9, 3.5x vs buildings).
+- **AI:** three difficulty levels (easy / normal / hard) in `packages/sim/src/data/bots.ts`: reaction time, economy size, number of production buildings, first wave size, towers, advanced units and commander ability use. Chosen per seat on the setup screen.
+- **Setup screen:** map, player count, AI difficulty and commander per seat. `?hero=<id>|none` skips it.
+
+## M5 online play
+- **Rooms:** each room code is one Durable Object (`apps/worker/src/index.ts`, logic in `room.ts`) holding a lobby and then the authoritative 10 Hz sim. The host sets map, seat count, per-seat team / commander / AI difficulty; empty seats become AI at start. Players join by room link (`?room=CODE`) or from the setup screen's online section.
+- **Netcode:** clients send commands (the server checks the command's owner is the sender's seat and that the shape is sane); the server sends each player a fog-filtered binary snapshot every tick (~2 KB early game). Seat tokens live in localStorage, so a dropped player reconnects into the same seat; the match keeps running (their units idle) while they are away. Strangers cannot join a running match.
+- **Local dev:** `pnpm --filter @hoj/client build`, `pnpm worker:dev` (wrangler, port 8787), then `pnpm dev` (the Vite dev server proxies `/ws` to wrangler); open two tabs on `http://localhost:5173/?room=TEST`. Deploy: `wrangler login` (you), then `pnpm deploy`.
+- **Not done yet:** surrender vote, chat, spectators, persisting a match across Durable Object eviction (a live match keeps the object alive, an abandoned one is dropped).
+
+## Easter eggs
+Two unlockable commanders, entered with cheat codes in the terminal in the ⚙ Settings menu (see `packages/sim/src/data/secrets.ts`; unlocks are per device). **The Agent** (modern suit and tie; set the real name in `AGENT_NAME`): about 12 HP, his whole army runs from any enemy it sees and will not fight, his settlers dig double gold, and his ability calls a missile in from off-screen that wipes out everything within 5 tiles and sets forests alight. **Ahmad Raza Khan** (a staff-wielding sage): a force field blocks every arrow fired at him and allies within 3 tiles, and his ability is an instant laser beam along a line.

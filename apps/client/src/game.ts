@@ -1,0 +1,874 @@
+import {
+  ALL_COMMANDER_IDS, COMMANDERS, HERO_FX, POINT_FLOATS, POINT_KINDS, POINTS, unitDef,
+  BUILDING_FLOATS, BUILDING_KINDS, BUILDINGS, canPlace, FLAG, BFLAG, isForest, T, UNIT_FLOATS, UNIT_KINDS, UNITS,
+  type BuildingKind, type UnitKind,
+} from "@hoj/sim";
+import type { MapData, SnapMsg } from "@hoj/protocol";
+import { Application, Container, Graphics, Sprite, Text, Texture } from "pixi.js";
+import { hash01, makeTreeArt, placeTrees, type TreeArt, type TreeSpot } from "./art";
+import { Camera } from "./camera";
+import { SPRITE_SCALE, TEAM_COLORS, TILE } from "./config";
+import { dirFor, loadToon, type Anim, type Dir, type Toon, type ToonUnit } from "./toon";
+import { drawPointArt, drawPointGround } from "./pointsRender";
+import { bakeTerrain, ELEV_PX, elevationAt, PX, raisedGrid } from "./terrainRender";
+
+export interface UView {
+  id: number; owner: number; kind: UnitKind;
+  px: number; py: number; cx: number; cy: number;
+  hp: number; flags: number; aimX: number; aimY: number;
+  node: Container; body: Sprite;
+  facing: number; animT0: number;
+  /** performance.now() until which an out-of-sight enemy is shown as a ghost (0 = live) */
+  ghostUntil: number;
+  /** commander index+1 (0 = ordinary unit) and ability cooldown seconds left */
+  hero: number; cd: number;
+  /** commander name tag */
+  label: Text | null;
+}
+export interface BView {
+  id: number; owner: number; kind: BuildingKind; x: number; y: number; w: number; h: number;
+  hp: number; maxHp: number; progress: number; qLen: number; qProg: number; flags: number; aimX: number; aimY: number;
+  node: Container; stale: boolean;
+  /** reveals the sprite from the ground up while under construction */
+  mask: Graphics | null; lastDust: number;
+}
+interface Fx { k: "puff" | "splash" | "boom" | "spark"; x: number; y: number; t0: number }
+
+/** commanders with their own sprite set (the easter eggs); everyone else uses their body kind */
+const HERO_SPRITE: Record<string, string> = { agent: "hero_agent", ahmadRaza: "hero_ahmad" };
+
+const SNAP_MS = 100;
+const GHOST_MS = 20000;
+
+export class Game {
+  readonly world = new Container();
+  readonly units = new Map<number, UView>();
+  readonly buildings = new Map<number, BView>();
+  camera!: Camera;
+  map!: MapData;
+  players = 1;
+  teams: number[] = [0];
+  tiles!: Uint8Array;
+  blocked!: Uint8Array;
+  road!: Uint8Array;
+  vis!: Uint8Array;
+  explored: Uint8Array[] = [];
+  viewer = 0;
+  res: Float32Array = new Float32Array(2);
+  /** neutral capture points (POINT_FLOATS each) and per-player commander info */
+  points: Float32Array = new Float32Array(0);
+  heroes: Float32Array = new Float32Array(3);
+  /** per gold vein: gold left, settlers assigned */
+  veins: Float32Array = new Float32Array(0);
+  /** what the cursor is over (for the hover box) */
+  hover: { k: "u" | "b" | "v"; id: number } | null = null;
+  /** settlers, military per player (public) */
+  pop: Int32Array = new Int32Array(2);
+  /** players whose Citadel we have seen fall (their start marker leaves the minimap) */
+  fallen = new Set<number>();
+  tick = 0;
+  winner = -2;
+  wind: [number, number] = [1, 0];
+  selected = new Set<number>();
+  selectedBuilding: number | null = null;
+  ghost: { kind: BuildingKind; tx: number; ty: number; ok: boolean } | null = null;
+  roadPreview: number[] = [];
+  lastSnapAt = 0;
+
+  private ground = new Container();
+  private decals = new Graphics();
+  private entities = new Container();
+  private fire = new Graphics();
+  private overlay = new Graphics();
+  private pointGround = new Graphics();
+  private pointNodes = new Map<number, { node: Container; art: Graphics; spr: Sprite | null; team: number; looted: boolean }>();
+  private veinNodes: Container[] = [];
+  private fogSprite: Sprite | null = null;
+  private elevG: Float32Array = new Float32Array(1);
+  private raised = new Container();
+  private fogCanvas!: HTMLCanvasElement;
+  private fogTex!: Texture;
+  private treeArt!: TreeArt;
+  private treeSprites = new Map<number, Array<{ s: Sprite; v: number; scale: number }>>();
+  private fireTiles = new Set<number>();
+  private decalTiles = new Set<number>();
+  private fx: Fx[] = [];
+  /** big one-off effects: incoming missiles, blasts, laser beams */
+  private bigFx: Array<{ k: "missile" | "blast" | "laser"; x: number; y: number; x2?: number; y2?: number; t0: number }> = [];
+  private shakeUntil = 0;
+  private toon: Toon | null = null;
+  private fallingTrees: Array<{ s: Sprite; t0: number; dir: number }> = [];
+  private corpses: Array<{ node: Container; body: Sprite; unit: ToonUnit; team: number; dir: Dir; flip: boolean; t0: number }> = [];
+  private regrow = new Map<number, number>();
+
+  constructor(private app: Application) {
+    this.entities.sortableChildren = true;
+    this.world.addChild(this.ground, this.decals, this.raised, this.pointGround, this.entities, this.fire, this.overlay);
+    app.stage.addChild(this.world);
+  }
+
+  async loadAssets(teams: number): Promise<void> {
+    this.toon = await loadToon([...UNIT_KINDS, ...Object.values(HERO_SPRITE)], BUILDING_KINDS, teams);
+    this.treeArt = makeTreeArt();
+  }
+
+  // ---------- setup ----------
+  init(map: MapData, players: number, teams: number[]): void {
+    this.map = map;
+    this.players = players;
+    this.teams = teams;
+    const n = map.w * map.h;
+    this.tiles = map.tiles.slice();
+    this.blocked = new Uint8Array(n);
+    this.road = new Uint8Array(n);
+    this.vis = new Uint8Array(Math.ceil(n / 8));
+    this.explored = Array.from({ length: players }, () => new Uint8Array(n));
+    this.res = new Float32Array(players * 2);
+
+    const baked = bakeTerrain(map);
+    this.elevG = raisedGrid(map);
+    const t = Texture.from(baked.ground);
+    t.source.scaleMode = "linear";
+    const g = new Sprite(t);
+    g.scale.set(TILE / PX);
+    this.ground.addChild(g);
+    // plateaus: the top surface sits ELEV px above its footprint, with the cliff face baked into the ground below it
+    const tt = Texture.from(baked.top);
+    tt.source.scaleMode = "linear";
+    const topSpr = new Sprite(tt);
+    topSpr.scale.set(TILE / PX);
+    topSpr.y = -ELEV_PX;
+    this.raised.addChild(topSpr);
+
+    // gold veins: natural deposits that run dry (sprite from the cartoon set, else a hand-drawn pile)
+    const veinArt = this.toon?.points["goldVein"];
+    map.gold.forEach((d, i) => {
+      const node = new Container();
+      const cx = (d.x + 0.5) * TILE, cy = (d.y + 0.5) * TILE;
+      if (veinArt) {
+        const spr = new Sprite(veinArt.tex);
+        spr.anchor.set(veinArt.ax, veinArt.ay);
+        spr.scale.set(SPRITE_SCALE);
+        node.addChild(spr);
+      } else {
+        const dep = new Graphics();
+        dep.ellipse(0, 5, 20, 10).fill({ color: 0x3a2a12, alpha: 0.45 });
+        for (let k = 0; k < 7; k++) {
+          const ang = k * 1.7, r = 6 + (k % 3) * 4;
+          const x = Math.cos(ang) * r, y = Math.sin(ang) * r * 0.6;
+          dep.poly([x, y - 6, x + 5, y, x, y + 5, x - 5, y]).fill(0xf2c230).stroke({ width: 1, color: 0x7a5a10 });
+          dep.poly([x, y - 6, x + 5, y, x, y]).fill({ color: 0xfff0a0, alpha: 0.7 });
+        }
+        node.addChild(dep);
+      }
+      node.position.set(cx, cy + 6 - this.elev(d.x + 0.5, d.y + 0.5));
+      node.zIndex = cy + 6;
+      this.entities.addChild(node);
+      this.veinNodes[i] = node;
+    });
+
+    // forests: one removable sprite per tree
+    const spots: TreeSpot[] = placeTrees(map);
+    for (const sp of spots) {
+      const art = this.treeArt.alive[sp.v]!;
+      const s = new Sprite(art.tex);
+      s.anchor.set(art.ax, art.ay);
+      s.scale.set(SPRITE_SCALE * sp.s);
+      s.position.set(sp.x * TILE, sp.y * TILE - this.elev(sp.x, sp.y));
+      s.zIndex = sp.y * TILE;
+      s.cullable = true;
+      this.entities.addChild(s);
+      const arr = this.treeSprites.get(sp.tile) ?? [];
+      arr.push({ s, v: sp.v, scale: SPRITE_SCALE * sp.s });
+      this.treeSprites.set(sp.tile, arr);
+    }
+    // fog of war overlay (1 px per tile, smoothed by linear filtering)
+    this.fogCanvas = document.createElement("canvas");
+    this.fogCanvas.width = map.w;
+    this.fogCanvas.height = map.h;
+    this.fogTex = Texture.from(this.fogCanvas);
+    this.fogTex.source.scaleMode = "linear";
+    this.fogSprite = new Sprite(this.fogTex);
+    this.fogSprite.scale.set(TILE);
+    this.fogSprite.zIndex = 1e9;
+    this.fogSprite.visible = new URLSearchParams(location.search).get("fog") !== "0";
+    this.world.addChild(this.fogSprite);
+
+    this.camera = new Camera(this.world, map.w * TILE, map.h * TILE);
+    this.camera.zoom = 0.8;
+    this.goHome();
+  }
+
+  /** Elevation in world px at a tile-space point (plateaus are drawn raised). */
+  elev(x: number, y: number): number { return elevationAt(this.elevG, this.map.w, this.map.h, x, y); }
+  /** Screen point -> ground world point, undoing the raise of plateau surfaces. */
+  toGround(sx: number, sy: number): { x: number; y: number } {
+    const p = this.camera.toWorld(sx, sy);
+    let y = p.y;
+    for (let i = 0; i < 3; i++) y = p.y + this.elev(p.x / TILE, y / TILE);
+    return { x: p.x, y };
+  }
+
+  goHome(): void {
+    const s = this.map.starts[this.viewer % this.map.starts.length]!;
+    this.camera.x = (s.x + 0.5) * TILE;
+    this.camera.y = (s.y + 0.5) * TILE;
+  }
+
+  /** After a reconnect the server sends the current map: apply any terrain changes we missed. */
+  resync(tiles: Uint8Array): void {
+    let changed = false;
+    for (let i = 0; i < tiles.length; i++) if (this.tiles[i] !== tiles[i]) { this.setTile(i, tiles[i]!); changed = true; }
+    if (changed) this.drawDecals();
+  }
+
+  setViewer(p: number): void {
+    this.viewer = p;
+    for (const v of this.units.values()) v.node.destroy({ children: true });
+    this.units.clear();
+    for (const b of this.buildings.values()) b.node.destroy({ children: true });
+    this.buildings.clear();
+    this.selected.clear();
+    this.selectedBuilding = null;
+    this.goHome();
+  }
+
+  teamOf(owner: number): number { return this.teams[owner] ?? owner; }
+  isMine(owner: number): boolean { return this.teamOf(owner) === this.teamOf(this.viewer); }
+  isVisible(tx: number, ty: number): boolean {
+    if (tx < 0 || ty < 0 || tx >= this.map.w || ty >= this.map.h) return false;
+    const i = ty * this.map.w + tx;
+    return (this.vis[i >> 3]! & (1 << (i & 7))) !== 0;
+  }
+
+  // ---------- snapshots ----------
+  applySnap(m: SnapMsg): void {
+    const now = performance.now();
+    this.tick = m.tick;
+    this.winner = m.winner;
+    this.wind = m.wind;
+    this.res = m.res;
+    this.pop = m.pop;
+    this.points = m.points;
+    this.heroes = m.heroes;
+    this.veins = m.veins;
+    this.vis = m.vis;
+    this.lastSnapAt = now;
+
+    // terrain diffs
+    for (let k = 0; k < m.tiles.length; k += 2) this.setTile(m.tiles[k]!, m.tiles[k + 1]!);
+    for (const i of m.roads) { this.road[i] = 1; this.decalTiles.add(i); }
+    if (m.tiles.length || m.roads.length) this.drawDecals();
+
+    // explored memory + fog texture
+    const ex = this.explored[this.viewer]!;
+    const g = this.fogCanvas.getContext("2d")!;
+    const img = g.createImageData(this.map.w, this.map.h);
+    for (let i = 0; i < ex.length; i++) {
+      const v = (this.vis[i >> 3]! & (1 << (i & 7))) !== 0;
+      if (v) ex[i] = 1;
+      img.data[i * 4 + 3] = v ? 0 : ex[i] ? 120 : 235;
+      img.data[i * 4] = 10; img.data[i * 4 + 1] = 8; img.data[i * 4 + 2] = 14;
+    }
+    g.putImageData(img, 0, 0);
+    this.fogTex.source.update();
+
+    // units
+    const seen = new Set<number>();
+    for (let i = 0; i < m.units.length; i += UNIT_FLOATS) {
+      const id = m.units[i]!;
+      seen.add(id);
+      const owner = m.units[i + 1]!;
+      const kind = UNIT_KINDS[m.units[i + 2]!]!;
+      let v = this.units.get(id);
+      if (!v) v = this.makeUnit(id, owner, kind, m.units[i + 3]!, m.units[i + 4]!);
+      v.px = v.cx; v.py = v.cy;
+      v.cx = m.units[i + 3]!; v.cy = m.units[i + 4]!;
+      v.hp = m.units[i + 5]!; v.flags = m.units[i + 7]!;
+      v.facing = m.units[i + 6]!;
+      v.aimX = m.units[i + 8]!; v.aimY = m.units[i + 9]!;
+      v.hero = m.units[i + 10]!; v.cd = m.units[i + 11]!;
+      if (v.hero && !v.label) {
+        const c = COMMANDERS[ALL_COMMANDER_IDS[v.hero - 1]!];
+        v.label = new Text({ text: c.name, style: { fontSize: 11, fontWeight: "700", fill: 0xffffff, stroke: { color: 0x15110c, width: 3 } } });
+        v.label.anchor.set(0.5, 0);
+        v.node.addChild(v.label);
+        v.label.style.fill = TEAM_COLORS[v.owner % TEAM_COLORS.length]!;
+      }
+      v.ghostUntil = 0;
+    }
+    for (const [id, v] of this.units) {
+      if (seen.has(id)) continue;
+      if (this.isMine(v.owner) || (v.ghostUntil && now > v.ghostUntil) || this.isVisible(Math.floor(v.cx), Math.floor(v.cy))) {
+        if (!v.ghostUntil && v.hp > 0 && this.isVisible(Math.floor(v.cx), Math.floor(v.cy))) this.spawnCorpse(v, now);
+        v.node.destroy({ children: true });
+        this.units.delete(id);
+        this.selected.delete(id);
+      } else if (!v.ghostUntil) { v.ghostUntil = now + GHOST_MS; v.px = v.cx; v.py = v.cy; v.flags = 0; }
+    }
+
+    // buildings
+    const seenB = new Set<number>();
+    for (let i = 0; i < m.buildings.length; i += BUILDING_FLOATS) {
+      const id = m.buildings[i]!;
+      seenB.add(id);
+      const kind = BUILDING_KINDS[m.buildings[i + 2]!]!;
+      let b = this.buildings.get(id);
+      if (!b) b = this.makeBuilding(id, m.buildings[i + 1]!, kind, m.buildings[i + 3]!, m.buildings[i + 4]!);
+      b.hp = m.buildings[i + 5]!; b.progress = m.buildings[i + 6]!; b.qLen = m.buildings[i + 7]!; b.qProg = m.buildings[i + 8]!;
+      b.flags = m.buildings[i + 9]!; b.aimX = m.buildings[i + 10]!; b.aimY = m.buildings[i + 11]!;
+      b.stale = false;
+    }
+    for (const [id, b] of [...this.buildings]) {
+      if (seenB.has(id)) continue;
+      let visible = false;
+      for (let y = b.y; y < b.y + b.h && !visible; y++) for (let x = b.x; x < b.x + b.w; x++) if (this.isVisible(x, y)) { visible = true; break; }
+      if (this.isMine(b.owner) || visible) this.removeBuilding(id, b);
+      else b.stale = true;
+    }
+    this.recomputeBlocked();
+
+    for (const e of m.events) {
+      if (e.k === "death") this.fx.push({ k: "puff", x: e.x, y: e.y, t0: now });
+      else if (e.k === "sweep" || e.k === "bridge") this.fx.push({ k: "splash", x: e.x, y: e.y, t0: now });
+      else if (e.k === "ignite") this.fx.push({ k: "boom", x: e.x, y: e.y, t0: now });
+      else if (e.k === "missile") this.bigFx.push({ k: "missile", x: e.x, y: e.y, t0: now });
+      else if (e.k === "strike") { this.bigFx.push({ k: "blast", x: e.x, y: e.y, t0: now }); this.shakeUntil = now + 700; }
+      else if (e.k === "laser" && e.x2 !== undefined && e.y2 !== undefined) this.bigFx.push({ k: "laser", x: e.x, y: e.y, x2: e.x2, y2: e.y2, t0: now });
+    }
+  }
+
+  private removeBuilding(id: number, b: BView): void {
+    if (b.kind === "citadel") this.fallen.add(b.owner);
+    b.node.destroy({ children: true });
+    this.buildings.delete(id);
+    if (this.selectedBuilding === id) this.selectedBuilding = null;
+    if (b.kind === "bridge") this.decalTiles.delete(b.y * this.map.w + b.x);
+  }
+
+  private recomputeBlocked(): void {
+    this.blocked.fill(0);
+    for (const b of this.buildings.values()) {
+      if (!BUILDINGS[b.kind].blocks) continue;
+      for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) this.blocked[y * this.map.w + x] = 1;
+    }
+  }
+
+  private setTile(i: number, code: number): void {
+    const prev = this.tiles[i]!;
+    this.tiles[i] = code;
+    const trees = this.treeSprites.get(i);
+    this.fireTiles.delete(i);
+    if (code === T.BRIDGE || code === T.BURNING_BRIDGE || code === T.ASH) this.decalTiles.add(i);
+    else if (!this.road[i]) this.decalTiles.delete(i);
+    if (code === T.BURNING || code === T.SMOLDER || code === T.BURNING_BRIDGE) this.fireTiles.add(i);
+    if (!trees) return;
+    if ((prev === T.FOREST || prev === T.SMOLDER) && code === T.STUMP) {
+      // felled by a settler: the standing trees topple over before vanishing
+      const now = performance.now();
+      trees.forEach((t, k) => {
+        if (!t.s.visible || !t.s.parent) return;
+        const c = new Sprite(t.s.texture);
+        c.anchor.copyFrom(t.s.anchor); c.scale.copyFrom(t.s.scale); c.position.copyFrom(t.s.position);
+        c.zIndex = t.s.zIndex + 1;
+        t.s.parent.addChild(c);
+        this.fallingTrees.push({ s: c, t0: now + k * 90, dir: ((i + k) & 1 ? 1 : -1) * (1.25 + ((i * 7 + k * 3) % 5) * 0.06) });
+      });
+    }
+    trees.forEach((t, k) => {
+      const spr = t.s;
+      if (code === T.FOREST || code === T.SMOLDER) {
+        spr.texture = this.treeArt.alive[t.v]!.tex;
+        spr.tint = 0xffffff; spr.visible = true;
+        if (prev === T.ASH || prev === T.STUMP) { spr.scale.set(t.scale * 0.2); this.regrow.set(i, performance.now()); } else spr.scale.set(t.scale);
+      } else if (code === T.BURNING) {
+        spr.texture = this.treeArt.alive[t.v]!.tex; spr.tint = 0xff9a4a; spr.visible = true; spr.scale.set(t.scale);
+      } else if (code === T.ASH) {
+        spr.texture = this.treeArt.burnt[t.v]!.tex; spr.tint = 0xffffff; spr.visible = true; spr.scale.set(t.scale);
+      } else if (code === T.STUMP) {
+        spr.texture = this.treeArt.stump.tex; spr.anchor.set(this.treeArt.stump.ax, this.treeArt.stump.ay); spr.tint = 0xffffff; spr.visible = k === 0; spr.scale.set(SPRITE_SCALE * 1.1);
+      } else spr.visible = false;
+      if (code !== T.STUMP) spr.anchor.set(this.treeArt.alive[t.v]!.ax, this.treeArt.alive[t.v]!.ay);
+    });
+  }
+
+  private drawDecals(): void {
+    const g = this.decals;
+    g.clear();
+    const { w } = this.map;
+    for (const i of this.decalTiles) {
+      const tx = i % w, ty = (i / w) | 0;
+      const x = tx * TILE, y = ty * TILE;
+      const t = this.tiles[i]!;
+      if (t === T.ASH) {
+        g.ellipse(x + 16, y + 17, 17, 13).fill({ color: 0x2a2523, alpha: 0.55 });
+        g.ellipse(x + 13, y + 15, 9, 6).fill({ color: 0x3d3633, alpha: 0.5 });
+      } else if (t === T.BRIDGE || t === T.BURNING_BRIDGE) {
+        const burning = t === T.BURNING_BRIDGE;
+        const liquid = (dx: number, dy: number): boolean => { const c = this.tiles[(ty + dy) * w + tx + dx]; return c === T.WATER || c === T.FORD || c === T.BRIDGE || c === T.BURNING_BRIDGE; };
+        // planks run across the river: if water is above/below, the deck spans left-right
+        const horizontal = (liquid(0, -1) || liquid(0, 1)) && !(liquid(-1, 0) && liquid(1, 0));
+        const plank = burning ? 0x6b3a1e : 0x9a7040, rail = burning ? 0x3b2010 : 0x5e4224;
+        if (horizontal) {
+          g.rect(x - 5, y + 5, TILE + 10, TILE - 10).fill(plank).stroke({ width: 1, color: 0x4a3018 });
+          for (let k = 1; k < 7; k++) g.moveTo(x - 5 + k * (TILE + 10) / 7, y + 5).lineTo(x - 5 + k * (TILE + 10) / 7, y + TILE - 5).stroke({ width: 1, color: rail, alpha: 0.7 });
+          g.rect(x - 5, y + 3, TILE + 10, 3).fill(rail);
+          g.rect(x - 5, y + TILE - 6, TILE + 10, 3).fill(rail);
+          for (const px of [x - 3, x + TILE / 2 - 1, x + TILE + 1]) { g.rect(px, y + 1, 3, 6).fill(0x3e2a16); g.rect(px, y + TILE - 7, 3, 6).fill(0x3e2a16); }
+        } else {
+          g.rect(x + 5, y - 5, TILE - 10, TILE + 10).fill(plank).stroke({ width: 1, color: 0x4a3018 });
+          for (let k = 1; k < 7; k++) g.moveTo(x + 5, y - 5 + k * (TILE + 10) / 7).lineTo(x + TILE - 5, y - 5 + k * (TILE + 10) / 7).stroke({ width: 1, color: rail, alpha: 0.7 });
+          g.rect(x + 3, y - 5, 3, TILE + 10).fill(rail);
+          g.rect(x + TILE - 6, y - 5, 3, TILE + 10).fill(rail);
+          for (const py of [y - 3, y + TILE / 2 - 1, y + TILE + 1]) { g.rect(x + 1, py, 6, 3).fill(0x3e2a16); g.rect(x + TILE - 7, py, 6, 3).fill(0x3e2a16); }
+        }
+      } else if (this.road[i]) {
+        g.roundRect(x + 2, y + 2, TILE - 4, TILE - 4, 8).fill({ color: 0xb59b6b, alpha: 0.75 });
+        g.roundRect(x + 7, y + 7, TILE - 14, TILE - 14, 5).fill({ color: 0xc9b283, alpha: 0.6 });
+      }
+    }
+  }
+
+  // ---------- views ----------
+  /** the sprite set for a unit; some commanders (the easter eggs) have their own look */
+  private unitArt(kind: UnitKind, hero = 0): ToonUnit {
+    if (hero > 0) { const own = this.toon!.units[HERO_SPRITE[ALL_COMMANDER_IDS[hero - 1]!] ?? ""]; if (own) return own; }
+    return this.toon!.units[kind] ?? this.toon!.units["infantry"]!;
+  }
+
+  private makeUnit(id: number, owner: number, kind: UnitKind, x: number, y: number): UView {
+    const node = new Container();
+    const art = this.unitArt(kind);
+    const body = new Sprite(art.frames[owner % art.frames.length]!.south.idle[0]!);
+    body.anchor.set(art.ax, art.ay);
+    body.scale.set(SPRITE_SCALE);
+    node.addChild(body);
+    this.entities.addChild(node);
+    const v: UView = { id, owner, kind, px: x, py: y, cx: x, cy: y, hp: UNITS[kind].hp, flags: 0, aimX: 0, aimY: 0, node, body, facing: Math.PI / 2, animT0: performance.now() - id * 37, ghostUntil: 0, hero: 0, cd: 0, label: null };
+    this.units.set(id, v);
+    return v;
+  }
+
+  private spawnCorpse(v: UView, now: number): void {
+    const art = this.unitArt(v.kind, v.hero);
+    const team = v.owner % art.frames.length;
+    const { dir, flip } = dirFor(v.facing);
+    const node = new Container();
+    const body = new Sprite(art.frames[team]![dir].die[0]!);
+    body.anchor.set(art.ax, art.ay);
+    body.scale.set(flip ? -SPRITE_SCALE : SPRITE_SCALE, SPRITE_SCALE);
+    node.addChild(body);
+    node.position.copyFrom(v.node.position);
+    node.zIndex = v.node.zIndex - 1;
+    this.entities.addChild(node);
+    this.corpses.push({ node, body, unit: art, team, dir, flip, t0: now });
+  }
+
+  private makeBuilding(id: number, owner: number, kind: BuildingKind, x: number, y: number): BView {
+    const d = BUILDINGS[kind];
+    const node = new Container();
+    const art = this.toon!.buildings[kind];
+    let mask: Graphics | null = null;
+    const tex = art?.tex[owner % Math.max(1, art.tex.length)];
+    if (art && tex) {
+      const base = new Sprite(tex);
+      base.anchor.set(art.ax, art.ay);
+      base.scale.set(SPRITE_SCALE);
+      node.addChild(base);
+      if (kind !== "bridge") {
+        mask = new Graphics();
+        node.addChild(mask);
+        base.mask = mask;
+      }
+    }
+    node.position.set((x + d.w / 2) * TILE, (y + d.h) * TILE - this.elev(x + d.w / 2, y + d.h - 0.5));
+    node.zIndex = (y + d.h) * TILE;
+    if (kind === "bridge") node.visible = false; // drawn as a ground decal
+    this.entities.addChild(node);
+    const b: BView = { id, owner, kind, x, y, w: d.w, h: d.h, hp: d.hp, maxHp: d.hp, progress: 0, qLen: 0, qProg: 0, flags: 0, aimX: 0, aimY: 0, node, stale: false, mask, lastDust: 0 };
+    this.buildings.set(id, b);
+    return b;
+  }
+
+  // ---------- queries ----------
+  tileCode(tx: number, ty: number): number { return this.tiles[ty * this.map.w + tx] ?? T.MOUNTAIN; }
+  worldToTile(sx: number, sy: number): { tx: number; ty: number } {
+    const p = this.toGround(sx, sy);
+    return { tx: Math.floor(p.x / TILE), ty: Math.floor(p.y / TILE) };
+  }
+  maxHp(v: UView): number {
+    return v.hero ? COMMANDERS[ALL_COMMANDER_IDS[v.hero - 1]!].hp : UNITS[v.kind].hp;
+  }
+  /** my commander, if on the field */
+  myHero(): UView | null {
+    for (const v of this.units.values()) if (v.hero && this.isMine(v.owner) && !v.ghostUntil) return v;
+    return null;
+  }
+  /** nearest neutral capture point within `r` tiles of (x, y) */
+  pointNear(x: number, y: number, r: number): { id: number; kind: (typeof POINT_KINDS)[number]; x: number; y: number; team: number } | null {
+    let best: ReturnType<Game["pointNear"]> = null;
+    let bd = r;
+    for (let i = 0; i < this.points.length; i += POINT_FLOATS) {
+      const isP = POINT_KINDS[this.points[i + 1]!] === "pyramid";
+      const px = this.points[i + 2]! + (isP ? 1 : 0.5), py = this.points[i + 3]! + (isP ? 1 : 0.5);
+      const d = Math.hypot(px - x, py - y);
+      if (d < bd) { bd = d; best = { id: this.points[i]!, kind: POINT_KINDS[this.points[i + 1]!]!, x: px, y: py, team: this.points[i + 4]! }; }
+    }
+    return best;
+  }
+
+  /** vein stock bars, digger pips, dimming as they run dry, hover ring */
+  private frameVeins(ov: Graphics): void {
+    this.map.gold.forEach((d, i) => {
+      const node = this.veinNodes[i];
+      if (!node) return;
+      const left = this.veins[i * 2] ?? 3500, workers = this.veins[i * 2 + 1] ?? 0;
+      const frac = Math.max(0, Math.min(1, left / 3500));
+      const known = this.explored[this.viewer]?.[d.y * this.map.w + d.x] === 1;
+      node.visible = known;
+      if (!known) return;
+      node.alpha = left <= 0 ? 0.35 : 0.55 + 0.45 * frac;
+      node.scale.set(left <= 0 ? 0.8 : 0.85 + 0.15 * frac);
+      const x = (d.x + 0.5) * TILE, y = (d.y + 0.5) * TILE - this.elev(d.x + 0.5, d.y + 0.5);
+      if (this.hover?.k === "v" && this.hover.id === i) {
+        ov.ellipse(x, y + 4, 26, 15).fill({ color: 0xffe08a, alpha: 0.12 }).stroke({ width: 2, color: 0xffe08a, alpha: 0.95 });
+        ov.rect(x - 18, y + 18, 36, 5).fill({ color: 0x000000, alpha: 0.65 }).rect(x - 18, y + 18, 36 * frac, 5).fill(0xf2c230);
+        for (let k = 0; k < 4; k++) ov.circle(x - 9 + k * 6, y + 29, 2.4).fill(k < workers ? 0xf2e3b0 : 0x3a3326).stroke({ width: 1, color: 0x15110c });
+      }
+    });
+  }
+
+  private framePoints(now: number): void {
+    const pg = this.pointGround;
+    pg.clear();
+    const pts = this.points;
+    const ex = this.explored[this.viewer];
+    for (let i = 0; i < pts.length; i += POINT_FLOATS) {
+      const id = pts[i]!, kind = POINT_KINDS[pts[i + 1]!]!, tx = pts[i + 2]!, ty = pts[i + 3]!, team = pts[i + 4]!, prog = pts[i + 5]!, swarm = pts[i + 6]! > 0, claim = pts[i + 7]!;
+      const known = ex ? ex[ty * this.map.w + tx] === 1 : true;
+      const garrison = pts[i + 8]!;
+      let pn = this.pointNodes.get(id);
+      const flag = team >= 0 ? this.teamColor(team) : null;
+      const looted = kind === "ruins" && team >= 0;
+      if (!pn) {
+        const node = new Container();
+        const art = new Graphics();
+        const pa = this.toon?.points[kind];
+        let spr: Sprite | null = null;
+        if (pa) { spr = new Sprite(pa.tex); spr.anchor.set(pa.ax, pa.ay); spr.scale.set(SPRITE_SCALE); if (kind === "pyramid") spr.y = 52; /* sit on the 4x4 footprint, not its centre */ node.addChild(spr); }
+        node.addChild(art);
+        this.entities.addChild(node);
+        pn = { node, art, spr, team: -2, looted: false };
+        this.pointNodes.set(id, pn);
+      }
+      pn.node.visible = known;
+      if (!known) continue;
+      if (pn.team !== team || pn.looted !== looted) {
+        pn.team = team; pn.looted = looted;
+        drawPointArt(pn.art, kind, flag, looted, pn.spr !== null);
+        if (pn.spr) pn.spr.tint = looted ? 0xb8b0a0 : 0xffffff;
+      }
+      const off = kind === "pyramid" ? 1 : 0.5;
+      const x = (tx + off) * TILE, y = (ty + off) * TILE - this.elev(tx + 0.5, ty + 0.5);
+      pn.node.position.set(x, y);
+      pn.node.zIndex = (ty + off) * TILE;
+      drawPointGround(pg, x, y, kind, flag, claim >= 0 ? this.teamColor(claim) : null, prog, swarm, now, id, garrison);
+    }
+  }
+  /** colour of the team that player `team`'s first member plays as */
+  private teamColor(team: number): number {
+    const p = this.teams.indexOf(team);
+    return TEAM_COLORS[(p < 0 ? team : p) % TEAM_COLORS.length]!;
+  }
+
+  /** a commander is a banner unit: gold ring underfoot and a small, light standard floating well above the head */
+  private heroMark(ov: Graphics, x: number, y: number, owner: number, now: number): void {
+    const col = TEAM_COLORS[owner % TEAM_COLORS.length]!;
+    ov.ellipse(x, y + 3, 15, 7).stroke({ width: 2, color: 0xf2c230, alpha: 0.9 });
+    const bob = Math.sin(now / 500) * 1.5;
+    const px = x, base = y - 60 + bob, top = y - 88 + bob;
+    const wave = Math.sin(now / 260), wave2 = Math.sin(now / 260 + 1.1);
+    // a thin pale staff, with a gold knob
+    ov.moveTo(px, base).lineTo(px, top).stroke({ width: 1.5, color: 0xe6d8b4 });
+    ov.circle(px, top - 2, 2.4).fill(0xf2c230).stroke({ width: 1, color: 0x8a6a1a });
+    // a small swallow-tailed pennant that ripples
+    const w = 17, h = 12, t = top + 1;
+    ov.poly([px, t, px + w * 0.5, t + wave * 1.2, px + w, t + wave * 1.6, px + w - 3, t + h * 0.5 + wave2, px + w, t + h + wave2 * 1.6, px + w * 0.5, t + h - 1 + wave * 1.2, px, t + h]).fill(col).stroke({ width: 1, color: 0xf6e7b0, alpha: 0.9 });
+    ov.circle(px + 5, t + h * 0.5, 1.8).fill(0xf6e7b0);
+  }
+
+  unitPos(v: UView, t = 1): { x: number; y: number } { return { x: v.px + (v.cx - v.px) * t, y: v.py + (v.cy - v.py) * t }; }
+  mineUnits(): UView[] { return [...this.units.values()].filter((u) => this.isMine(u.owner) && !u.ghostUntil); }
+  selectedUnits(): UView[] { return [...this.selected].map((id) => this.units.get(id)).filter((u): u is UView => !!u && this.isMine(u.owner)); }
+
+  /** click-box of a unit in screen space: an ellipse around its body (bigger for mounts, siege and commanders) */
+  hitBox(v: UView): { cx: number; cy: number; rx: number; ry: number } {
+    const p = this.unitPos(v, 1);
+    const base = this.camera.toScreen(p.x * TILE, p.y * TILE - this.elev(p.x, p.y));
+    const z = this.camera.zoom;
+    const wide = v.kind === "cavalry" || v.kind === "knight" || v.kind === "mangonel" || v.kind === "boat";
+    const k = v.hero ? 1.3 : 1;
+    const rx = (wide ? 20 : 13) * k * z, ry = (wide ? 19 : 17) * k * z;
+    return { cx: base.x, cy: base.y - ry * 0.85, rx, ry };
+  }
+  pickUnit(sx: number, sy: number, mineOnly: boolean): UView | null {
+    let best: UView | null = null;
+    let bd = 1;
+    for (const v of this.units.values()) {
+      if (v.ghostUntil || (v.flags & FLAG.inside) || this.isMine(v.owner) !== mineOnly) continue;
+      const h = this.hitBox(v);
+      const d = ((sx - h.cx) / h.rx) ** 2 + ((sy - h.cy) / h.ry) ** 2;
+      if (d <= bd) { bd = d; best = v; }
+    }
+    return best;
+  }
+  /** index of the gold vein under a world point (tiles), or -1 */
+  veinAt(x: number, y: number): number {
+    let best = -1;
+    let bd = 1.7;
+    this.map.gold.forEach((d, i) => {
+      const dist = Math.hypot(d.x + 0.5 - x, d.y + 0.2 - y);
+      if (dist < bd) { bd = dist; best = i; }
+    });
+    return best;
+  }
+  buildingAtTile(tx: number, ty: number): BView | null {
+    for (const b of this.buildings.values()) if (tx >= b.x && tx < b.x + b.w && ty >= b.y && ty < b.y + b.h) return b;
+    return null;
+  }
+
+  placeOk(kind: BuildingKind, tx: number, ty: number): boolean {
+    const refs = [...this.buildings.values()].map((b) => ({ kind: b.kind, x: b.x, y: b.y }));
+    return canPlace({ w: this.map.w, h: this.map.h, tiles: this.tiles, blocked: this.blocked, gold: this.map.gold }, refs, kind, tx, ty);
+  }
+
+  // ---------- per-frame ----------
+  frame(): void {
+    const now = performance.now();
+    const t = Math.min(1, (now - this.lastSnapAt) / SNAP_MS);
+    const fireG = this.fire;
+    const ov = this.overlay;
+    fireG.clear();
+    ov.clear();
+    this.framePoints(now);
+    this.frameVeins(ov);
+
+    for (const v of this.units.values()) {
+      v.node.visible = (v.flags & FLAG.inside) === 0;
+      if (!v.node.visible) { this.selected.delete(v.id); continue; }
+      const p = this.unitPos(v, v.ghostUntil ? 1 : t);
+      const x = p.x * TILE, y = p.y * TILE - this.elev(p.x, p.y);
+      v.node.position.set(x, y);
+      v.node.zIndex = p.y * TILE;
+      const moving = (v.flags & FLAG.moving) !== 0;
+      const art = this.unitArt(v.kind, v.hero);
+      const anim: Anim = v.ghostUntil ? "idle" : v.flags & FLAG.attacking ? "attack" : moving ? "walk" : v.flags & FLAG.working ? "attack" : "idle";
+      const { dir, flip } = dirFor(v.facing);
+      const list = art.frames[v.owner % art.frames.length]![dir][anim];
+      const fi = ((Math.floor(((now - v.animT0) / 1000) * art.fps[anim]) % list.length) + list.length) % list.length;
+      v.body.texture = list[fi]!;
+      const big = v.hero ? SPRITE_SCALE * 1.3 : SPRITE_SCALE;
+      v.body.scale.set(flip ? -big : big, big);
+      const stunned = (v.flags & FLAG.stunned) !== 0;
+      v.node.alpha = v.ghostUntil ? 0.35 : v.flags & FLAG.ghost ? 0.4 : (v.flags & FLAG.ambush) && !this.isMine(v.owner) ? 0.75 : 1;
+      v.body.tint = stunned ? 0x9fb4ff : v.flags & FLAG.slowed ? 0x8fd0ff : 0xffffff;
+      if (this.selected.has(v.id)) ov.ellipse(x, y + 3, 12, 6).stroke({ width: 2, color: 0xffffff, alpha: 0.9 });
+      if (this.hover?.k === "u" && this.hover.id === v.id) {
+        // hover box: shows exactly where to click, tinted by friend or foe
+        const hb = this.isMine(v.owner) ? 0x7dff9a : 0xff6b5a;
+        const wide = v.kind === "cavalry" || v.kind === "knight" || v.kind === "mangonel" || v.kind === "boat", k = v.hero ? 1.3 : 1;
+        const rx = (wide ? 20 : 13) * k, ry = (wide ? 19 : 17) * k;
+        ov.roundRect(x - rx, y - ry * 1.85, rx * 2, ry * 1.85 + 4, 5).fill({ color: hb, alpha: 0.12 }).stroke({ width: 1.5, color: hb, alpha: 0.95 });
+      }
+      if (v.hero && v.label) { v.label.position.set(0, 12); v.label.visible = true; }
+      const max = this.maxHp(v);
+      if (!v.ghostUntil && (v.hp < max || this.selected.has(v.id))) this.hpBar(x - 11, y - 30, 22, v.hp / max, this.isMine(v.owner));
+      if (v.flags & FLAG.attacking) this.attackFx(v.kind === "archer", x, y - 10, v.aimX * TILE, v.aimY * TILE, now, v.id);
+      if (v.flags & (FLAG.carryGold | FLAG.carryWood)) {
+        // load on the back: a gold nugget or a bundle of logs
+        const cx = x + 7, cy = y - 24;
+        if (v.flags & FLAG.carryGold) ov.poly([cx, cy - 5, cx + 5, cy, cx, cy + 4, cx - 5, cy]).fill(0xf2c230).stroke({ width: 1, color: 0x7a5a10 });
+        else ov.rect(cx - 6, cy - 2, 12, 3).fill(0x8a5a2b).rect(cx - 6, cy + 1, 12, 3).fill(0x6b4420).stroke({ width: 1, color: 0x3e2a16 });
+      }
+      if (v.kind === "boat" && v.cd > 0) for (let k = 0; k < v.cd; k++) ov.rect(x - 14 + k * 4, y - 36, 3, 5).fill(0xf2e3b0).stroke({ width: 1, color: 0x3a2a14 });
+      if (v.hero) this.heroMark(ov, x, y, v.owner, now);
+      if (v.hero && ALL_COMMANDER_IDS[v.hero - 1] === "ahmadRaza") {
+        // the force field: a shimmering dome that swallows arrows
+        const R = HERO_FX.shield.radius * TILE, pulse = 0.5 + 0.5 * Math.sin(now / 350);
+        ov.ellipse(x, y - 4, R, R * 0.62).fill({ color: 0x6fb8ff, alpha: 0.08 + 0.04 * pulse }).stroke({ width: 2, color: 0xa8dcff, alpha: 0.45 + 0.25 * pulse });
+        ov.ellipse(x, y - 4, R * 0.82, R * 0.5).stroke({ width: 1, color: 0xdff4ff, alpha: 0.2 });
+      }
+      if (v.flags & FLAG.healing) {
+        const tx = v.aimX * TILE, ty = v.aimY * TILE - 14, p2 = 0.6 + 0.4 * Math.sin(now / 90);
+        ov.moveTo(x, y - 22).lineTo(tx, ty).stroke({ width: 7, color: 0x6fe38a, alpha: 0.25 * p2 }).moveTo(x, y - 22).lineTo(tx, ty).stroke({ width: 2.5, color: 0xd6ffe0, alpha: 0.9 });
+        ov.circle(tx, ty, 5 + 2 * p2).fill({ color: 0x9bf5ae, alpha: 0.6 });
+      }
+      if (v.flags & FLAG.hasted) ov.moveTo(x - 8, y - 6).lineTo(x - 24, y - 6).moveTo(x - 6, y - 12).lineTo(x - 22, y - 12).stroke({ width: 2, color: 0xffe08a, alpha: 0.7 });
+      if (v.flags & FLAG.burning) this.flame(x, y - 8, now, v.id, 0.7);
+      if (v.flags & FLAG.charging) ov.moveTo(x - 10, y + 2).lineTo(x - 22, y + 2).stroke({ width: 2, color: 0xffffff, alpha: 0.5 });
+    }
+    for (const b of this.buildings.values()) {
+      const built = (b.flags & BFLAG.built) !== 0;
+      b.node.alpha = b.stale ? 0.55 : 1;
+      const bx = b.node.position.x, by = b.node.position.y;
+      if (b.mask) {
+        const spr = b.node.children[0] as Sprite;
+        if (built) { spr.mask = null; b.mask.destroy(); b.mask = null; }
+        else {
+          // rises from the foundations: reveal height follows progress, with a scaffold and dust at the working line
+          const sw = spr.width, sh = spr.height, bottom = sh * (1 - spr.anchor.y);
+          const frac = 0.12 + 0.88 * b.progress;
+          b.mask.clear().rect(-sw * spr.anchor.x, bottom - sh * frac, sw, sh * frac).fill(0xffffff);
+          const top = by + bottom - sh * frac, fw = b.w * TILE * 0.5, bot = by + bottom;
+          ov.moveTo(bx - fw, bot).lineTo(bx - fw, top - 10).moveTo(bx + fw, bot).lineTo(bx + fw, top - 10).stroke({ width: 2.5, color: 0x6b4a26, alpha: 0.95 });
+          for (let y = bot - 8; y > top - 8; y -= 12) ov.moveTo(bx - fw, y).lineTo(bx + fw, y).stroke({ width: 1.5, color: 0x8a6a3a, alpha: 0.8 });
+          ov.moveTo(bx - fw, bot).lineTo(bx + fw, top - 10).moveTo(bx + fw, bot).lineTo(bx - fw, top - 10).stroke({ width: 1.2, color: 0x6b4a26, alpha: 0.6 });
+          if (now - b.lastDust > 260) { b.lastDust = now; this.fx.push({ k: "puff", x: b.x + Math.random() * b.w, y: b.y + b.h - 0.2 - Math.random() * 0.5, t0: now }); }
+        }
+      }
+      const sel = this.selectedBuilding === b.id;
+      if (sel) ov.rect(b.x * TILE - 2, b.y * TILE - 2, b.w * TILE + 4, b.h * TILE + 4).stroke({ width: 2, color: 0xffffff, alpha: 0.9 });
+      if (!built) ov.rect(bx - 16, by - b.h * TILE - 8, 32, 4).fill({ color: 0x000000, alpha: 0.6 }).rect(bx - 16, by - b.h * TILE - 8, 32 * b.progress, 4).fill(0xf2c230);
+      else if (b.hp < b.maxHp || sel) this.hpBar(bx - 16, by - b.h * TILE - 8, 32, b.hp / b.maxHp, this.isMine(b.owner));
+      if (b.qLen > 0 && built) {
+        const sprH = (b.node.children[0] as Sprite | undefined)?.height ?? b.h * TILE, bw = Math.max(32, b.w * TILE * 0.7), bxl = bx - bw / 2, byt = by - sprH * 0.92 - 22;
+        ov.rect(bxl - 1, byt - 1, bw + 2, 7).fill({ color: 0x000000, alpha: 0.65 }).rect(bxl, byt, bw * Math.min(1, b.qProg), 5).fill(0x6fc3ff);
+      }
+      if (b.flags & BFLAG.burning) { b.node.tint = 0xff9a4a; this.flame(bx, by - 8, now, b.id, 1.2); } else b.node.tint = 0xffffff;
+      if (b.flags & BFLAG.attacking) this.attackFx(true, bx, by - b.h * TILE * 0.6, b.aimX * TILE, b.aimY * TILE, now, b.id);
+    }
+
+    // felled trees toppling over
+    for (let i = this.fallingTrees.length - 1; i >= 0; i--) {
+      const f = this.fallingTrees[i]!;
+      const k = (now - f.t0) / 900;
+      if (k < 0) { f.s.visible = false; continue; }
+      f.s.visible = true;
+      if (k >= 1.35) { f.s.destroy(); this.fallingTrees.splice(i, 1); continue; }
+      const kk = Math.min(1, k);
+      f.s.rotation = f.dir * (kk * kk * (1.4 - 0.4 * kk));
+      f.s.alpha = k > 1 ? 1 - (k - 1) / 0.35 : 1;
+    }
+
+    // death animations
+    for (let i = this.corpses.length - 1; i >= 0; i--) {
+      const c = this.corpses[i]!;
+      const el = (now - c.t0) / 1000, list = c.unit.frames[c.team]![c.dir].die;
+      const fi = Math.min(list.length - 1, Math.floor(el * c.unit.fps.die));
+      c.body.texture = list[fi]!;
+      const fade = el - list.length / c.unit.fps.die - 2.5;
+      c.node.alpha = fade > 0 ? 1 - fade / 1.5 : 1;
+      if (fade >= 1.5) { c.node.destroy({ children: true }); this.corpses.splice(i, 1); }
+    }
+
+    // regrowth animation
+    for (const [i, t0] of this.regrow) {
+      const k = Math.min(1, (now - t0) / 4000);
+      this.treeSprites.get(i)?.forEach((tr) => tr.s.scale.set(tr.scale * (0.2 + 0.8 * k)));
+      if (k >= 1) this.regrow.delete(i);
+    }
+
+    // fire on tiles
+    const { w } = this.map;
+    for (const i of this.fireTiles) {
+      const tx = i % w, ty = (i / w) | 0;
+      const code = this.tiles[i]!;
+      const cx = (tx + 0.5) * TILE, cy = (ty + 0.7) * TILE;
+      if (code === T.SMOLDER) {
+        for (let k = 0; k < 3; k++) {
+          const ph = ((now / 1400 + hash01(i, k)) % 1);
+          fireG.circle(cx + (hash01(i, k + 5) - 0.5) * 16 + Math.sin(ph * 6) * 3, cy - ph * 34, 4 + ph * 6).fill({ color: 0x6a6460, alpha: 0.5 * (1 - ph) });
+        }
+      } else {
+        for (let k = 0; k < 3; k++) this.flame(cx + (hash01(i, k) - 0.5) * 20, cy - 4 - k * 2, now, i * 3 + k, 1);
+        fireG.circle(cx, cy - 26 - ((now / 900 + hash01(i, 9)) % 1) * 18, 6).fill({ color: 0x3b3633, alpha: 0.3 });
+      }
+    }
+    // one-shot effects
+    this.fx = this.fx.filter((f) => now - f.t0 < 700);
+    for (const f of this.fx) {
+      const k = (now - f.t0) / 700;
+      const x = f.x * TILE, y = f.y * TILE;
+      if (f.k === "puff") fireG.circle(x, y - 6 - k * 10, 6 + k * 10).fill({ color: 0x8a817a, alpha: 0.5 * (1 - k) });
+      else if (f.k === "splash") { fireG.circle(x, y, 8 + k * 22).stroke({ width: 2, color: 0xdff4ff, alpha: 1 - k }); fireG.circle(x, y - k * 12, 5).fill({ color: 0xbfe6ff, alpha: 0.7 * (1 - k) }); }
+      else if (f.k === "boom") fireG.circle(x, y, 6 + k * 14).fill({ color: 0xffb040, alpha: 0.6 * (1 - k) });
+    }
+
+    this.drawBigFx(fireG, now);
+    this.world.x += this.shakeUntil > now ? (Math.random() - 0.5) * 10 : 0;
+    this.world.y += this.shakeUntil > now ? (Math.random() - 0.5) * 10 : 0;
+
+    // placement ghost / road preview
+    if (this.ghost) {
+      const d = BUILDINGS[this.ghost.kind];
+      ov.rect(this.ghost.tx * TILE, this.ghost.ty * TILE, d.w * TILE, d.h * TILE).fill({ color: this.ghost.ok ? 0x4cd964 : 0xe24b3b, alpha: 0.35 }).stroke({ width: 2, color: this.ghost.ok ? 0x4cd964 : 0xe24b3b });
+    }
+    for (let k = 0; k < this.roadPreview.length; k += 2) ov.rect(this.roadPreview[k]! * TILE + 4, this.roadPreview[k + 1]! * TILE + 4, TILE - 8, TILE - 8).fill({ color: 0xc9b283, alpha: 0.6 });
+  }
+
+  private drawBigFx(g: Graphics, now: number): void {
+    const MISSILE_MS = HERO_FX.missile.delaySec * 1000;
+    this.bigFx = this.bigFx.filter((f) => now - f.t0 < (f.k === "missile" ? MISSILE_MS : f.k === "blast" ? 1100 : 500));
+    for (const f of this.bigFx) {
+      const age = now - f.t0;
+      const tx = f.x * TILE, ty = f.y * TILE - this.elev(f.x, f.y);
+      if (f.k === "missile") {
+        const p = Math.min(1, age / MISSILE_MS);
+        const R = HERO_FX.missile.radius * TILE;
+        // danger zone on the ground, pulsing faster as the missile closes in
+        const pulse = 0.5 + 0.5 * Math.sin(age / (200 - 120 * p));
+        g.ellipse(tx, ty, R, R * 0.6).fill({ color: 0xff3b2e, alpha: 0.08 + 0.1 * pulse }).stroke({ width: 3, color: 0xff5a4a, alpha: 0.5 + 0.4 * pulse });
+        g.moveTo(tx - 22, ty).lineTo(tx + 22, ty).moveTo(tx, ty - 14).lineTo(tx, ty + 14).stroke({ width: 2, color: 0xffd0c8, alpha: 0.9 });
+        // the missile itself comes from beyond the screen edge, accelerating
+        const L = Math.max(this.app.screen.width, this.app.screen.height) / this.camera.zoom + 360;
+        const e = p * p * (0.4 + 0.6 * p);
+        const sx = tx + 0.38 * L, sy = ty - L;
+        const mx = sx + (tx - sx) * e, my = sy + (ty - sy) * e;
+        const dx = tx - sx, dy = ty - sy, dl = Math.hypot(dx, dy), ux = dx / dl, uy = dy / dl, px = -uy, py = ux;
+        // exhaust flame and smoke trail
+        g.poly([mx - ux * 8 + px * 5, my - uy * 8 + py * 5, mx - ux * (44 + 14 * Math.sin(age / 40)), my - uy * (44 + 14 * Math.sin(age / 40)), mx - ux * 8 - px * 5, my - uy * 8 - py * 5]).fill({ color: 0xffa23a, alpha: 0.95 });
+        for (let k = 1; k <= 8; k++) g.circle(mx - ux * (26 + k * 22), my - uy * (26 + k * 22), 5 + k * 1.6).fill({ color: 0xd8d3cc, alpha: 0.28 * (1 - k / 9) });
+        // body, nose cone and fins
+        g.poly([mx - ux * 18 + px * 5, my - uy * 18 + py * 5, mx + ux * 12 + px * 5, my + uy * 12 + py * 5, mx + ux * 12 - px * 5, my + uy * 12 - py * 5, mx - ux * 18 - px * 5, my - uy * 18 - py * 5]).fill(0xe8eaee).stroke({ width: 1.5, color: 0x4a4f58 });
+        g.poly([mx + ux * 12 + px * 5, my + uy * 12 + py * 5, mx + ux * 26, my + uy * 26, mx + ux * 12 - px * 5, my + uy * 12 - py * 5]).fill(0xd8382e).stroke({ width: 1.5, color: 0x6a1812 });
+        g.poly([mx - ux * 18 + px * 5, my - uy * 18 + py * 5, mx - ux * 26 + px * 11, my - uy * 26 + py * 11, mx - ux * 10 + px * 5, my - uy * 10 + py * 5]).fill(0xd8382e);
+        g.poly([mx - ux * 18 - px * 5, my - uy * 18 - py * 5, mx - ux * 26 - px * 11, my - uy * 26 - py * 11, mx - ux * 10 - px * 5, my - uy * 10 - py * 5]).fill(0xd8382e);
+      } else if (f.k === "blast") {
+        const k = age / 1100, R = HERO_FX.missile.radius * TILE;
+        if (age < 220) g.circle(tx, ty - 10, R * 0.9 * (age / 220)).fill({ color: 0xffffff, alpha: 0.95 * (1 - age / 260) });
+        g.ellipse(tx, ty, R * (0.2 + 1.0 * Math.min(1, k * 2)), R * (0.12 + 0.6 * Math.min(1, k * 2))).stroke({ width: 5 * (1 - k) + 1, color: 0xffd27a, alpha: 1 - k });
+        g.ellipse(tx, ty - 8 * k, R * 0.7 * Math.min(1, k * 3 + 0.2), R * 0.42 * Math.min(1, k * 3 + 0.2)).fill({ color: 0xff7a1a, alpha: 0.55 * (1 - k) });
+        for (let i = 0; i < 14; i++) {
+          const a = i * 0.9 + hash01(i, 3) * 3, r = R * 0.8 * Math.min(1, k * 2.2) * (0.4 + hash01(i, 5) * 0.6);
+          g.circle(tx + Math.cos(a) * r, ty + Math.sin(a) * r * 0.6 - k * 34 * (0.5 + hash01(i, 7)), 9 + k * 16).fill({ color: 0x3b3633, alpha: 0.4 * (1 - k) });
+        }
+      } else {
+        const k = age / 500, x2 = (f.x2 ?? f.x) * TILE, y2 = (f.y2 ?? f.y) * TILE - this.elev(f.x2 ?? f.x, f.y2 ?? f.y);
+        const oy = ty - 24;
+        g.moveTo(tx, oy).lineTo(x2, y2 - 14).stroke({ width: 26 * (1 - k) + 4, color: 0x59d8ff, alpha: 0.28 * (1 - k) });
+        g.moveTo(tx, oy).lineTo(x2, y2 - 14).stroke({ width: 10 * (1 - k) + 2, color: 0xaef0ff, alpha: 0.85 * (1 - k) });
+        g.moveTo(tx, oy).lineTo(x2, y2 - 14).stroke({ width: 4 * (1 - k) + 1, color: 0xffffff, alpha: 1 - k });
+        g.circle(tx, oy, 16 * (1 - k) + 4).fill({ color: 0xdff9ff, alpha: 0.8 * (1 - k) });
+      }
+    }
+  }
+
+  private hpBar(x: number, y: number, w: number, f: number, friendly: boolean): void {
+    const c = f > 0.6 ? 0x4cd964 : f > 0.3 ? 0xf2c230 : 0xe24b3b;
+    this.overlay.rect(x - 1, y - 1, w + 2, 5).fill({ color: 0x000000, alpha: 0.7 }).rect(x, y, w * Math.max(0, f), 3).fill(friendly ? c : 0xe24b3b);
+  }
+  private flame(x: number, y: number, now: number, seed: number, s: number): void {
+    const a = Math.sin(now / 110 + seed * 1.7), b = Math.sin(now / 80 + seed * 2.3);
+    const h = (11 + a * 3.5) * s, w = (5.5 + b * 1.2) * s;
+    this.fire.poly([x - w, y, x - w * 0.4, y - h * 0.55, x + a * 1.5, y - h, x + w * 0.4, y - h * 0.5, x + w, y]).fill({ color: 0xe8541a, alpha: 0.95 });
+    this.fire.poly([x - w * 0.5, y, x, y - h * 0.65, x + w * 0.5, y]).fill({ color: 0xffc83d, alpha: 0.95 });
+  }
+  private attackFx(ranged: boolean, x: number, y: number, tx: number, ty: number, now: number, id: number): void {
+    if (ranged) {
+      const k = ((now / 260 + id * 0.37) % 1);
+      this.fire.circle(x + (tx - x) * k, y + (ty - y) * k, 2).fill(0xfff2b0);
+    } else if (((now / 130 + id) | 0) % 2 === 0) this.fire.circle(tx + (hash01(id, (now / 130) | 0) - 0.5) * 8, ty - 6, 3).fill({ color: 0xffffff, alpha: 0.85 });
+  }
+
+  isForestTile(tx: number, ty: number): boolean { return isForest(this.tileCode(tx, ty)); }
+}

@@ -1,0 +1,142 @@
+import { describe, expect, it } from "vitest";
+import { decodeSnap, type ServerMsg } from "@hoj/protocol";
+import { Room, type Conn } from "../src/room";
+
+class Fake implements Conn {
+  msgs: ServerMsg[] = [];
+  snaps: ReturnType<typeof decodeSnap>[] = [];
+  send(m: ServerMsg | ArrayBuffer): void { if (m instanceof ArrayBuffer) this.snaps.push(decodeSnap(m)); else this.msgs.push(m); }
+  last<T extends ServerMsg["t"]>(t: T): Extract<ServerMsg, { t: T }> | undefined { return [...this.msgs].reverse().find((m) => m.t === t) as never; }
+}
+const seq = (): (() => number) => { let s = 7; return () => ((s = (s * 16807) % 2147483647) / 2147483647); };
+const mk = (): { room: Room; a: Fake; b: Fake } => {
+  const room = new Room("ABCD", seq());
+  const a = new Fake(), b = new Fake();
+  room.join(a, { t: "join", name: "Amina" });
+  room.join(b, { t: "join", name: "Bilal" });
+  return { room, a, b };
+};
+
+describe("room lobby", () => {
+  it("seats players in order, the first is host, and everyone sees the lobby", () => {
+    const { room, a, b } = mk();
+    expect(a.last("welcome")!.seat).toBe(0);
+    expect(b.last("welcome")!.seat).toBe(1);
+    expect(room.lobby.hostSeat).toBe(0);
+    expect(b.last("lobby")!.lobby.seats.map((s) => s.name)).toEqual(["Amina", "Bilal"]);
+  });
+  it("a full room turns people away", () => {
+    const { room } = mk();
+    const c = new Fake();
+    room.join(c, { t: "join", name: "Cara" });
+    expect(c.last("error")!.message).toMatch(/full/i);
+  });
+  it("only the host configures the room; players edit their own seat", () => {
+    const { room, a, b } = mk();
+    room.message(b, { t: "config", map: "hattin", players: 4 });
+    expect(room.lobby.map).toBe("steppe");
+    room.message(a, { t: "config", map: "hattin", players: 4 });
+    expect(room.lobby.map).toBe("hattin");
+    expect(room.lobby.seats).toHaveLength(4);
+    room.message(b, { t: "seat", seat: 1, set: { commander: "baybars", team: 0 } });
+    room.message(b, { t: "seat", seat: 0, set: { commander: "ertugrul" } }); // not allowed: someone else's seat
+    expect(room.lobby.seats[1]!.commander).toBe("baybars");
+    expect(room.lobby.seats[0]!.commander).toBe("random");
+    room.message(a, { t: "seat", seat: 2, set: { kind: "ai", level: "hard" } });
+    expect(room.lobby.seats[2]).toMatchObject({ kind: "ai", level: "hard" });
+    room.message(a, { t: "seat", seat: 1, set: { kind: "ai" } }); // cannot kick a human by making it an AI
+    expect(room.lobby.seats[1]!.kind).toBe("human");
+  });
+  it("map limits clamp the player count", () => {
+    const { room, a } = mk();
+    room.message(a, { t: "config", map: "alamut", players: 6 });
+    expect(room.lobby.seats).toHaveLength(2);
+  });
+  it("leaving the lobby frees the seat and passes the host along", () => {
+    const { room, a, b } = mk();
+    room.disconnect(a);
+    expect(room.lobby.seats[0]!.kind).toBe("open");
+    expect(room.lobby.hostSeat).toBe(1);
+    const c = new Fake();
+    room.join(c, { t: "join", name: "Cara" });
+    expect(c.last("welcome")!.seat).toBe(0);
+    void b;
+  });
+});
+
+describe("room match", () => {
+  const start = () => {
+    const { room, a, b } = mk();
+    room.message(a, { t: "config", map: "steppe", players: 3 });
+    room.message(a, { t: "seat", seat: 2, set: { kind: "ai", level: "easy" } });
+    room.message(b, { t: "start" }); // not the host: ignored
+    expect(room.playing).toBe(false);
+    room.message(a, { t: "start" });
+    return { room, a, b };
+  };
+  it("starts with everyone told their seat and the map, then streams snapshots", () => {
+    const { room, a, b } = start();
+    expect(room.playing).toBe(true);
+    expect(a.last("ready")).toMatchObject({ seat: 0, players: 3 });
+    expect(b.last("ready")).toMatchObject({ seat: 1 });
+    expect(a.last("ready")!.map.tiles.length).toBe(96 * 96);
+    room.tick();
+    room.tick();
+    expect(a.snaps.length).toBe(2);
+    expect(b.snaps[0]!.viewer).toBe(1);
+    expect(a.snaps[1]!.tick).toBe(2);
+  });
+  it("every viewer receives the same terrain changes (diffs are not stolen by the first snapshot)", () => {
+    const { room, a, b } = start();
+    const w = room.world!;
+    w.dirty.add(5);
+    room.tick();
+    expect(a.snaps[0]!.tiles.length).toBeGreaterThan(0);
+    expect(b.snaps[0]!.tiles.length).toBe(a.snaps[0]!.tiles.length);
+    room.tick();
+    expect(a.snaps[1]!.tiles.length).toBe(0);
+  });
+  it("accepts commands only for your own seat and rejects malformed ones", () => {
+    const { room, a, b } = start();
+    const w = room.world!;
+    const mine = w.units.find((u) => u.owner === 0 && u.kind === "settler")!;
+    const x0 = mine.x;
+    // player 1 tries to move player 0's settler by claiming to be owner 0
+    room.message(b, { t: "cmd", cmd: { t: "move", owner: 0, ids: [mine.id], x: 5, y: 5, formation: "line" } });
+    room.tick();
+    expect(mine.order.t).toBe("idle");
+    room.message(a, { t: "cmd", cmd: { t: "move", owner: 0, ids: [mine.id, 1.5], x: 5, y: 5, formation: "line" } });
+    room.message(a, { t: "cmd", cmd: { t: "move", owner: 0, ids: [mine.id], x: NaN, y: 5, formation: "line" } });
+    room.tick();
+    expect(mine.order.t).toBe("idle");
+    room.message(a, { t: "cmd", cmd: { t: "move", owner: 0, ids: [mine.id], x: 40, y: 40, formation: "line" } });
+    for (let i = 0; i < 10; i++) room.tick();
+    expect(mine.x === x0 && mine.y === 0).toBe(false);
+    expect(mine.order.t).toBe("move");
+  });
+  it("a dropped player can reconnect with their token and gets the match back", () => {
+    const { room, b } = start();
+    const token = b.last("welcome")!.token;
+    room.disconnect(b);
+    expect(room.lobby.seats[1]!.connected).toBe(false);
+    expect(room.lobby.seats[1]!.kind).toBe("human"); // seat held during a match
+    const b2 = new Fake();
+    room.join(b2, { t: "join", name: "Bilal", token });
+    expect(b2.last("welcome")!.seat).toBe(1);
+    expect(b2.last("ready")).toBeDefined();
+    room.tick();
+    expect(b2.snaps.length).toBe(1);
+    // a stranger cannot join a running match
+    const c = new Fake();
+    room.join(c, { t: "join", name: "Cara" });
+    expect(c.last("error")).toBeDefined();
+  });
+  it("AI seats play on their own and the match is deterministic for a seed", () => {
+    const run = (): string => {
+      const { room } = start();
+      for (let i = 0; i < 600; i++) room.tick();
+      return JSON.stringify(room.world!.units.map((u) => [u.id, Math.round(u.x), Math.round(u.y)]));
+    };
+    expect(run()).toBe(run());
+  });
+});

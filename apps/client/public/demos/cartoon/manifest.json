@@ -1,0 +1,151 @@
+{
+ "scale": 2,
+ "units": {
+  "settler": {
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
+   "frames": 16,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "infantry": {
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
+   "frames": 16,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "archer": {
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
+   "frames": 16,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "cavalry": {
+   "w": 112,
+   "h": 80,
+   "ax": 56,
+   "ay": 72,
+   "frames": 16,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  }
+ },
+ "buildings": {
+  "citadel": {
+   "w": 140,
+   "h": 150,
+   "ax": 70,
+   "ay": 140,
+   "team": true
+  },
+  "barracks": {
+   "w": 84,
+   "h": 80,
+   "ax": 42,
+   "ay": 70,
+   "team": true
+  },
+  "tower": {
+   "w": 48,
+   "h": 84,
+   "ax": 22,
+   "ay": 76,
+   "team": true
+  },
+  "tree": {
+   "w": 40,
+   "h": 62,
+   "ax": 20,
+   "ay": 56,
+   "team": false
+  }
+ }
+}

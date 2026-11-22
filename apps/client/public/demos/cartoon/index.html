@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cartoon Cel Vector - art style demo</title>
+<style>
+  body { margin: 0; background: #1d2418; color: #eef2e2; font: 14px/1.45 system-ui, sans-serif; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { margin: 0 0 4px; font-size: 26px; }
+  .sub { color: #aab59a; margin-bottom: 10px; }
+  ul.notes { margin: 8px 0 14px; padding-left: 20px; }
+  .bar { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
+  button { background: #2c3a22; color: #eef2e2; border: 2px solid #55683f; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+  button.on { background: #55683f; }
+  h2 { font-size: 16px; margin: 22px 0 6px; color: #cfe0b0; }
+  canvas { display: block; max-width: 100%; border: 2px solid #3b4a2c; border-radius: 6px; image-rendering: auto; }
+  .scroll { overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Style: Cartoon Cel Vector</h1>
+  <div class="sub">Bold brown outlines, 2-3 tone cel shading, chunky proportions, squash-and-stretch. Shown at 1.4x over the real terrain.</div>
+  <ul class="notes">
+    <li>Pro: units and buildings pop hard against the soft terrain, so selection and crowds stay readable.</li>
+    <li>Pro: cheap to author in code, easy to recolour per team, and animation reads as bouncy and fun.</li>
+    <li>Con: heavy outlines and flat cel shading clash a little with the painterly ground and faceted conifers.</li>
+  </ul>
+  <div class="bar"><span>Team:</span><button id="tr" class="on">Red</button><button id="tb">Blue</button></div>
+  <h2>Animations (idle, walk S/E/W/N, attack S/E/W/N)</h2>
+  <div class="scroll"><canvas id="units"></canvas></div>
+  <h2>Terrain scene with buildings, trees and a marching squad</h2>
+  <canvas id="scene" width="800" height="600"></canvas>
+</div>
+<script>
+const SC = 1.4, FILES = 'sprites/';
+let team = 'red';
+const imgs = {};
+const load = (k, src) => new Promise(r => { const i = new Image(); i.onload = () => { imgs[k] = i; r(); }; i.src = src; });
+const UNITS = ['settler', 'infantry', 'archer', 'cavalry'];
+const DIRS = ['south', 'east', 'north'];
+let M, bg;
+async function init() {
+  M = await (await fetch('manifest.json')).json();
+  const jobs = [load('bg', '../terrain-bg.jpg'), load('tree', FILES + 'tree.png')];
+  for (const t of ['red', 'blue']) {
+    for (const u of UNITS) for (const d of DIRS) jobs.push(load(`${u}_${d}_${t}`, `${FILES}${u}_${d}_${t}.png`));
+    for (const b of ['citadel', 'barracks', 'tower']) jobs.push(load(`${b}_${t}`, `${FILES}${b}_${t}.png`));
+  }
+  await Promise.all(jobs);
+  bg = imgs.bg;
+  requestAnimationFrame(tick);
+}
+// draw frame idx of a unit strip; ax/ay anchored at (x,y); flip for west
+function drawUnit(ctx, u, dir, anim, t, x, y, flip) {
+  const m = M.units[u], a = m.anims[anim];
+  const fi = a.start + Math.floor(t * a.fps) % a.n;
+  const img = imgs[`${u}_${dir}_${team}`];
+  const w = m.w * 2, h = m.h * 2;
+  ctx.save();
+  ctx.translate(x, y);
+  if (flip) ctx.scale(-1, 1);
+  ctx.drawImage(img, fi * w, 0, w, h, -m.ax * SC, -m.ay * SC, m.w * SC, m.h * SC);
+  ctx.restore();
+}
+function drawBuilding(ctx, name, x, y) {
+  const b = M.buildings[name];
+  const img = b.team ? imgs[`${name}_${team}`] : imgs[name];
+  ctx.drawImage(img, x - b.ax * SC, y - b.ay * SC, b.w * SC, b.h * SC);
+}
+function tile(ctx, W, H) {
+  // mirror-tile the 800x600 backdrop to hide seams
+  for (let ty = 0; ty * 600 < H; ty++) for (let tx = 0; tx * 800 < W; tx++) {
+    ctx.save();
+    ctx.translate(tx * 800 + (tx % 2 ? 800 : 0), ty * 600 + (ty % 2 ? 600 : 0));
+    ctx.scale(tx % 2 ? -1 : 1, ty % 2 ? -1 : 1);
+    ctx.drawImage(bg, 0, 0);
+    ctx.restore();
+  }
+}
+const uc = document.getElementById('units'), ucx = uc.getContext('2d');
+const COLS = [['idle', 'east', 'Idle E', false], ['walk', 'south', 'Walk S', false], ['walk', 'east', 'Walk E', false],
+  ['walk', 'east', 'Walk W', true], ['walk', 'north', 'Walk N', false], ['attack', 'south', 'Attack S', false],
+  ['attack', 'east', 'Attack E', false], ['attack', 'east', 'Attack W', true], ['attack', 'north', 'Attack N', false]];
+const CELL_W = 150, ROW_H = 118, HEAD = 22;
+uc.width = COLS.length * CELL_W; uc.height = HEAD + UNITS.length * ROW_H;
+function drawUnits(t) {
+  tile(ucx, uc.width, uc.height);
+  ucx.fillStyle = 'rgba(15,22,10,.55)'; ucx.fillRect(0, 0, uc.width, HEAD);
+  ucx.fillStyle = '#eef2e2'; ucx.font = '600 12px system-ui'; ucx.textAlign = 'center';
+  COLS.forEach((c, i) => ucx.fillText(c[2], i * CELL_W + CELL_W / 2, 15));
+  UNITS.forEach((u, r) => {
+    COLS.forEach((c, i) => {
+      const cx = i * CELL_W + CELL_W / 2, cy = HEAD + r * ROW_H + ROW_H - 16;
+      drawUnit(ucx, u, c[1], c[0], t, cx, cy, c[3]);
+    });
+    ucx.fillStyle = 'rgba(15,22,10,.55)'; ucx.fillRect(2, HEAD + r * ROW_H + 4, 64, 17);
+    ucx.fillStyle = '#eef2e2'; ucx.textAlign = 'left'; ucx.fillText(u, 7, HEAD + r * ROW_H + 16);
+  });
+}
+const sc = document.getElementById('scene'), scx = sc.getContext('2d');
+const squad = [
+  ['infantry', 0, 0], ['infantry', 1, 0], ['archer', 2, 0], ['settler', 3, 0], ['infantry', 0, 1],
+  ['archer', 1, 1], ['infantry', 2, 1], ['archer', 3, 1], ['infantry', 4, 1], ['cavalry', 0, 2],
+];
+const trees = [[60, 190], [95, 215], [40, 235], [700, 170], [735, 205], [765, 180], [680, 215], [30, 330], [770, 330], [748, 262]];
+let t0 = performance.now();
+function drawScene(t) {
+  scx.drawImage(bg, 0, 0);
+  const items = [];
+  items.push({ y: 215, f: () => drawBuilding(scx, 'citadel', 400, 215) });
+  items.push({ y: 205, f: () => drawBuilding(scx, 'barracks', 235, 205) });
+  items.push({ y: 205, f: () => drawBuilding(scx, 'barracks', 565, 205) });
+  items.push({ y: 215, f: () => drawBuilding(scx, 'tower', 165, 215) });
+  items.push({ y: 215, f: () => drawBuilding(scx, 'tower', 635, 215) });
+  for (const [x, y] of trees) items.push({ y, f: () => drawBuilding(scx, 'tree', x, y) });
+  // marching squad, east-bound, looping
+  const span = 800 + 260;
+  const speed = 46;
+  squad.forEach(([u, col, row]) => {
+    const sp = u === 'cavalry' ? 80 : speed;
+    const x = ((t * sp + 40 - col * 44 - (row === 1 ? 20 : 0)) % span + span) % span - 130;
+    const y = 400 + row * 42 - (u === 'cavalry' ? 0 : 0);
+    items.push({ y, f: () => drawUnit(scx, u, 'east', 'walk', t * (u === 'cavalry' ? 1.2 : 1), x, y, false) });
+  });
+  // a west-bound pair, a south-bound unit, and idle/attacking props
+  const wx = 800 - (((t * 44) % span)) + 130;
+  items.push({ y: 520, f: () => drawUnit(scx, 'infantry', 'east', 'walk', t, wx - 130, 520, true) });
+  items.push({ y: 520, f: () => drawUnit(scx, 'archer', 'east', 'walk', t, wx - 90, 520, true) });
+  items.push({ y: 340, f: () => drawUnit(scx, 'infantry', 'east', 'attack', t, 330, 340, false) });
+  items.push({ y: 340, f: () => drawUnit(scx, 'infantry', 'east', 'attack', t + 0.3, 372, 340, true) });
+  items.push({ y: 300, f: () => drawUnit(scx, 'settler', 'east', 'attack', t, 470, 300, false) });
+  items.push({ y: 300, f: () => drawBuilding(scx, 'tree', 505, 300) });
+  items.push({ y: 335, f: () => drawUnit(scx, 'archer', 'east', 'attack', t, 590, 335, false) });
+  items.push({ y: 335, f: () => drawUnit(scx, 'cavalry', 'east', 'idle', t, 670, 345, true) });
+  items.sort((a, b) => a.y - b.y).forEach(i => i.f());
+}
+function tick(now) {
+  const t = (now - t0) / 1000;
+  drawUnits(t);
+  drawScene(t);
+  requestAnimationFrame(tick);
+}
+for (const [id, tm] of [['tr', 'red'], ['tb', 'blue']]) document.getElementById(id).onclick = () => {
+  team = tm; document.getElementById('tr').classList.toggle('on', tm === 'red'); document.getElementById('tb').classList.toggle('on', tm === 'blue');
+};
+init();
+</script>
+</body>
+</html>

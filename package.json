@@ -1,0 +1,25 @@
+{
+  "name": "heartsofjihad",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter @hoj/client dev",
+    "build": "pnpm assets && pnpm --filter @hoj/client build",
+    "test": "vitest run",
+    "typecheck": "tsc -b",
+    "check": "pnpm typecheck && pnpm test",
+    "assets": "pnpm --filter @hoj/assets build",
+    "sim-run": "pnpm --filter @hoj/sim sim-run",
+    "worker:dev": "pnpm --filter @hoj/worker dev",
+    "deploy": "pnpm build && pnpm --filter @hoj/worker deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261121.1",
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.1",
+    "wrangler": "^4.166.0"
+  }
+}

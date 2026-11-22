@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "outDir": "dist-types", "rootDir": "src", "lib": ["ES2022", "DOM"], "types": [] },
+  "include": ["src"],
+  "references": [{ "path": "../../packages/sim" }, { "path": "../../packages/protocol" }]
+}

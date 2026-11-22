@@ -1,0 +1,2591 @@
+// CARTOON CEL VECTOR sprite generator for Hearts of Jihad (production pipeline).
+// Run:  cd tools/assets && node src/toon/gen.mjs   (then optionally: node src/toon/contact.mjs)
+// Builds parametric SVG rigs frame-by-frame and renders PNG strips at 2x with resvg.
+import { createRequire } from 'node:module';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const { Resvg } = require('@resvg/resvg-js');
+const HERE = dirname(fileURLToPath(import.meta.url));
+const OUT = join(HERE, '../../../../apps/client/public/assets/toon');
+mkdirSync(OUT, { recursive: true });
+
+// ---------------------------------------------------------------- palette
+const OL = '#3a2112';
+const OW = 1.8;
+const TEAM_BASE = { red: '#e24b3b', blue: '#3b7de2', gold: '#e2c23b', green: '#3bb85a', purple: '#a64be2', orange: '#e2833b' };
+function hex2hsl(h) {
+  const r = parseInt(h.slice(1, 3), 16) / 255, g = parseInt(h.slice(3, 5), 16) / 255, b = parseInt(h.slice(5, 7), 16) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  let hh = 0, s = 0;
+  if (d) {
+    s = d / (1 - Math.abs(2 * l - 1));
+    hh = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    hh *= 60;
+  }
+  return [hh, s, l];
+}
+function hsl2hex(h, s, l) {
+  h = ((h % 360) + 360) % 360;
+  s = Math.min(1, Math.max(0, s));
+  l = Math.min(1, Math.max(0, l));
+  const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const ch = (n) => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))));
+  return '#' + [ch(0), ch(8), ch(4)].map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+const towards = (h, target, amt) => {
+  const d = ((target - h + 540) % 360) - 180;
+  return h + Math.sign(d) * Math.min(Math.abs(d), amt);
+};
+function mkTeam(base) {
+  const [h, s, l] = hex2hsl(base);
+  return {
+    m: base,
+    d: hsl2hex(towards(h, 270, 12), s * 1.05 + 0.04, l * 0.6),
+    l: hsl2hex(towards(h, 60, 6), s * 0.9, l + (1 - l) * 0.42),
+  };
+}
+const TEAMS = Object.fromEntries(Object.entries(TEAM_BASE).map(([k, v]) => [k, mkTeam(v)]));
+
+const SK = ['#f4bd8a', '#d58f58'];
+const METAL = ['#dbe3ea', '#8d9cae'];
+const WOOD = ['#bc7a3c', '#84491f'];
+const CREAM = ['#f7e8bb', '#d3b873'];
+const OCHRE = ['#e2b25a', '#b98433'];
+const OLIVE = ['#8cae52', '#5f8236'];
+const LEATH = ['#a56a33', '#6f4421'];
+const SACK = ['#dcb170', '#aa7d3f'];
+const HORSE = ['#bf6c31', '#8c4821'];
+const MANE = ['#5a3319', '#3b2010'];
+const TRIM = ['#f1f4f7', '#8f9db0'];
+const GOLD = TRIM[0];
+const NUG = ['#f7cf45', '#c28a1c'];
+const PANTS = '#7a5a3b';
+const BOOT = '#4b2d19';
+const STONE = ['#e2d3ae', '#b3a07a'];
+const STONE2 = ['#d3c299', '#a08c66'];
+const WALLTOP = ['#eee0bb', '#c1ae85'];
+
+// ---------------------------------------------------------------- svg helpers
+let uid = 0;
+const f = (n) => +n.toFixed(2);
+const rad = (d) => (d * Math.PI) / 180;
+const S_ = (w = OW) => `stroke="${OL}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"`;
+const C = (x, y, r) => (fill, st) => `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="${fill}" ${st ?? S_()}/>`;
+const E = (x, y, rx, ry, rot = 0) => (fill, st) =>
+  `<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(rx)}" ry="${f(ry)}" transform="rotate(${f(rot)} ${f(x)} ${f(y)})" fill="${fill}" ${st ?? S_()}/>`;
+const R = (x, y, w, h, r = 0) => (fill, st) =>
+  `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="${r}" ry="${r}" fill="${fill}" ${st ?? S_()}/>`;
+const PA = (d) => (fill, st) => `<path d="${d}" fill="${fill}" ${st ?? S_()}/>`;
+const NOS = 'stroke="none"';
+/** two-tone cel shape: shade underneath, lit base shifted (ox,oy), outline on top */
+function cel(shape, base, shade, ox = -2.2, oy = -2.2) {
+  const id = 'k' + uid++;
+  return (
+    `<clipPath id="${id}">${shape('#000', '')}</clipPath>` +
+    shape(shade, NOS) +
+    `<g clip-path="url(#${id})"><g transform="translate(${ox} ${oy})">${shape(base, NOS)}</g></g>` +
+    shape('none')
+  );
+}
+const flat = (shape, fill) => shape(fill);
+const shine = (x, y, rx, ry, rot = -30, o = 0.8) =>
+  `<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(rx)}" ry="${f(ry)}" transform="rotate(${rot} ${f(x)} ${f(y)})" fill="#fff" opacity="${o}"/>`;
+const dot = (x, y, r = 1.15, c = OL) => `<circle cx="${f(x)}" cy="${f(y)}" r="${r}" fill="${c}"/>`;
+function limb(pts, w, color) {
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${f(p[0])} ${f(p[1])}`).join(' ');
+  return (
+    `<path d="${d}" fill="none" stroke="${OL}" stroke-width="${w + OW * 2}" stroke-linecap="round" stroke-linejoin="round"/>` +
+    `<path d="${d}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`
+  );
+}
+function ik(A, B, l1, l2, sign) {
+  let dx = B[0] - A[0];
+  let dy = B[1] - A[1];
+  let d = Math.hypot(dx, dy);
+  const max = l1 + l2 - 0.05;
+  let end = B;
+  if (d > max) {
+    end = [A[0] + (dx / d) * max, A[1] + (dy / d) * max];
+    dx = end[0] - A[0];
+    dy = end[1] - A[1];
+    d = max;
+  }
+  if (d < 0.6) d = 0.6;
+  const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+  const h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+  const mx = A[0] + (dx * a) / d;
+  const my = A[1] + (dy * a) / d;
+  return { j: [mx + sign * h * (-dy / d), my + sign * h * (dx / d)], end };
+}
+function limb2(A, B, l1, l2, sign, w, color) {
+  const { j, end } = ik(A, B, l1, l2, sign);
+  return { svg: limb([A, j, end], w, color), end };
+}
+const hand = (p, r = 3) => cel(C(p[0], p[1], r), SK[0], SK[1], -0.8, -0.9);
+const dirv = (deg) => [Math.cos(rad(deg)), Math.sin(rad(deg))];
+const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k];
+const swoosh = (c, r, a1, a2, w = 2.6) => {
+  const p1 = add(c, dirv(a1), r);
+  const p2 = add(c, dirv(a2), r);
+  const large = Math.abs(a2 - a1) > 180 ? 1 : 0;
+  const sweep = a2 > a1 ? 1 : 0;
+  return `<path d="M${f(p1[0])} ${f(p1[1])} A${r} ${r} 0 ${large} ${sweep} ${f(p2[0])} ${f(p2[1])}" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="${w}" stroke-linecap="round"/>`;
+};
+
+// ---------------------------------------------------------------- weapons
+function pickaxe(G, ang) {
+  const d = dirv(ang);
+  const n = [-d[1], d[0]];
+  const butt = add(G, d, -8);
+  const T = add(G, d, 14.5);
+  let s = limb([butt, add(G, d, 14)], 2.9, WOOD[0]);
+  const p1 = add(add(T, n, 8.2), d, -2.4);
+  const p2 = add(add(T, n, -8.2), d, -2.4);
+  const c = add(T, d, 5.2);
+  const dd = `M${f(p1[0])} ${f(p1[1])} Q${f(c[0])} ${f(c[1])} ${f(p2[0])} ${f(p2[1])}`;
+  s += `<path d="${dd}" fill="none" stroke="${OL}" stroke-width="${3.4 + OW * 2}" stroke-linecap="round"/>`;
+  s += `<path d="${dd}" fill="none" stroke="${METAL[1]}" stroke-width="3.4" stroke-linecap="round"/>`;
+  const q1 = add(add(T, n, 6), d, -0.8);
+  const q2 = add(add(T, n, -6), d, -0.8);
+  const c2 = add(T, d, 4.2);
+  s += `<path d="M${f(q1[0])} ${f(q1[1])} Q${f(c2[0] + n[0] * 0)} ${f(c2[1])} ${f(q2[0])} ${f(q2[1])}" fill="none" stroke="${METAL[0]}" stroke-width="1.5" stroke-linecap="round"/>`;
+  s += shine(...add(T, d, 3.8), 1.6, 0.8, ang + 90, 0.9);
+  return s;
+}
+function sword(G, ang) {
+  const d = dirv(ang);
+  const n = [-d[1], d[0]];
+  const b1 = add(add(G, d, 3), n, 1.9);
+  const b2 = add(add(G, d, 3), n, -1.9);
+  const m1 = add(add(G, d, 13), n, 2.1);
+  const m2 = add(add(G, d, 13), n, -2.1);
+  const tip = add(G, d, 21);
+  const pt = (p) => `${f(p[0])} ${f(p[1])}`;
+  let s = limb([add(G, d, -4), add(G, d, 3)], 2.8, LEATH[0]);
+  s += `<circle cx="${f(add(G, d, -4.6)[0])}" cy="${f(add(G, d, -4.6)[1])}" r="2" fill="${GOLD}" ${S_()}/>`;
+  s += cel(PA(`M${pt(b1)} L${pt(m1)} L${pt(tip)} L${pt(m2)} L${pt(b2)}Z`), METAL[0], METAL[1], -0.5, -0.5);
+  s += `<path d="M${pt(add(add(G, d, 5), n, 0.6))} L${pt(add(add(G, d, 17), n, 0.5))}" stroke="#fff" stroke-width="1" stroke-linecap="round" opacity=".9"/>`;
+  s += limb([add(add(G, d, 3.2), n, 4.4), add(add(G, d, 3.2), n, -4.4)], 2.4, GOLD);
+  return s;
+}
+function shield(x, y, r, T, face = true) {
+  if (!face) {
+    return (
+      cel(C(x, y, r), WOOD[0], WOOD[1], -2, -2) +
+      `<path d="M${f(x - r)} ${f(y)} H${f(x + r)} M${f(x)} ${f(y - r)} V${f(y + r)}" stroke="${OL}" stroke-width="1.1" opacity=".55"/>` +
+      cel(C(x, y, 2.4), LEATH[0], LEATH[1], -0.6, -0.6)
+    );
+  }
+  let s = cel(C(x, y, r), T.m, T.d, -2.4, -2.6);
+  s += `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r - 2.1)}" fill="none" stroke="${CREAM[0]}" stroke-width="1.5"/>`;
+  s += cel(C(x, y, r * 0.3), METAL[0], METAL[1], -0.6, -0.7);
+  s += shine(x - r * 0.52, y - r * 0.5, 2.2, 1.0, -45, 0.85);
+  return s;
+}
+function bowSvg(Gp, phi, pull, arrow, T, flight = 0, c = 5.2, half = 13.5) {
+  const u = [Math.sin(rad(phi)), -Math.cos(rad(phi))];
+  const n = [Math.cos(rad(phi)), Math.sin(rad(phi))];
+  const T1 = add(add(Gp, u, half), n, -c);
+  const T2 = add(add(Gp, u, -half), n, -c);
+  const ctl = add(Gp, n, c);
+  const mid = add(Gp, n, -c);
+  const N = add(mid, n, -pull);
+  const pt = (p) => `${f(p[0])} ${f(p[1])}`;
+  const wood = `M${pt(T1)} Q${pt(ctl)} ${pt(T2)}`;
+  let s = `<path d="${wood}" fill="none" stroke="${OL}" stroke-width="${3.4 + OW * 2}" stroke-linecap="round"/>`;
+  s += `<path d="${wood}" fill="none" stroke="${WOOD[0]}" stroke-width="3.4" stroke-linecap="round"/>`;
+  s += `<path d="${wood}" fill="none" stroke="${WOOD[1]}" stroke-width="1.2" stroke-linecap="round" transform="translate(${f(n[0] * 0.9)} ${f(n[1] * 0.9)})" opacity=".7"/>`;
+  s += `<path d="M${pt(T1)} L${pt(N)} L${pt(T2)}" fill="none" stroke="${OL}" stroke-width="1.1"/>`;
+  return { svg: s, N, n };
+}
+function arrowSvg(N, n, len, T) {
+  const tail = N;
+  const tip = add(N, n, len);
+  const nn = [-n[1], n[0]];
+  const pt = (p) => `${f(p[0])} ${f(p[1])}`;
+  let s = `<path d="M${pt(tail)} L${pt(tip)}" stroke="${OL}" stroke-width="3.4" stroke-linecap="round"/>`;
+  s += `<path d="M${pt(tail)} L${pt(tip)}" stroke="#f1dca6" stroke-width="1.5" stroke-linecap="round"/>`;
+  const h1 = add(add(tip, n, 3.2), nn, 0);
+  s += `<path d="M${pt(add(tip, n, 4.2))} L${pt(add(add(tip, n, -2), nn, 2.4))} L${pt(add(add(tip, n, -2), nn, -2.4))}Z" fill="${METAL[0]}" ${S_(1.3)}/>`;
+  const fl = (k) =>
+    `<path d="M${pt(add(tail, n, 0.5))} L${pt(add(add(tail, n, 4.5), nn, k * 2.6))} L${pt(add(add(tail, n, 6.5), nn, k * 2.6))} L${pt(add(tail, n, 3.2))}Z" fill="${T.m}" stroke="${OL}" stroke-width="1"/>`;
+  s += fl(1) + fl(-1);
+  void h1;
+  return s;
+}
+
+// ---------------------------------------------------------------- heads
+function head(dir, hx, hy, kind, T, flap = 0) {
+  if (kind === 'lcap') return leatherHead(dir, hx, hy, flap);
+  let s = '';
+  const eyeY = hy + 1.2;
+  if (dir === 'east') {
+    s += cel(C(hx + 6.9, hy + 1.6, 1.7), SK[0], SK[1], -0.5, -0.5); // nose
+    if (kind === 'hood') {
+      const tp = `M${f(hx - 5)} ${f(hy - 5)} Q${f(hx - 11)} ${f(hy - 9 + flap)} ${f(hx - 16)} ${f(hy - 5 + flap * 1.3)} Q${f(hx - 11)} ${f(hy - 3)} ${f(hx - 5)} ${f(hy + 1)}Z`;
+      s += cel(PA(tp), T.m, T.d, 0, -1.6);
+      s += cel(C(hx - 1, hy - 0.4, 8.5), T.m, T.d, -2.4, -2.4);
+      s += cel(E(hx + 2.6, hy + 1.2, 5.4, 5.5), SK[0], SK[1], -1, -1);
+      s += dot(hx + 4.6, hy + 0.7);
+      return s;
+    }
+    s += cel(C(hx, hy, 7.3), SK[0], SK[1], -1.6, -1.8);
+    if (kind === 'scarf') {
+      const id = 'k' + uid++;
+      const poly = `M${hx - 14} ${hy - 14} L${hx + 5.6} ${hy - 14} L${hx + 5.3} ${hy - 3.4} L${hx + 1} ${hy - 1.2} L${hx - 3} ${hy + 2.6} L${hx - 5.5} ${hy + 7.6} L${hx - 14} ${hy + 7.6}Z`;
+      s += `<clipPath id="${id}"><path d="${poly}"/></clipPath>`;
+      s += `<g clip-path="url(#${id})">${cel(C(hx - 0.7, hy - 0.6, 8.2), CREAM[0], CREAM[1], -2.2, -2.4)}`;
+      s += `<path d="M${hx + 5} ${hy - 6.4} Q${hx - 2} ${hy - 6} ${hx - 9} ${hy - 0.5}" fill="none" stroke="${T.m}" stroke-width="2.6"/></g>`;
+      s += `<path d="M${hx + 5.3} ${hy - 3.4} L${hx + 1} ${hy - 1.2} L${hx - 3} ${hy + 2.6} L${hx - 5.5} ${hy + 7.6}" fill="none" ${S_()}/>`;
+      s += cel(E(hx - 9, hy + 3.6, 4.2, 2.4, 28 + flap * 3), CREAM[0], CREAM[1], -0.6, -0.8);
+      s += cel(E(hx - 9.4, hy + 7.4, 3.6, 2.1, 62 + flap * 3), T.m, T.d, -0.6, -0.8);
+    } else if (kind === 'cap') {
+      s += cel(E(hx - 3.6, hy + 1.3, 1.7, 2.1), SK[0], SK[1], -0.3, -0.3);
+      const id = 'k' + uid++;
+      s += `<clipPath id="${id}"><rect x="${hx - 12}" y="${hy - 14}" width="24" height="${12.2}"/></clipPath>`;
+      s += `<g clip-path="url(#${id})">${cel(C(hx, hy, 8), METAL[0], METAL[1], -2.6, -2.6)}</g>`;
+      s += `<path d="M${hx - 7.7} ${hy - 1.8} H${hx + 7.8}" ${S_()}/>`;
+      s += cel(R(hx - 7.9, hy - 3.8, 15.9, 2.6, 1), TRIM[0], TRIM[1], 0, -0.8);
+      s += cel(R(hx + 3.3, hy - 1.4, 2.4, 5.6, 1), METAL[0], METAL[1], -0.5, 0);
+      s += cel(PA(`M${hx} ${hy - 8} Q${hx - 5} ${hy - 16} ${hx - 11 + flap} ${hy - 10 + flap} Q${hx - 5} ${hy - 10.5} ${hx + 1} ${hy - 7}Z`), T.m, T.d, 0, -1);
+      s += cel(C(hx, hy - 8.4, 1.9), TRIM[0], TRIM[1], -0.4, -0.4);
+      s += shine(hx - 2.8, hy - 5.2, 2.6, 1.1, -30);
+    }
+    s += dot(hx + 3.9, eyeY - 0.8);
+    return s;
+  }
+  if (dir === 'south') {
+    if (kind === 'hood') {
+      s += cel(PA(`M${hx - 5.4} ${hy - 6} Q${hx - 4} ${hy - 13} ${hx + 5} ${hy - 15.5 + flap} Q${hx + 3.4} ${hy - 9.5} ${hx + 6} ${hy - 5.6}Z`), T.m, T.d, -1, -1);
+      s += cel(C(hx, hy - 0.2, 8.6), T.m, T.d, -2.4, -2.6);
+      s += cel(E(hx, hy + 1.6, 5.5, 5.8), SK[0], SK[1], -1, -1.2);
+    } else if (kind === 'scarf') {
+      s += cel(E(hx + 7.4, hy + 7, 2.2, 3.8, -20 + flap * 2), T.m, T.d, -0.6, -0.8);
+      s += cel(C(hx, hy - 0.4, 8.3), CREAM[0], CREAM[1], -2.4, -2.6);
+      s += `<path d="M${hx - 7.2} ${hy - 3} Q${hx} ${hy - 7.8} ${hx + 7.2} ${hy - 3}" fill="none" stroke="${T.m}" stroke-width="2.6"/>`;
+      s += cel(E(hx, hy + 1.9, 5.4, 5.6), SK[0], SK[1], -1, -1.2);
+    } else {
+      s += cel(C(hx, hy, 7.3), SK[0], SK[1], -1.6, -1.8);
+      const id = 'k' + uid++;
+      s += `<clipPath id="${id}"><rect x="${hx - 12}" y="${hy - 14}" width="24" height="12.2"/></clipPath>`;
+      s += `<g clip-path="url(#${id})">${cel(C(hx, hy, 8), METAL[0], METAL[1], -2.6, -2.6)}</g>`;
+      s += `<path d="M${hx - 7.7} ${hy - 1.8} H${hx + 7.8}" ${S_()}/>`;
+      s += cel(R(hx - 7.9, hy - 3.8, 15.8, 2.6, 1), TRIM[0], TRIM[1], 0, -0.8);
+      s += cel(R(hx - 1.2, hy - 1.4, 2.4, 6, 1), METAL[0], METAL[1], -0.5, 0);
+      s += cel(PA(`M${hx - 1} ${hy - 8} Q${hx - 6} ${hy - 16} ${hx - 11 + flap} ${hy - 10 + flap} Q${hx - 5} ${hy - 10.5} ${hx + 1} ${hy - 7}Z`), T.m, T.d, 0, -1);
+      s += cel(C(hx, hy - 8.4, 1.9), TRIM[0], TRIM[1], -0.4, -0.4);
+      s += shine(hx - 3.2, hy - 5.4, 2.6, 1.1, -30);
+      s += dot(hx - 3.6, hy + 1.5) + dot(hx + 3.6, hy + 1.5);
+      return s;
+    }
+    s += dot(hx - 2.7, eyeY + 0.4) + dot(hx + 2.7, eyeY + 0.4);
+    return s;
+  }
+  // north (back of head)
+  if (kind === 'cap') {
+    s += cel(E(hx, hy + 6, 4.2, 2.8), SK[0], SK[1], -0.5, -0.5);
+    s += cel(C(hx, hy - 0.4, 8), METAL[0], METAL[1], -2.6, -2.8);
+    s += cel(R(hx - 8, hy + 1.6, 16, 2.6, 1), TRIM[0], TRIM[1], 0, -0.8);
+    s += cel(PA(`M${hx - 1} ${hy - 8} Q${hx - 6} ${hy - 16} ${hx - 11 + flap} ${hy - 10 + flap} Q${hx - 5} ${hy - 10.5} ${hx + 1} ${hy - 7}Z`), T.m, T.d, 0, -1);
+    s += cel(C(hx, hy - 8.4, 1.9), TRIM[0], TRIM[1], -0.4, -0.4);
+    s += shine(hx - 3.2, hy - 4.6, 2.6, 1.1, -30);
+    return s;
+  }
+  s += cel(E(hx, hy + 6.4, 3.6, 2.2), SK[0], SK[1], -0.5, -0.5);
+  if (kind === 'hood') {
+    s += cel(PA(`M${hx - 5.4} ${hy - 6} Q${hx - 4} ${hy - 13} ${hx + 5} ${hy - 15.5 + flap} Q${hx + 3.4} ${hy - 9.5} ${hx + 6} ${hy - 5.6}Z`), T.m, T.d, -1, -1);
+    s += cel(C(hx, hy - 0.2, 8.6), T.m, T.d, -2.4, -2.6);
+    s += `<path d="M${hx} ${hy - 7} V${hy + 7}" stroke="${T.d}" stroke-width="1"/>`;
+  } else {
+    s += cel(E(hx - 1.5, hy + 8.4, 2, 3.4, 12 + flap * 2), CREAM[0], CREAM[1], -0.6, -0.8);
+    s += cel(E(hx + 2.4, hy + 8, 2, 3.2, -12 + flap * 2), T.m, T.d, -0.6, -0.8);
+    s += cel(C(hx, hy - 0.4, 8.3), CREAM[0], CREAM[1], -2.4, -2.6);
+    s += `<path d="M${hx - 7.8} ${hy + 0.6} Q${hx} ${hy + 4.4} ${hx + 7.8} ${hy + 0.6}" fill="none" stroke="${T.m}" stroke-width="2.6"/>`;
+  }
+  return s;
+}
+
+// leather cap (spearman): bare face, brown leather skull cap with a brim strap
+function leatherHead(dir, hx, hy, flap = 0) {
+  const dome = `M${f(hx - 7.6)} ${f(hy - 1.4)} Q${f(hx - 8.6)} ${f(hy - 10)} ${f(hx)} ${f(hy - 9.4)} Q${f(hx + 7.2)} ${f(hy - 9.6)} ${f(hx + 7.8)} ${f(hy - 1.4)}Z`;
+  let s = '';
+  if (dir === 'north') {
+    s += cel(E(hx, hy + 6.4, 3.6, 2.2), SK[0], SK[1], -0.5, -0.5);
+    s += cel(C(hx, hy - 0.4, 8), LEATH[0], LEATH[1], -2.6, -2.8);
+    s += cel(PA(dome), LEATH[0], LEATH[1], -1.4, -1.6);
+    s += `<path d="M${f(hx - 7.8)} ${f(hy + 1.2)} Q${f(hx)} ${f(hy + 4)} ${f(hx + 7.8)} ${f(hy + 1.2)}" fill="none" stroke="${LEATH[1]}" stroke-width="1.6"/>`;
+    return s;
+  }
+  if (dir === 'east') {
+    s += cel(C(hx + 6.9, hy + 1.6, 1.7), SK[0], SK[1], -0.5, -0.5); // nose
+    s += cel(C(hx, hy, 7.3), SK[0], SK[1], -1.6, -1.8);
+    s += cel(E(hx - 3.6, hy + 1.3, 1.7, 2.1), SK[0], SK[1], -0.3, -0.3); // ear
+    s += cel(PA(dome), LEATH[0], LEATH[1], -1.4, -1.6);
+    s += cel(R(hx - 8.4, hy - 3, 16.2, 2.4, 1.2), LEATH[1], '#4d2e15', 0, -0.6);
+    s += cel(PA(`M${f(hx - 6)} ${f(hy - 3)} L${f(hx + 2)} ${f(hy - 3)} L${f(hx + 2)} ${f(hy + 2)} L${f(hx - 6)} ${f(hy + 2)}Z`), LEATH[0], LEATH[1], -0.4, -0.4);
+    s += shine(hx - 2.4, hy - 6, 2.2, 0.9, -30, 0.7);
+    s += dot(hx + 3.9, hy + 0.2);
+    return s;
+  }
+  // south: face toward camera, cap brim across the forehead
+  s += cel(C(hx, hy, 7.3), SK[0], SK[1], -1.6, -1.8);
+  s += cel(PA(dome), LEATH[0], LEATH[1], -1.4, -1.6);
+  s += cel(R(hx - 8.4, hy - 3, 16.8, 2.4, 1.2), LEATH[1], '#4d2e15', 0, -0.6);
+  s += `<path d="M${f(hx - 7.5)} ${f(hy + 1)} Q${f(hx)} ${f(hy + 3)} ${f(hx + 7.5)} ${f(hy + 1)}" fill="none" stroke="${LEATH[1]}" stroke-width="1.2" opacity=".7"/>`;
+  s += dot(hx - 2.7, hy + 2.2) + dot(hx + 2.7, hy + 2.2);
+  return s;
+}
+
+// ---------------------------------------------------------------- humanoid shell
+const CX = 32;
+const GR = 58;
+const LEGL = 7.8;
+const LEG_KIT = { far: '#5d4229', shoe: '#6a4125', shoeFar: '#6b4528', sole: BOOT };
+function legs(dir, P, pants, kit = LEG_KIT) {
+  const hipY = 44 - P.bob;
+  const mk = (hip, foot, sign, boot, shade) => {
+    const l = limb2(hip, foot, LEGL, LEGL, sign, 5.4, shade ? kit.far : pants);
+    const e = l.end;
+    const bx = dir === 'east' ? e[0] + 1.8 : e[0];
+    const by = e[1] + 0.3;
+    const rx = dir === 'east' ? 4.8 : 3.9;
+    return l.svg + cel(E(bx, by, rx, 3, 0), shade ? kit.shoeFar : kit.shoe, kit.sole, -0.4, -0.9);
+  };
+  let s = '';
+  if (dir === 'east') {
+    const hip = [CX - 0.5, hipY];
+    s += mk(hip, [CX + P.fb[0], P.fb[1]], -1, true, true);
+    s += mk(hip, [CX + P.fa[0], P.fa[1]], -1, true, false);
+  } else {
+    const feet = [
+      { hip: [CX - 3.6, hipY], foot: [CX + P.fa[0], P.fa[1]], sign: 1 },
+      { hip: [CX + 3.6, hipY], foot: [CX + P.fb[0], P.fb[1]], sign: -1 },
+    ].sort((a, b) => a.foot[1] - b.foot[1]);
+    for (const q of feet) s += mk(q.hip, q.foot, q.sign, true, false);
+  }
+  return s;
+}
+function torso(dir, x, col, belt, hem) {
+  const w = dir === 'east' ? 12.8 : 15;
+  let s = cel(R(x - w / 2, 33, w, 13.6, 5), col[0], col[1], -3, -0.5);
+  if (hem) s += `<path d="M${x - w / 2 + 1.2} 44.4 H${x + w / 2 - 1.2}" stroke="${hem}" stroke-width="1.4" opacity=".8"/>`;
+  s += cel(R(x - w / 2 - 0.2, 41.6, w + 0.4, 3.4, 1.3), belt[0], belt[1], 0, -0.8);
+  if (dir !== 'north') s += cel(R(dir === 'east' ? x + w / 2 - 4 : x - 1.6, 41.5, 3.2, 3.6, 0.8), TRIM[0], TRIM[1], -0.4, -0.4);
+  return s;
+}
+function wrapFigure(P, legsSvg, upperSvg, shadowX = CX) {
+  return (
+    `<ellipse cx="${shadowX}" cy="${GR + 0.8}" rx="${f(13.5 * (P.sx || 1))}" ry="3.6" fill="#1b2a10" opacity=".3"/>` +
+    `<g transform="translate(${CX} ${GR}) scale(${f(P.sx)} ${f(P.sy)}) translate(${-CX} ${-GR})">${legsSvg}<g transform="translate(${f(P.lean)} ${f(-P.bob)})">${upperSvg}</g></g>`
+  );
+}
+
+// ---------------------------------------------------------------- locomotion
+function loco(dir, anim, i, n) {
+  const P = { bob: 0, sx: 1, sy: 1, lean: 0, flap: 0, th: 0 };
+  const east = dir === 'east';
+  if (anim === 'idle') {
+    P.sy = 1 + 0.05 * i;
+    P.sx = 1 - 0.03 * i;
+    P.bob = 0;
+    P.th = i;
+    P.flap = i ? 1.5 : -1;
+    P.fa = east ? [3.4, GR] : [-3.8, GR];
+    P.fb = east ? [-3.4, GR] : [3.8, GR];
+  } else if (anim === 'walk') {
+    const t = (2 * Math.PI * i) / n;
+    P.th = t;
+    const k = dir === 'south' ? 2.6 : -2.6;
+    const lift = (v) => 4.2 * Math.max(0, v);
+    if (east) {
+      P.fa = [7.4 * Math.sin(t), GR - lift(Math.cos(t))];
+      P.fb = [-7.4 * Math.sin(t), GR - lift(-Math.cos(t))];
+      P.lean = 1;
+    } else {
+      P.fa = [-3.8, GR + k * Math.sin(t) - lift(Math.cos(t)) * 0.85];
+      P.fb = [3.8, GR - k * Math.sin(t) - lift(-Math.cos(t)) * 0.85];
+    }
+    P.bob = 1.6 * Math.abs(Math.cos(t));
+    P.sy = 1 - 0.055 * Math.sin(t) ** 2;
+    P.sx = 1 + 0.04 * Math.sin(t) ** 2;
+    P.flap = Math.sin(t * 2) * 2.4;
+  } else {
+    P.th = i;
+    P.fa = east ? [5.5, GR] : [-5, GR];
+    P.fb = east ? [-5.5, GR] : [5, GR];
+  }
+  return P;
+}
+const gm = (dir, gx, gy) => (dir === 'east' ? [gx, gy] : [2 + gx * 0.4, gy]);
+
+// ---------------------------------------------------------------- SETTLER
+const SETTLER_ATK = [
+  { ang: -112, g: [1, -2], sy: 0.92, sx: 1.05, lean: -1.5 },
+  { ang: -138, g: [0, -9], sy: 1.08, sx: 0.96, lean: -2.2 },
+  { ang: -70, g: [5, -6], sy: 1.05, sx: 0.98, lean: 0.5, sw: [-120, -40] },
+  { ang: 45, g: [7.5, 8], sy: 0.9, sx: 1.07, lean: 3.2, sw: [-60, 40] },
+  { ang: 48, g: [8, 9], sy: 0.93, sx: 1.05, lean: 3.6 },
+  { ang: -20, g: [6, 2], sy: 1.02, sx: 0.99, lean: 1 },
+];
+function settlerPose(dir, anim, i, n) {
+  const P = loco(dir, anim, i, n);
+  if (anim === 'idle') P.w = { ang: -82 + (i ? 3 : 0), g: gm(dir, 7, 5 - i * 0.6) };
+  else if (anim === 'walk') P.w = { ang: -58 + 5 * Math.sin(P.th * 2), g: gm(dir, 5, -1 + Math.sin(P.th * 2)) };
+  else {
+    const a = SETTLER_ATK[i];
+    P.w = { ang: a.ang, g: gm(dir, a.g[0], a.g[1]), sw: a.sw };
+    P.sy = a.sy;
+    P.sx = a.sx;
+    P.lean = dir === 'east' ? a.lean : 0;
+    P.bob = 0;
+    P.flap = i * 1.4 - 2;
+    if (i >= 3 && dir === 'east') {
+      P.fa = [8, GR];
+      P.fb = [-5, GR];
+    }
+  }
+  return P;
+}
+function sackSvg(x, y, r, tie) {
+  let s = cel(C(x, y, r), SACK[0], SACK[1], -2.2, -2.4);
+  s += cel(PA(`M${x - 2.6} ${y - r + 1} L${x - 4.6} ${y - r - 3.6} Q${x} ${y - r - 1.6} ${x + 4.6} ${y - r - 3.6} L${x + 2.6} ${y - r + 1}Z`), SACK[0], SACK[1], -1, -1);
+  s += `<path d="M${x - 3} ${y - r + 0.6} Q${x} ${y - r + 2.4} ${x + 3} ${y - r + 0.6}" stroke="${tie}" stroke-width="1.8" fill="none"/>`;
+  return s;
+}
+function drawSettler(dir, P, T) {
+  const w = P.w;
+  const tun = OCHRE;
+  const belt = [T.m, T.d];
+  let s = '';
+  const hy = 26;
+  if (dir === 'east') {
+    const S1 = [CX + 2, 36];
+    const S2 = [CX - 1, 36];
+    const G = add(S1, w.g);
+    const d = dirv(w.ang);
+    const hb = add(G, d, -6.5);
+    s += sackSvg(CX - 9.5, 38.8 + P.th * 0, 6.4, T.m);
+    s += torso('east', CX, tun, belt);
+    s += head('east', CX + 1.6, hy, 'scarf', T, P.flap);
+    const ab = limb2(S2, hb, 6, 6, 1, 4.8, tun[1]);
+    const af = limb2(S1, G, 6, 6, 1, 4.8, tun[0]);
+    s += ab.svg + af.svg;
+    if (w.sw) s += swoosh(S1, 21, w.sw[0], w.sw[1]);
+    s += pickaxe(G, w.ang);
+    s += hand(ab.end) + hand(af.end);
+    return s;
+  }
+  const Sl = [CX - 7, 36];
+  const Sr = [CX + 7, 36];
+  const G = add(Sr, w.g);
+  const hl = [CX - 8 - Math.sin(P.th) * (dir === 'north' ? -0.5 : 0.5), 45 - P.bob * 0.3];
+  if (dir === 'south') {
+    s += sackSvg(CX - 8.5, 31, 5.6, T.m);
+    s += torso('south', CX, tun, belt);
+    s += `<path d="M${CX + 6} 34 L${CX - 6} 44" stroke="${LEATH[1]}" stroke-width="2.2"/>`;
+    s += head('south', CX, hy, 'scarf', T, P.flap);
+  } else {
+    s += torso('north', CX, tun, belt);
+    s += sackSvg(CX, 40.4, 8.2, T.m);
+    s += head('north', CX, hy, 'scarf', T, P.flap);
+  }
+  const al = limb2(Sl, hl, 6, 6, 1, 4.8, tun[1]);
+  const ar = limb2(Sr, G, 6, 6, -1, 4.8, tun[0]);
+  s += al.svg + ar.svg;
+  if (w.sw) s += swoosh(Sr, 22, w.sw[0] - 20, w.sw[1] + 20);
+  s += pickaxe(G, w.ang);
+  s += hand(al.end) + hand(ar.end);
+  return s;
+}
+
+// ---------------------------------------------------------------- INFANTRY
+const INF_ATK = [
+  { ang: -128, g: [0, -7], sh: [5, 4], sy: 0.93, sx: 1.04, lean: -1.5 },
+  { ang: -142, g: [-1, -10], sh: [4, 3], sy: 1.07, sx: 0.97, lean: -2.2 },
+  { ang: -42, g: [7, -3], sh: [7, 3], sy: 1.03, sx: 0.99, lean: 1, sw: [-130, -40] },
+  { ang: 28, g: [11, 3], sh: [12, 2], sy: 0.92, sx: 1.06, lean: 3, sw: [-60, 28] },
+  { ang: 46, g: [11, 5], sh: [11, 3], sy: 0.95, sx: 1.04, lean: 3.4 },
+  { ang: -52, g: [8, -1], sh: [8, 4], sy: 1.02, sx: 0.99, lean: 1 },
+];
+function infantryPose(dir, anim, i, n) {
+  const P = loco(dir, anim, i, n);
+  if (anim === 'idle') {
+    P.sw = { ang: -62 + i * 3, g: gm(dir, 7, -2 - i * 0.5) };
+    P.sh = [8, 4 + i * 0.5];
+  } else if (anim === 'walk') {
+    P.sw = { ang: -56 + 4 * Math.sin(P.th * 2), g: gm(dir, 7, -2 + Math.sin(P.th * 2)) };
+    P.sh = [8, 4 + Math.sin(P.th * 2) * 0.8];
+  } else {
+    const a = INF_ATK[i];
+    P.sw = { ang: a.ang, g: gm(dir, a.g[0], a.g[1]), sws: a.sw };
+    P.sh = a.sh;
+    P.sy = a.sy;
+    P.sx = a.sx;
+    P.lean = dir === 'east' ? a.lean : 0;
+    P.flap = i * 1.2 - 2;
+    if (i >= 3 && dir === 'east') {
+      P.fa = [8, GR];
+      P.fb = [-5, GR];
+    }
+  }
+  return P;
+}
+function drawInfantry(dir, P, T) {
+  const tun = [T.m, T.d];
+  const belt = LEATH;
+  let s = '';
+  const hy = 26;
+  const w = P.sw;
+  if (dir === 'east') {
+    const S1 = [CX + 2, 36];
+    const S2 = [CX - 1, 36];
+    const G = add(S2, w.g);
+    const ab = limb2(S2, G, 6, 6, 1, 4.8, tun[1]);
+    s += ab.svg;
+    if (w.sws) s += swoosh(S2, 22, w.sws[0], w.sws[1]);
+    s += sword(G, w.ang);
+    s += hand(ab.end);
+    s += torso('east', CX, tun, belt, T.d);
+    s += head('east', CX + 1.6, hy, 'cap', T, P.flap);
+    const sc = add(S1, P.sh);
+    const af = limb2(S1, add(sc, [-2, 0]), 6, 6, 1, 4.8, tun[0]);
+    s += af.svg;
+    s += shield(sc[0], sc[1], 9, T);
+    s += hand(add(sc, [-4.5, 1.2]), 2.8);
+    return s;
+  }
+  const Sl = [CX - 7.5, 36];
+  const Sr = [CX + 7.5, 36];
+  const G = add(Sr, w.g);
+  const scx = CX - 10.5 + (P.sh[0] - 8) * 0.4;
+  const scy = 41 + (P.sh[1] - 4) * 0.7;
+  if (dir === 'south') {
+    s += torso('south', CX, tun, belt, T.d);
+    s += head('south', CX, hy, 'cap', T, P.flap);
+    const ar = limb2(Sr, G, 6, 6, -1, 4.8, tun[0]);
+    s += ar.svg;
+    if (w.sws) s += swoosh(Sr, 22, w.sws[0] - 25, w.sws[1] + 25);
+    s += sword(G, w.ang);
+    s += hand(ar.end);
+    s += limb([Sl, [scx + 2, scy - 3]], 4.8, tun[1]);
+    s += shield(scx, scy, 9.2, T);
+    s += hand([scx + 4, scy], 2.8);
+  } else {
+    s += torso('north', CX, tun, belt, T.d);
+    s += shield(CX, 40, 8, T, false);
+    s += head('north', CX, hy, 'cap', T, P.flap);
+    const ar = limb2(Sr, G, 6, 6, -1, 4.8, tun[0]);
+    s += ar.svg;
+    if (w.sws) s += swoosh(Sr, 22, w.sws[0] - 25, w.sws[1] + 25);
+    s += sword(G, w.ang);
+    s += hand(ar.end);
+    s += limb([Sl, [CX - 8, 44]], 4.8, tun[1]);
+    s += hand([CX - 8.4, 45], 2.8);
+  }
+  return s;
+}
+
+// ---------------------------------------------------------------- SPEARMAN
+// Infantry with a long spear (about 2x the sword's reach) and a round team-coloured shield.
+// Spear: tail 18 px behind the grip, head 23 px ahead (sword: 4 behind, 21 ahead).
+const SPEAR_IDLE = { east: { ang: -72, g: [4, -7] }, south: { ang: -80, g: [1, -8] }, north: { ang: -80, g: [-1, -8] } };
+const SPEAR_ATK = {
+  east: [
+    { ang: -35, g: [3, -6], lean: -1.5, sy: 0.93, sx: 1.04 }, // couched high
+    { ang: -20, g: [6, -3], lean: -2.2, sy: 1.06, sx: 0.97 }, // level
+    { ang: -4, g: [9, 0], lean: 1.2, sy: 1.02, sx: 0.99 }, // full thrust
+    { ang: -3, g: [9.5, 0.5], lean: 3, sy: 0.94, sx: 1.05 }, // lunge
+    { ang: -8, g: [7, -1], lean: 2, sy: 0.98, sx: 1.02 }, // recover
+    { ang: -28, g: [4, -5], lean: 0.5, sy: 1, sx: 1 },
+  ],
+  south: [
+    { ang: -70, g: [1, -9], sy: 0.93, sx: 1.04, lean: 0 },
+    { ang: -50, g: [2, -6], sy: 1.07, sx: 0.97, lean: 0 },
+    { ang: 40, g: [5, -1], sy: 0.92, sx: 1.06, lean: 0 }, // thrust toward the viewer
+    { ang: 45, g: [6, 0], sy: 0.9, sx: 1.07, lean: 0 },
+    { ang: 30, g: [4, -2], sy: 0.95, sx: 1.03, lean: 0 },
+    { ang: -60, g: [1, -8], sy: 1.02, sx: 0.99, lean: 0 },
+  ],
+  north: [
+    { ang: -100, g: [-1, -7], sy: 0.96, sx: 1.03, lean: 0 },
+    { ang: -95, g: [-1, -8], sy: 1.03, sx: 0.98, lean: 0 },
+    { ang: -75, g: [0, -9], sy: 0.94, sx: 1.05, lean: 0 }, // thrust away from the viewer
+    { ang: -70, g: [0, -10], sy: 0.92, sx: 1.06, lean: 0 },
+    { ang: -85, g: [0, -8], sy: 0.98, sx: 1.02, lean: 0 },
+    { ang: -105, g: [-1, -6], sy: 1.0, sx: 1.0, lean: 0 },
+  ],
+};
+function spearmanPose(dir, anim, i, n) {
+  const P = loco(dir, anim, i, n);
+  const idle = SPEAR_IDLE[dir];
+  if (anim === 'idle') {
+    P.sp = { ang: idle.ang - 2 * i, g: [idle.g[0], idle.g[1] - i * 0.5] };
+    P.sh = [8, 4 + i * 0.5];
+  } else if (anim === 'walk') {
+    const s = Math.sin(P.th * 2);
+    P.sp = { ang: idle.ang + 3 * s, g: [idle.g[0], idle.g[1] + s] };
+    P.sh = [8, 4 + s * 0.8];
+  } else {
+    const a = SPEAR_ATK[dir][i];
+    P.sp = { ang: a.ang, g: a.g };
+    P.sh = [8, 4];
+    P.sy = a.sy;
+    P.sx = a.sx;
+    P.lean = dir === 'east' ? a.lean : 0;
+    P.bob = 0;
+    P.flap = i * 1.2 - 2;
+    if (i >= 2 && dir === 'east') {
+      P.fa = [8, GR];
+      P.fb = [-5, GR];
+    }
+  }
+  return P;
+}
+function spearShaft(G, ang) {
+  const d = dirv(ang);
+  const n = [-d[1], d[0]];
+  const pt = (p) => `${f(p[0])} ${f(p[1])}`;
+  const tipBase = add(G, d, 16);
+  const tip = add(G, d, 23);
+  let s = limb([add(G, d, -18), tipBase], 2.2, WOOD[0]);
+  s += limb([add(G, d, -2), add(G, d, 3)], 3.4, LEATH[0]); // grip binding
+  s += cel(PA(`M${pt(add(tipBase, n, 2.8))} L${pt(tip)} L${pt(add(tipBase, n, -2.8))}Z`), METAL[0], METAL[1], -0.5, -0.5);
+  s += shine(...add(tipBase, d, 2.4), 1.2, 0.5, ang, 0.9);
+  return s;
+}
+function drawSpearman(dir, P, T) {
+  const tun = [T.m, T.d];
+  const belt = LEATH;
+  const w = P.sp;
+  const hy = 26;
+  let s = '';
+  if (dir === 'east') {
+    const S1 = [CX + 2, 36];
+    const S2 = [CX - 1, 36];
+    const G = add(S2, w.g);
+    const ab = limb2(S2, G, 6, 6, 1, 4.8, tun[1]);
+    s += ab.svg;
+    s += torso('east', CX, tun, belt, T.d);
+    s += head('east', CX + 1.6, hy, 'lcap', T, P.flap);
+    const sc = add(S1, P.sh);
+    const af = limb2(S1, add(sc, [-2, 0]), 6, 6, 1, 4.8, tun[0]);
+    s += af.svg;
+    s += shield(sc[0], sc[1], 7.6, T);
+    s += hand(add(sc, [-4.5, 1.2]), 2.8);
+    s += spearShaft(G, w.ang);
+    s += hand(ab.end);
+    return s;
+  }
+  const Sl = [CX - 7.5, 36];
+  const Sr = [CX + 7.5, 36];
+  const G = add(Sr, w.g);
+  if (dir === 'south') {
+    const scx = CX - 10.5;
+    const scy = 41 + (P.sh[1] - 4) * 0.7;
+    s += torso('south', CX, tun, belt, T.d);
+    s += head('south', CX, hy, 'lcap', T, P.flap);
+    const ar = limb2(Sr, G, 6, 6, -1, 4.8, tun[0]);
+    s += ar.svg;
+    s += spearShaft(G, w.ang);
+    s += hand(ar.end);
+    s += limb([Sl, [scx + 2, scy - 3]], 4.8, tun[1]);
+    s += shield(scx, scy, 7.6, T);
+    s += hand([scx + 4, scy], 2.8);
+  } else {
+    s += torso('north', CX, tun, belt, T.d);
+    s += shield(CX, 40, 7.4, T);
+    s += head('north', CX, hy, 'lcap', T, P.flap);
+    const ar = limb2(Sr, G, 6, 6, -1, 4.8, tun[0]);
+    s += ar.svg;
+    s += spearShaft(G, w.ang);
+    s += hand(ar.end);
+    s += limb([Sl, [CX - 8, 44]], 4.8, tun[1]);
+    s += hand([CX - 8.4, 45], 2.8);
+  }
+  return s;
+}
+
+// ---------------------------------------------------------------- ARCHER
+const ARC_ATK = [
+  { g: [10, -1], phi: 4, pull: 0, arrow: true, sy: 0.97, lean: -0.5 },
+  { g: [11, -1.5], phi: 0, pull: 3.5, arrow: true, sy: 0.98, lean: -1 },
+  { g: [11, -1.5], phi: -1, pull: 8, arrow: true, sy: 0.96, sx: 1.03, lean: -1.8 },
+  { g: [11.5, -1.5], phi: -3, pull: 0, arrow: false, flight: 1, sy: 1.04, sx: 0.97, lean: 0.8 },
+  { g: [11, -1], phi: -6, pull: 0, arrow: false, sy: 1.0, lean: 1.2 },
+  { g: [9, 2], phi: 6, pull: 0, arrow: false, sy: 1.0, lean: 0 },
+];
+function archerPose(dir, anim, i, n) {
+  const P = loco(dir, anim, i, n);
+  if (anim === 'idle') P.b = { g: [11, 6 - i * 0.4], phi: 8, pull: 0, arrow: false };
+  else if (anim === 'walk') P.b = { g: [11, 5 + Math.sin(P.th * 2) * 0.8], phi: 8 + Math.sin(P.th) * 4, pull: 0, arrow: false };
+  else {
+    const a = ARC_ATK[i];
+    P.b = { g: a.g, phi: a.phi, pull: a.pull, arrow: a.arrow, flight: a.flight };
+    P.sy = a.sy;
+    P.sx = a.sx ?? 1;
+    P.lean = dir === 'east' ? a.lean : 0;
+    P.bob = 0;
+    if (dir === 'east') {
+      P.fa = [5.5, GR];
+      P.fb = [-5, GR];
+    }
+  }
+  return P;
+}
+function quiver(x, y, rot, T) {
+  let s = '';
+  for (const [dx, dy, r] of [[-2, -9, -14], [0.4, -9.8, 4], [2.6, -8.8, 18]]) {
+    const sx = x + dx;
+    const sy = y + dy;
+    s += `<path d="M${f(sx)} ${f(sy + 4)} L${f(sx + Math.sin(rad(r)) * -4)} ${f(sy - 3)}" stroke="${OL}" stroke-width="3.2" stroke-linecap="round" transform="rotate(${rot} ${x} ${y})"/>`;
+    s += `<path d="M${f(sx)} ${f(sy + 4)} L${f(sx + Math.sin(rad(r)) * -4)} ${f(sy - 3)}" stroke="${T.m}" stroke-width="1.6" stroke-linecap="round" transform="rotate(${rot} ${x} ${y})"/>`;
+  }
+  s += `<g transform="rotate(${rot} ${x} ${y})">${cel(R(x - 3.4, y - 7.5, 6.8, 15, 2.4), LEATH[0], LEATH[1], -1.6, 0)}${cel(R(x - 3.4, y - 7.5, 6.8, 3, 1), T.m, T.d, -1.6, -0.6)}</g>`;
+  return s;
+}
+function drawArcher(dir, P, T) {
+  const tun = OLIVE;
+  const belt = [T.m, T.d];
+  const b = P.b;
+  let s = '';
+  const hy = 26;
+  if (dir === 'east') {
+    const S1 = [CX + 2, 36];
+    const S2 = [CX - 1, 36];
+    const Gp = add(S1, b.g);
+    const bow = bowSvg(Gp, b.phi, b.pull, b.arrow, T, 0, 4.4, 11.5);
+    s += quiver(CX - 6.5, 36, -22, T);
+    s += torso('east', CX, tun, belt);
+    s += `<path d="M${CX + 4} 34 L${CX - 5} 44" stroke="${T.d}" stroke-width="2.2"/>`;
+    s += head('east', CX + 1.6, hy, 'hood', T, P.flap);
+    const hb = b.arrow || b.pull > 0 ? bow.N : add(Gp, bow.n, -5.2 - 2);
+    const handB = b.arrow || b.pull > 0 ? bow.N : [CX - 2 + Math.sin(P.th) * 1.5, 45];
+    void hb;
+    const ab = limb2(S2, handB, 6, 6, 1, 4.8, tun[1]);
+    s += ab.svg;
+    const af = limb2(S1, [Gp[0] - 1.6, Gp[1]], 6, 6, 1, 4.8, tun[0]);
+    s += af.svg;
+    s += bow.svg;
+    if (b.arrow) s += arrowSvg(bow.N, bow.n, 24, T);
+    if (b.flight) {
+      s += arrowSvg(add(bow.N, bow.n, 12), bow.n, 24, T);
+      for (const dy of [-5, 5]) s += `<path d="M${f(bow.N[0] + 8)} ${f(bow.N[1] + dy)} h-6" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity=".8"/>`;
+    }
+    s += hand(af.end) + hand(ab.end);
+    return s;
+  }
+  const Sl = [CX - 7.5, 36];
+  const Sr = [CX + 7.5, 36];
+  const Gp = add(Sl, [-2 + (b.g[0] - 8) * 0.2, b.g[1] - 2 + 0]);
+  const bowPull = b.pull * 0.8;
+  const bow = bowSvg(Gp, b.phi * 0.3, bowPull, b.arrow, T, 0, 4);
+  const flipN = [-bow.n[0], bow.n[1]]; // bulge outward (left), string on the inner side
+  void flipN;
+  const aimY = dir === 'south' ? 1 : -1;
+  if (dir === 'south') {
+    s += quiver(CX + 8.5, 31, 22, T);
+    s += torso('south', CX, tun, belt);
+    s += `<path d="M${CX - 5} 34 L${CX + 6} 44" stroke="${T.d}" stroke-width="2.2"/>`;
+    s += head('south', CX, hy, 'hood', T, P.flap);
+  } else {
+    s += torso('north', CX, tun, belt);
+    s += quiver(CX + 1.5, 37, 28, T);
+    s += head('north', CX, hy, 'hood', T, P.flap);
+  }
+  // bow on the viewer-left side, bulging outwards; draw hand pulls toward the face
+  const bx = Gp[0] - 1;
+  const by = Gp[1] - 2;
+  const nockX = bx + 5.2 + b.pull * 0.55;
+  const nockY = b.pull > 0 ? by - b.pull * 0.4 : by;
+  const wood = `M${f(bx + 2)} ${f(by - 13.5)} Q${f(bx - 7)} ${f(by)} ${f(bx + 2)} ${f(by + 13.5)}`;
+  const ar = limb2(Sr, b.arrow || b.pull > 0 ? [nockX, nockY] : [CX + 9, 45 - P.bob * 0.3], [0, 0], 0, 0, 0, 0, '') ;
+  void ar;
+  const handR = b.arrow || b.pull > 0 ? [nockX, nockY] : [CX + 9, 45 - P.bob * 0.3];
+  const arR = limb2(Sr, handR, 6, 6, -1, 4.8, tun[0]);
+  const alL = limb2(Sl, [bx - 0.5, by], 6, 6, 1, 4.8, tun[1]);
+  s += alL.svg;
+  s += `<path d="${wood}" fill="none" stroke="${OL}" stroke-width="${3.4 + OW * 2}" stroke-linecap="round"/><path d="${wood}" fill="none" stroke="${WOOD[0]}" stroke-width="3.4" stroke-linecap="round"/>`;
+  s += `<path d="M${f(bx + 2)} ${f(by - 13.5)} L${f(nockX)} ${f(nockY)} L${f(bx + 2)} ${f(by + 13.5)}" fill="none" stroke="${OL}" stroke-width="1.1"/>`;
+  s += arR.svg;
+  if (b.arrow) {
+    const tipY = nockY + aimY * 9;
+    s += `<path d="M${f(nockX)} ${f(nockY)} L${f(nockX - 3)} ${f(tipY)}" stroke="${OL}" stroke-width="3.4" stroke-linecap="round"/><path d="M${f(nockX)} ${f(nockY)} L${f(nockX - 3)} ${f(tipY)}" stroke="#f1dca6" stroke-width="1.5" stroke-linecap="round"/>`;
+    s += `<circle cx="${f(nockX - 3)}" cy="${f(tipY)}" r="2.1" fill="${METAL[0]}" ${S_(1.3)}/>`;
+  }
+  if (b.flight) {
+    for (const dx of [-5, 0, 5]) s += `<path d="M${f(nockX - 2 + dx)} ${f(nockY + aimY * 12)} v${aimY * 6}" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity=".8"/>`;
+  }
+  s += hand([bx - 0.5, by]) + hand(arR.end);
+  return s;
+}
+
+// ---------------------------------------------------------------- CAVALRY
+const CW = 112;
+const CH = 80;
+const CCX = 56;
+const CG = 72;
+const CAV_SCALE = 0.88;
+const CAV_ATK = [
+  { ang: -30, g: [8, 3], lunge: 0, tilt: -3, hx: 0 },
+  { ang: -10, g: [8, 5], lunge: 0, tilt: -4, hx: 0 },
+  { ang: -3, g: [13, 5], lunge: 3, tilt: 3, hx: 3 },
+  { ang: -3, g: [15, 6], lunge: 4, tilt: 4, hx: 3 },
+  { ang: -26, g: [9, 4], lunge: 1, tilt: 0, hx: 1 },
+  { ang: -66, g: [8, 1], lunge: 0, tilt: 0, hx: 0 },
+];
+function cavPose(dir, anim, i, n) {
+  const P = { th: 0, bob: 0, tilt: 0, lunge: 0, flap: 0, headBob: 0, legs: null, lance: { ang: -80, g: [8, 4] } };
+  if (anim === 'idle') {
+    P.bob = i * 0.9;
+    P.headBob = i * 1.4;
+    P.flap = i ? 2 : -1;
+    P.th = i;
+    P.legs = [0, 0, 0, 0];
+  } else if (anim === 'walk') {
+    const t = (2 * Math.PI * i) / n;
+    P.th = t;
+    P.bob = 1.7 * Math.abs(Math.sin(t * 2)) * 0.8 + 0.3;
+    P.headBob = Math.sin(t * 2) * 1.2;
+    P.flap = Math.sin(t * 2 - 1) * 3;
+    P.tilt = Math.sin(t * 2) * 0.8;
+    P.lance = { ang: -80 + Math.sin(t * 2) * 3, g: [8, 4 + Math.sin(t * 2) * 0.8] };
+  } else {
+    const a = CAV_ATK[i];
+    P.lance = { ang: a.ang, g: a.g, sw: i === 2 };
+    P.lunge = a.lunge;
+    P.tilt = a.tilt;
+    P.headBob = i === 2 ? 2 : 0;
+    P.flap = i * 1.5 - 3;
+    P.bob = i === 2 ? 1.5 : 0;
+    P.th = i * 0.3;
+    P.legs = i === 2 || i === 3 ? 'stretch' : [0, 0, 0, 0];
+  }
+  return P;
+}
+function lanceSvg(G, ang, T, flap = 0) {
+  const d = dirv(ang);
+  const n = [-d[1], d[0]];
+  const butt = add(G, d, -13);
+  const tipBase = add(G, d, 27);
+  const tip = add(G, d, 34);
+  const pt = (p) => `${f(p[0])} ${f(p[1])}`;
+  let s = limb([butt, tipBase], 2.8, WOOD[0]);
+  // pennant near the tip, trailing backward
+  const a = add(G, d, 26);
+  const b = add(G, d, 17);
+  const fl = [add(add(b, d, -3), n, 5 + flap * 0.5)];
+  s += cel(PA(`M${pt(a)} L${pt(add(add(a, d, -2), n, 6))} L${pt(add(add(a, d, -9), n, 6.5 + flap * 0.6))} L${pt(add(add(a, d, -13), n, 4 + flap * 0.4))} L${pt(add(add(a, d, -9), n, 1.5))} L${pt(b)}Z`), T.m, T.d, -0.6, -0.8);
+  void fl;
+  s += cel(PA(`M${pt(add(add(tipBase, d, -1), n, 2.4))} L${pt(tip)} L${pt(add(add(tipBase, d, -1), n, -2.4))}Z`), METAL[0], METAL[1], -0.4, -0.4);
+  s += shine(...add(tipBase, d, 3), 1.8, 0.7, ang, 0.9);
+  return s;
+}
+function riderBody(dir, x, seatY, P, T, kind) {
+  // rider torso+head; dir east/south/north
+  const tun = [T.m, T.d];
+  let s = '';
+  if (dir === 'east') {
+    s += cel(R(x - 5.8, seatY - 14, 11.6, 14, 4.6), tun[0], tun[1], -3, -0.5);
+    s += cel(R(x - 6, seatY - 5.4, 12, 3.2, 1.2), LEATH[0], LEATH[1], 0, -0.8);
+  } else {
+    s += cel(R(x - 7, seatY - 14, 14, 14, 4.8), tun[0], tun[1], -3, -0.5);
+    s += cel(R(x - 7.2, seatY - 5.4, 14.4, 3.2, 1.2), LEATH[0], LEATH[1], 0, -0.8);
+  }
+  void kind;
+  return s;
+}
+function horseLeg(hip, foot, signK, shade, w = 5.6) {
+  const l = limb2(hip, foot, 8.4, 8.4, signK, w, shade ? '#7d4019' : HORSE[0]);
+  const e = l.end;
+  return l.svg + cel(E(e[0] + 0.4, e[1] + 0.6, 3.6, 2.8), '#4a2f1d', '#2a180d', -0.4, -0.8);
+}
+function drawCavalry(dir, P, T) {
+  const cx = CCX;
+  const th = P.th;
+  const bob = P.bob;
+  let body = '';
+  const lg = P.legs;
+  const stretch = lg === 'stretch';
+  const phs = [0, 0.25, 0.5, 0.75];
+  const leg = (k, hipx) => {
+    let x;
+    let lift;
+    if (stretch) {
+      x = k % 2 === 0 ? (hipx > cx ? 9 : -9) : hipx > cx ? 3 : -3; // forelegs reach, hind push
+      lift = 0;
+    } else if (Array.isArray(lg)) {
+      x = k % 2 === 0 ? 2 : -2;
+      lift = 0;
+    } else {
+      const a = th - phs[k] * 2 * Math.PI;
+      x = 8.5 * Math.sin(a);
+      lift = 6 * Math.max(0, Math.cos(a));
+    }
+    return [x, lift];
+  };
+  let s = '';
+  const sh = `<ellipse cx="${cx}" cy="${CG + 0.8}" rx="28" ry="4.2" fill="#1b2a10" opacity=".3"/>`;
+  if (dir === 'east') {
+    const hipY = 56 - bob;
+    const hind = [cx - 14, hipY];
+    const fore = [cx + 13, hipY];
+    const lf = [leg(0, hind[0]), leg(1, fore[0]), leg(2, hind[0]), leg(3, fore[0])]; // nearHind, nearFore, farHind, farFore
+    const foot = (hip, l) => [hip[0] + l[0], CG - l[1]];
+    // far legs
+    s += horseLeg(hind, foot(hind, lf[2]), 1, true);
+    s += horseLeg(fore, foot(fore, lf[3]), -1, true);
+    // tail
+    const tx = cx - 20;
+    const ty = 44 - bob;
+    s += `<path d="M${tx} ${ty} Q${tx - 12} ${ty - 1 + P.flap * 0.4} ${tx - 12 + P.flap} ${ty + 14}" fill="none" stroke="${OL}" stroke-width="${6.4 + OW * 2}" stroke-linecap="round"/>`;
+    s += `<path d="M${tx} ${ty} Q${tx - 12} ${ty - 1 + P.flap * 0.4} ${tx - 12 + P.flap} ${ty + 14}" fill="none" stroke="${MANE[0]}" stroke-width="6.4" stroke-linecap="round"/>`;
+    // mane + neck
+    const nk = [cx + 10, 44 - bob];
+    const hd = [cx + 29, 28 - bob + P.headBob * 0.6];
+    s += limb([[cx + 17, 24 - bob + P.headBob * 0.4], [cx + 7, 40 - bob]], 5.6, MANE[0]);
+    s += limb([nk, [cx + 21, 33 - bob + P.headBob * 0.3]], 12, HORSE[0]);
+    s += cel(E(cx, 49 - bob, 21, 10.2), HORSE[0], HORSE[1], -2.4, -3.4);
+    // head
+    s += cel(E(hd[0], hd[1], 10, 5.6, 32), HORSE[0], HORSE[1], -1.4, -1.6);
+    s += cel(E(hd[0] + 6.4, hd[1] + 3.6, 4.2, 3.4, 32), '#f1c9a0', '#cf9e74', -0.6, -0.8);
+    s += dot(hd[0] + 9.2, hd[1] + 4.4, 0.8);
+    s += cel(PA(`M${f(hd[0] - 5)} ${f(hd[1] - 3)} L${f(hd[0] - 6.6)} ${f(hd[1] - 9.6)} L${f(hd[0] - 1.4)} ${f(hd[1] - 5)}Z`), HORSE[0], HORSE[1], -0.5, -0.6);
+    s += dot(hd[0] + 1.6, hd[1] - 1.4, 1.25);
+    s += `<path d="M${f(hd[0] - 6)} ${f(hd[1] - 4)} Q${f(hd[0] - 9)} ${f(hd[1] - 2)} ${f(hd[0] - 8)} ${f(hd[1] + 3)}" stroke="${MANE[0]}" stroke-width="2.6" fill="none" stroke-linecap="round"/>`;
+    // near legs
+    s += horseLeg(hind, foot(hind, lf[0]), 1, false);
+    s += horseLeg(fore, foot(fore, lf[1]), -1, false);
+    // blanket
+    s += cel(R(cx - 11, 41 - bob, 20, 14, 4), T.m, T.d, -2.6, -1);
+    s += `<path d="M${cx - 10} ${52.6 - bob} H${cx + 8}" stroke="${CREAM[0]}" stroke-width="2"/>`;
+    // rider
+    const seat = 42 - bob;
+    const rx = cx - 1 + P.lunge * 0.4;
+    const rl = limb2([rx - 1, seat - 1], [rx + 4, seat + 12], 6.2, 6.2, -1, 4.8, PANTS);
+    s += rl.svg + cel(E(rl.end[0] + 1.4, rl.end[1] + 0.2, 4, 2.6), '#6a4125', BOOT, -0.4, -0.8);
+    s += riderBody('east', rx, seat + 1, P, T);
+    s += head('east', rx + 1.8, seat - 18.5, 'cap', T, P.flap);
+    const Sh = [rx + 1.5, seat - 11.5];
+    const G = add(Sh, P.lance.g);
+    const arm = limb2(Sh, G, 6, 6, 1, 4.8, T.d);
+    s += arm.svg;
+    if (P.lance.sw) s += swoosh(add(G, [0, 0]), 8, -70, 70, 2.4);
+    s += lanceSvg(G, P.lance.ang, T, P.flap);
+    s += hand(arm.end);
+    return sh + `<g transform="translate(${cx} ${CG}) scale(${CAV_SCALE}) rotate(${f(P.tilt)}) translate(${-cx + P.lunge} ${-CG})">${s}</g>`;
+  }
+  if (dir === 'south') {
+    const lift = (k) => {
+      if (Array.isArray(lg) || stretch) return 0;
+      const a = th - (k ? 0.5 : 0) * 2 * Math.PI;
+      return 5 * Math.max(0, Math.cos(a));
+    };
+    const stepY = (k) => (Array.isArray(lg) || stretch ? 0 : 3 * Math.sin(th - (k ? 0.5 : 0) * 2 * Math.PI));
+    // hind peeks
+    s += horseLeg([cx - 8, 58 - bob], [cx - 9, CG - 2 - lift(1) * 0.6 - stepY(1) * 0.3], 1, true, 5.4);
+    s += horseLeg([cx + 8, 58 - bob], [cx + 9, CG - 2 - lift(0) * 0.6 - stepY(0) * 0.3], -1, true, 5.4);
+    // blanket sides
+    s += cel(R(cx - 19, 44 - bob, 9, 15, 3), T.m, T.d, -2, -1) + cel(R(cx + 10, 44 - bob, 9, 15, 3), T.m, T.d, -2, -1);
+    // rider (behind horse head)
+    const seat = 40 - bob;
+    s += riderBody('south', cx, seat, P, T);
+    s += head('south', cx, seat - 19, 'cap', T, P.flap);
+    s += cel(E(cx, 53 - bob, 14.5, 11.5), HORSE[0], HORSE[1], -3, -3.4);
+    // rider legs
+    for (const sx of [-1, 1]) {
+      const rl = limb([[cx + sx * 6, seat - 1], [cx + sx * 15, 57 - bob]], 4.8, PANTS);
+      s += rl + cel(E(cx + sx * 15.4, 58.4 - bob, 3.6, 2.8), '#6a4125', BOOT, -0.4, -0.8);
+    }
+    // forelegs
+    s += horseLeg([cx - 6.5, 59 - bob], [cx - 7.5, CG + stepY(0) * 0.5 - lift(0)], 1, false, 6);
+    s += horseLeg([cx + 6.5, 59 - bob], [cx + 7.5, CG + stepY(1) * 0.5 - lift(1)], -1, false, 6);
+    // neck + head
+    const hy = 36 - bob + P.headBob * 0.5;
+    s += limb([[cx, 50 - bob], [cx, hy]], 12, HORSE[0]);
+    s += cel(PA(`M${cx - 4.2} ${hy - 6} L${cx - 6} ${hy - 13} L${cx - 0.8} ${hy - 8}Z`), HORSE[0], HORSE[1], -0.4, -0.4);
+    s += cel(PA(`M${cx + 4.2} ${hy - 6} L${cx + 6} ${hy - 13} L${cx + 0.8} ${hy - 8}Z`), HORSE[1], HORSE[1], 0, 0);
+    s += cel(E(cx, hy + 1, 6.8, 9, 0), HORSE[0], HORSE[1], -1.4, -1.6);
+    s += cel(PA(`M${cx - 4} ${hy - 6} Q${cx} ${hy - 12} ${cx + 4} ${hy - 6} Q${cx} ${hy - 3} ${cx - 4} ${hy - 6}Z`), MANE[0], MANE[1], 0, -0.6);
+    s += cel(E(cx, hy + 7.6, 4.6, 3.4), '#f1c9a0', '#cf9e74', -0.6, -0.8);
+    s += dot(cx - 1.6, hy + 7.6, 0.75) + dot(cx + 1.6, hy + 7.6, 0.75);
+    s += dot(cx - 4, hy - 0.5, 1.2) + dot(cx + 4, hy - 0.5, 1.2);
+    // arms + lance (right = viewer right)
+    const Sr = [cx + 6.5, seat - 12];
+    const G = add(Sr, [P.lance.g[0] * 0.35 + 3, P.lance.g[1] - 1]);
+    const lanceAng = anglePhase(P.lance.ang, 'south');
+    const ar = limb2(Sr, G, 6, 6, -1, 4.8, T.d);
+    s += ar.svg + lanceSvg(G, lanceAng, T, P.flap) + hand(ar.end);
+    const Sl = [cx - 6.5, seat - 12];
+    const al = limb2(Sl, [cx - 7, seat + 2], 6, 6, 1, 4.8, T.m);
+    s += al.svg + hand(al.end);
+    return sh + `<g transform="translate(${cx} ${CG}) scale(${CAV_SCALE}) rotate(${f(P.tilt * 0.3)}) translate(${-cx} ${-CG})">${s}</g>`;
+  }
+  // north
+  const lift = (k) => {
+    if (Array.isArray(lg) || stretch) return 0;
+    const a = th - (k ? 0.5 : 0) * 2 * Math.PI;
+    return 5 * Math.max(0, Math.cos(a));
+  };
+  const stepY = (k) => (Array.isArray(lg) || stretch ? 0 : -3 * Math.sin(th - (k ? 0.5 : 0) * 2 * Math.PI));
+  s += horseLeg([cx - 8, 58 - bob], [cx - 8, CG + stepY(0) * 0.5 - lift(0)], 1, false, 6.2);
+  s += horseLeg([cx + 8, 58 - bob], [cx + 8, CG + stepY(1) * 0.5 - lift(1)], -1, false, 6.2);
+  s += cel(E(cx, 52 - bob, 15.5, 12), HORSE[0], HORSE[1], -3, -3.4);
+  const tl = `M${cx} ${46 - bob} Q${cx + P.flap * 0.3} ${58 - bob} ${cx + P.flap * 0.6} ${67 - bob * 0.3}`;
+  s += `<path d="${tl}" fill="none" stroke="${OL}" stroke-width="${7 + OW * 2}" stroke-linecap="round"/><path d="${tl}" fill="none" stroke="${MANE[0]}" stroke-width="7" stroke-linecap="round"/>`;
+  s += cel(R(cx - 14, 42 - bob, 28, 6, 3), T.m, T.d, -3, -1);
+  const seat = 41 - bob;
+  for (const sx of [-1, 1]) {
+    s += limb([[cx + sx * 6, seat - 1], [cx + sx * 15, 57 - bob]], 4.8, PANTS);
+    s += cel(E(cx + sx * 15.4, 58.4 - bob, 3.6, 2.8), '#6a4125', BOOT, -0.4, -0.8);
+  }
+  s += riderBody('north', cx, seat, P, T);
+  s += head('north', cx, seat - 19, 'cap', T, P.flap);
+  const Sr = [cx + 6.5, seat - 12];
+  const G = add(Sr, [P.lance.g[0] * 0.35 + 3, P.lance.g[1] - 1]);
+  const lanceAng = anglePhase(P.lance.ang, 'north');
+  const ar = limb2(Sr, G, 6, 6, -1, 4.8, T.d);
+  s += ar.svg + lanceSvg(G, lanceAng, T, P.flap) + hand(ar.end);
+  const Sl = [cx - 6.5, seat - 12];
+  const al = limb2(Sl, [cx - 8, seat + 1], 6, 6, 1, 4.8, T.m);
+  s += al.svg + hand(al.end);
+  return sh + `<g transform="translate(${cx} ${CG}) scale(${CAV_SCALE}) rotate(${f(P.tilt * 0.3)}) translate(${-cx} ${-CG})">${s}</g>`;
+}
+// for S/N view the lance stays near-vertical and leans toward the viewer's side when attacking
+function anglePhase(ang, dir) {
+  if (ang > -45) return dir === 'south' ? -62 : -100; // couched: lean outward
+  return ang;
+}
+
+// ---------------------------------------------------------------- KNIGHT (heavy Mamluk-style cavalry)
+// Drawn in cavalry-local coordinates (CCX, CG) and scaled by KS into a 120x84 frame, anchored at the hooves.
+// Differences from cavalry: bigger horse (x1.25), team caparison with scalloped hem, steel chamfron,
+// lamellar rider, a longer lance with a team pennon.
+const KW = 120;
+const KH = 84;
+const KAX = 60;
+const KAY = 76;
+const KS = 1.1;
+const KN_ATK = [{ ang: -44 }, { ang: -26 }, { ang: -8 }, { ang: -6 }, { ang: -28 }, { ang: -58 }];
+function knightPose(dir, anim, i, n) {
+  const P = cavPose(dir, anim, i, n);
+  if (anim === 'attack') P.lance = { ang: KN_ATK[i].ang, g: CAV_ATK[i].g, sw: i === 2 };
+  else P.lance = { ang: -62 + (P.lance.ang + 80), g: P.lance.g, sw: false };
+  return P;
+}
+function knightLance(G, ang, T, flap = 0) {
+  const d = dirv(ang);
+  const n = [-d[1], d[0]];
+  const pt = (p) => `${f(p[0])} ${f(p[1])}`;
+  const tipBase = add(G, d, 34);
+  const tip = add(G, d, 40);
+  let s = limb([add(G, d, -18), tipBase], 3.2, WOOD[0]);
+  const a = add(G, d, 31);
+  const pennon = [a, add(add(a, d, -2), n, 5.5), add(add(a, d, -15), n, 6.5 + flap * 0.5), add(add(a, d, -18), n, 3), add(add(a, d, -14), n, 0.5), add(G, d, 24)];
+  s += cel(PA(`M${pennon.map(pt).join(' L')}Z`), T.m, T.d, -0.6, -0.8);
+  s += cel(PA(`M${pt(add(tipBase, n, 3.2))} L${pt(tip)} L${pt(add(tipBase, n, -3.2))}Z`), METAL[0], METAL[1], -0.4, -0.4);
+  s += shine(...add(tipBase, d, 3), 1.8, 0.7, ang, 0.9);
+  return s;
+}
+function knightRider(dir, rx, seat, P, T) {
+  // lamellar cuirass (horizontal plate bands), pauldrons, mail sleeves; kettle helm via head('cap')
+  let s = '';
+  if (dir === 'east') {
+    s += cel(R(rx - 6, seat - 14, 12.4, 14, 4.2), METAL[0], METAL[1], -2.6, -0.6);
+    for (const y of [seat - 10.5, seat - 7.2]) s += `<path d="M${f(rx - 5.6)} ${f(y)} H${f(rx + 5.8)}" stroke="${METAL[1]}" stroke-width="0.9" opacity=".9"/>`;
+    s += cel(C(rx + 1.2, seat - 13, 3.4), METAL[0], METAL[1], -0.6, -0.6);
+    s += cel(R(rx - 6.2, seat - 5.4, 12.6, 3.2, 1.2), LEATH[0], LEATH[1], 0, -0.8);
+  } else {
+    s += cel(R(rx - 7, seat - 14, 14, 14, 4.6), METAL[0], METAL[1], -2.6, -0.6);
+    for (const y of [seat - 10.5, seat - 7.2]) s += `<path d="M${f(rx - 6.4)} ${f(y)} H${f(rx + 6.4)}" stroke="${METAL[1]}" stroke-width="0.9" opacity=".9"/>`;
+    s += cel(C(rx - 6.4, seat - 12.6, 3.2), METAL[0], METAL[1], -0.6, -0.6) + cel(C(rx + 6.4, seat - 12.6, 3.2), METAL[0], METAL[1], -0.6, -0.6);
+    s += cel(R(rx - 7.2, seat - 5.4, 14.4, 3.2, 1.2), LEATH[0], LEATH[1], 0, -0.8);
+  }
+  void P;
+  void T;
+  return s;
+}
+function drawKnight(dir, P, T) {
+  const cx = CCX;
+  const th = P.th;
+  const bob = P.bob;
+  const lg = P.legs;
+  const stretch = lg === 'stretch';
+  const phs = [0, 0.25, 0.5, 0.75];
+  const leg = (k, hipx) => {
+    let x;
+    let lift;
+    if (stretch) {
+      x = k % 2 === 0 ? (hipx > cx ? 9 : -9) : hipx > cx ? 3 : -3;
+      lift = 0;
+    } else if (Array.isArray(lg)) {
+      x = k % 2 === 0 ? 2 : -2;
+      lift = 0;
+    } else {
+      const a = th - phs[k] * 2 * Math.PI;
+      x = 8.5 * Math.sin(a);
+      lift = 6 * Math.max(0, Math.cos(a));
+    }
+    return [x, lift];
+  };
+  const CAP_TRIM = CREAM;
+  const sh = `<ellipse cx="${KAX}" cy="${KAY + 0.8}" rx="32" ry="4.8" fill="#1b2a10" opacity=".3"/>`;
+  let s = '';
+  if (dir === 'east') {
+    const hipY = 56 - bob;
+    const hind = [cx - 14, hipY];
+    const fore = [cx + 13, hipY];
+    const lf = [leg(0, hind[0]), leg(1, fore[0]), leg(2, hind[0]), leg(3, fore[0])];
+    const foot = (hip, l) => [hip[0] + l[0], CG - l[1]];
+    s += horseLeg(hind, foot(hind, lf[2]), 1, true, 6.6);
+    s += horseLeg(fore, foot(fore, lf[3]), -1, true, 6.6);
+    const tx = cx - 21;
+    const ty = 44 - bob;
+    s += `<path d="M${tx} ${ty} Q${tx - 13} ${ty - 1 + P.flap * 0.4} ${tx - 13 + P.flap} ${ty + 16}" fill="none" stroke="${OL}" stroke-width="${7.4 + OW * 2}" stroke-linecap="round"/>`;
+    s += `<path d="M${tx} ${ty} Q${tx - 13} ${ty - 1 + P.flap * 0.4} ${tx - 13 + P.flap} ${ty + 16}" fill="none" stroke="${MANE[0]}" stroke-width="7.4" stroke-linecap="round"/>`;
+    const nk = [cx + 10, 44 - bob];
+    const hd = [cx + 30, 27 - bob + P.headBob * 0.6];
+    s += limb([[cx + 17, 23 - bob + P.headBob * 0.4], [cx + 7, 40 - bob]], 6.4, MANE[0]);
+    s += limb([nk, [cx + 22, 32 - bob + P.headBob * 0.3]], 13.6, HORSE[0]);
+    s += cel(E(cx, 49 - bob, 22.5, 11.4), HORSE[0], HORSE[1], -2.4, -3.4);
+    // head with steel chamfron
+    s += cel(E(hd[0], hd[1], 11, 6.2, 32), HORSE[0], HORSE[1], -1.4, -1.6);
+    s += cel(E(hd[0] + 3.4, hd[1] + 1, 6.2, 4.6, 32), METAL[0], METAL[1], -0.8, -0.9);
+    s += cel(E(hd[0] + 7.2, hd[1] + 4, 4.4, 3.4, 32), '#f1c9a0', '#cf9e74', -0.6, -0.8);
+    s += cel(PA(`M${f(hd[0] - 5)} ${f(hd[1] - 3)} L${f(hd[0] - 6.8)} ${f(hd[1] - 10.4)} L${f(hd[0] - 1.4)} ${f(hd[1] - 5)}Z`), HORSE[0], HORSE[1], -0.5, -0.6);
+    s += dot(hd[0] - 1.8, hd[1] - 1.4, 1.3);
+    s += horseLeg(hind, foot(hind, lf[0]), 1, false, 6.6);
+    s += horseLeg(fore, foot(fore, lf[1]), -1, false, 6.6);
+    // caparison: team cloth over the barrel with a scalloped hem and gold trim
+    const capY = 40.5 - bob;
+    const capB = 57.5 - bob;
+    s += cel(
+      PA(`M${cx - 16} ${capY} H${cx + 13} L${cx + 14} ${capB} Q${cx + 10} ${capB + 4} ${cx + 6} ${capB} Q${cx + 2} ${capB + 4} ${cx - 2} ${capB} Q${cx - 6} ${capB + 4} ${cx - 10} ${capB} Q${cx - 13} ${capB + 3} ${cx - 16} ${capB - 1}Z`),
+      T.m,
+      T.d,
+      -2.6,
+      -1,
+    );
+    s += `<path d="M${cx - 15} ${capY + 1.4} H${cx + 13}" stroke="${CAP_TRIM[0]}" stroke-width="1.6"/>`;
+    s += `<path d="M${cx - 8} ${capY + 6} v5 M${cx} ${capY + 6} v5 M${cx + 8} ${capY + 6} v5" stroke="${T.d}" stroke-width="1" opacity=".8"/>`;
+    // rider
+    const seat = 42 - bob;
+    const rx = cx - 1 + P.lunge * 0.4;
+    const rl = limb2([rx - 1, seat - 1], [rx + 4, seat + 12], 6.6, 6.6, -1, 5.2, '#5d4229');
+    s += rl.svg + cel(E(rl.end[0] + 1.4, rl.end[1] + 0.2, 4.2, 2.8), '#6a4125', BOOT, -0.4, -0.8);
+    s += knightRider('east', rx, seat + 1, P, T);
+    s += head('east', rx + 1.8, seat - 18.5, 'cap', T, P.flap);
+    const Sh = [rx + 1.5, seat - 11.5];
+    const G = add(Sh, P.lance.g);
+    const arm = limb2(Sh, G, 6.4, 6.4, 1, 5, METAL[1]);
+    s += arm.svg;
+    if (P.lance.sw) s += swoosh(G, 9, -70, 70, 2.4);
+    s += knightLance(G, P.lance.ang, T, P.flap);
+    s += hand(arm.end);
+    return sh + `<g transform="translate(${KAX} ${KAY}) scale(${KS}) rotate(${f(P.tilt)}) translate(${-cx + P.lunge} ${-CG})">${s}</g>`;
+  }
+  if (dir === 'south') {
+    const lift = (k) => {
+      if (Array.isArray(lg) || stretch) return 0;
+      const a = th - (k ? 0.5 : 0) * 2 * Math.PI;
+      return 5 * Math.max(0, Math.cos(a));
+    };
+    const stepY = (k) => (Array.isArray(lg) || stretch ? 0 : 3 * Math.sin(th - (k ? 0.5 : 0) * 2 * Math.PI));
+    s += horseLeg([cx - 9, 58 - bob], [cx - 10, CG - 2 - lift(1) * 0.6 - stepY(1) * 0.3], 1, true, 6);
+    s += horseLeg([cx + 9, 58 - bob], [cx + 10, CG - 2 - lift(0) * 0.6 - stepY(0) * 0.3], -1, true, 6);
+    // caparison sides hang down either flank
+    s += cel(R(cx - 21, 42 - bob, 10, 17, 3), T.m, T.d, -2, -1) + cel(R(cx + 11, 42 - bob, 10, 17, 3), T.m, T.d, -2, -1);
+    s += `<path d="M${cx - 21} ${58 - bob} h10 M${cx + 11} ${58 - bob} h10" stroke="${CREAM[0]}" stroke-width="1.4"/>`;
+    const seat = 40 - bob;
+    s += knightRider('south', cx, seat, P, T);
+    s += head('south', cx, seat - 19, 'cap', T, P.flap);
+    s += cel(E(cx, 53 - bob, 16.5, 12.8), HORSE[0], HORSE[1], -3, -3.4);
+    s += cel(E(cx, 53 - bob, 16, 3.4), METAL[0], METAL[1], 0, -2.6);
+    for (const sx of [-1, 1]) {
+      const rl = limb([[cx + sx * 6, seat - 1], [cx + sx * 16, 57 - bob]], 5.2, '#5d4229');
+      s += rl + cel(E(cx + sx * 16.4, 58.4 - bob, 3.9, 3), '#6a4125', BOOT, -0.4, -0.8);
+    }
+    s += horseLeg([cx - 7, 59 - bob], [cx - 8, CG + stepY(0) * 0.5 - lift(0)], 1, false, 6.8);
+    s += horseLeg([cx + 7, 59 - bob], [cx + 8, CG + stepY(1) * 0.5 - lift(1)], -1, false, 6.8);
+    const hy = 35 - bob + P.headBob * 0.5;
+    s += limb([[cx, 50 - bob], [cx, hy]], 13.6, HORSE[0]);
+    s += cel(PA(`M${cx - 4.6} ${hy - 6} L${cx - 6.6} ${hy - 14} L${cx - 0.8} ${hy - 8}Z`), HORSE[0], HORSE[1], -0.4, -0.4);
+    s += cel(PA(`M${cx + 4.6} ${hy - 6} L${cx + 6.6} ${hy - 14} L${cx + 0.8} ${hy - 8}Z`), HORSE[1], HORSE[1], 0, 0);
+    s += cel(E(cx, hy + 1, 7.4, 9.6, 0), HORSE[0], HORSE[1], -1.4, -1.6);
+    // steel chamfron over the forehead
+    s += cel(PA(`M${cx - 6} ${hy - 1} Q${cx} ${hy - 6} ${cx + 6} ${hy - 1} L${cx + 4.4} ${hy + 5} L${cx - 4.4} ${hy + 5}Z`), METAL[0], METAL[1], -0.8, -0.8);
+    s += cel(E(cx, hy + 7.8, 5, 3.6), '#f1c9a0', '#cf9e74', -0.6, -0.8);
+    s += dot(cx - 1.8, hy + 7.8, 0.8) + dot(cx + 1.8, hy + 7.8, 0.8);
+    s += dot(cx - 4.4, hy - 0.5, 1.3) + dot(cx + 4.4, hy - 0.5, 1.3);
+    // lance arm (right) and shield-less left hand on the reins
+    const Sr = [cx + 6.5, seat - 12];
+    const G = add(Sr, [P.lance.g[0] * 0.35 + 3, P.lance.g[1] - 1]);
+    const lanceAng = anglePhase(P.lance.ang, 'south');
+    const ar = limb2(Sr, G, 6.4, 6.4, -1, 5, METAL[1]);
+    s += ar.svg + knightLance(G, lanceAng, T, P.flap) + hand(ar.end);
+    const Sl = [cx - 6.5, seat - 12];
+    const al = limb2(Sl, [cx - 7, seat + 2], 6.4, 6.4, 1, 5, T.m);
+    s += al.svg + hand(al.end);
+    return sh + `<g transform="translate(${KAX} ${KAY}) scale(${KS}) rotate(${f(P.tilt * 0.3)}) translate(${-cx} ${-CG})">${s}</g>`;
+  }
+  // north (back view)
+  const lift = (k) => {
+    if (Array.isArray(lg) || stretch) return 0;
+    const a = th - (k ? 0.5 : 0) * 2 * Math.PI;
+    return 5 * Math.max(0, Math.cos(a));
+  };
+  const stepY = (k) => (Array.isArray(lg) || stretch ? 0 : -3 * Math.sin(th - (k ? 0.5 : 0) * 2 * Math.PI));
+  s += horseLeg([cx - 9, 58 - bob], [cx - 9, CG + stepY(0) * 0.5 - lift(0)], 1, false, 6.8);
+  s += horseLeg([cx + 9, 58 - bob], [cx + 9, CG + stepY(1) * 0.5 - lift(1)], -1, false, 6.8);
+  s += cel(E(cx, 52 - bob, 17.5, 13.6), HORSE[0], HORSE[1], -3, -3.4);
+  s += cel(R(cx - 16, 40 - bob, 32, 9, 3), T.m, T.d, -3, -1);
+  s += `<path d="M${cx - 15} ${44 - bob} H${cx + 15}" stroke="${CREAM[0]}" stroke-width="1.4"/>`;
+  const tl = `M${cx} ${47 - bob} Q${cx + P.flap * 0.3} ${59 - bob} ${cx + P.flap * 0.6} ${68 - bob * 0.3}`;
+  s += `<path d="${tl}" fill="none" stroke="${OL}" stroke-width="${8 + OW * 2}" stroke-linecap="round"/><path d="${tl}" fill="none" stroke="${MANE[0]}" stroke-width="8" stroke-linecap="round"/>`;
+  const seat = 41 - bob;
+  for (const sx of [-1, 1]) {
+    s += limb([[cx + sx * 6, seat - 1], [cx + sx * 16, 57 - bob]], 5.2, '#5d4229');
+    s += cel(E(cx + sx * 16.4, 58.4 - bob, 3.9, 3), '#6a4125', BOOT, -0.4, -0.8);
+  }
+  s += knightRider('north', cx, seat, P, T);
+  s += head('north', cx, seat - 19, 'cap', T, P.flap);
+  const Sr = [cx + 6.5, seat - 12];
+  const G = add(Sr, [P.lance.g[0] * 0.35 + 3, P.lance.g[1] - 1]);
+  const lanceAng = anglePhase(P.lance.ang, 'north');
+  const ar = limb2(Sr, G, 6.4, 6.4, -1, 5, METAL[1]);
+  s += ar.svg + knightLance(G, lanceAng, T, P.flap) + hand(ar.end);
+  const Sl = [cx - 6.5, seat - 12];
+  const al = limb2(Sl, [cx - 8, seat + 1], 6.4, 6.4, 1, 5, T.m);
+  s += al.svg + hand(al.end);
+  return sh + `<g transform="translate(${KAX} ${KAY}) scale(${KS}) rotate(${f(P.tilt * 0.3)}) translate(${-cx} ${-CG})">${s}</g>`;
+}
+
+// ---------------------------------------------------------------- BOAT (transport dhow)
+// Anchor = waterline centre (BAX, BAY). Hull sits in the water; the lateen sail and pennant use the team colour.
+const BW = 96;
+const BH = 64;
+const BAX = 48;
+const BAY = 46;
+const WATER = ['#e9fbff', '#7fc3d9'];
+function boatPose(dir, anim, i, n) {
+  const P = { roll: 0, bob: 0, dip: [0, 0, 0], wake: 0.3, flap: 0 };
+  if (anim === 'walk') {
+    const t = (2 * Math.PI * i) / n;
+    P.roll = 2.8 * Math.sin(t);
+    P.bob = 0.9 * Math.sin(2 * t);
+    P.dip = [0, 1, 2].map((k) => (1 + Math.sin(t + (k * 2 * Math.PI) / 3)) / 2); // staggered oar strokes
+    P.wake = 0.5 + 0.5 * Math.sin(t);
+    P.flap = 2 * Math.sin(t);
+  } else if (anim === 'attack') {
+    // boats do not fight: a gentle bob only
+    const a = Math.sin((2 * Math.PI * i) / 6);
+    P.roll = 1.2 * a;
+    P.bob = 0.7 * a;
+    P.dip = [0.3, 0.3, 0.3];
+    P.wake = 0.4;
+    P.flap = 1.5 * a;
+  } else {
+    P.bob = i * 0.4;
+    P.roll = i ? 0.5 : -0.5;
+    P.flap = i ? 1.2 : -0.8;
+  }
+  return P;
+}
+function boatOars(xs, side, P, T) {
+  void T;
+  let s = '';
+  xs.forEach(([x, y0], k) => {
+    const d = P.dip[k];
+    const end = [x + side[k] * (3 + 2 * d), y0 + 6 + 11 * d];
+    s += limb([[x, y0], end], 1.6, WOOD[1]);
+    s += cel(E(end[0], end[1], 3, 1.5, side[k] * -20), WOOD[0], WOOD[1], -0.5, -0.5);
+  });
+  return s;
+}
+function boatEast(P, T) {
+  const hull = 'M10 28 H84 L95 14 L87 41 Q81 51 68 51 H26 Q14 51 10 40 Z';
+  const cid = 'bh' + uid++;
+  let s = cel(PA(hull), WOOD[0], WOOD[1], -1.6, -1.2);
+  s += `<clipPath id="${cid}"><path d="${hull}"/></clipPath><g clip-path="url(#${cid})"><path d="M8 35 H92 M8 43 H92" stroke="${WOOD[1]}" stroke-width="1" opacity=".8"/></g>`;
+  s += cel(R(10, 26, 76, 4, 1.4), WOOD[0], WOOD[1], -0.8, -0.8);
+  // stern cabin
+  s += cel(R(11, 17, 17, 10, 1.6), CREAM[0], CREAM[1], -1.2, -1);
+  s += `<rect x="16" y="20.5" width="5" height="3.4" rx="0.8" fill="#3f2a1c"/>`;
+  // mast, yard and lateen sail (team colour)
+  s += limb([[46, 27], [46, 4]], 2, WOOD[1]);
+  s += cel(PA('M46 5 L13 17 L46 27Z'), T.m, T.d, -1.4, -1);
+  s += `<path d="M46 13 L30 22" stroke="${T.d}" stroke-width="1" opacity=".8"/>`;
+  s += limb([[46, 5], [13, 17]], 1.6, WOOD[0]);
+  s += cel(PA(`M46 4 L57 ${f(6 + P.flap * 0.4)} L46 9Z`), T.m, T.d, -0.8, -0.6);
+  s += boatOars([[34, 30], [48, 30], [62, 30]], [-1, -1, -1], P, T);
+  return s;
+}
+function boatSouth(P, T) {
+  // bow toward the camera: narrow hull, sail billowing in front of the mast
+  const hull = 'M29 29 H67 L63 42 Q58 52 48 52 Q38 52 33 42 Z';
+  let s = cel(PA(hull), WOOD[0], WOOD[1], -1.6, -1.2);
+  s += `<path d="M31 37 H65" stroke="${WOOD[1]}" stroke-width="1" opacity=".8"/>`;
+  s += cel(R(27, 26, 42, 4, 1.4), WOOD[0], WOOD[1], -0.8, -0.8);
+  s += limb([[48, 28], [48, 5]], 2, WOOD[1]);
+  s += cel(PA('M48 6 L31 25 Q48 30 65 25Z'), T.m, T.d, -1.4, -1);
+  s += `<path d="M48 12 Q44 20 40 24" stroke="${T.d}" stroke-width="1" fill="none" opacity=".8"/>`;
+  s += cel(PA(`M48 5 L57 ${f(7 + P.flap * 0.3)} L48 9Z`), T.m, T.d, -0.6, -0.5);
+  s += boatOars([[29, 31], [67, 31]], [-1, 1], P, T);
+  return s;
+}
+function boatNorth(P, T) {
+  // stern toward the camera: transom, stern cabin and lantern, sail seen from behind
+  let s = limb([[48, 28], [48, 5]], 2, WOOD[1]);
+  s += cel(PA('M48 6 L30 24 L66 24Z'), T.m, T.d, -1.4, -1);
+  s += cel(PA(`M48 4 L40 ${f(6 + P.flap * 0.3)} L48 9Z`), T.m, T.d, -0.6, -0.5);
+  const hull = 'M25 29 H71 L74 41 Q72 52 60 52 H36 Q24 52 22 41 Z';
+  s += cel(PA(hull), WOOD[0], WOOD[1], -1.6, -1.2);
+  s += `<path d="M24 37 H72" stroke="${WOOD[1]}" stroke-width="1" opacity=".8"/>`;
+  s += cel(R(33, 19, 30, 10, 2), CREAM[0], CREAM[1], -1.2, -1);
+  s += `<rect x="40" y="22" width="4" height="4" rx="0.8" fill="${NUG[0]}" stroke="${OL}" stroke-width="0.8"/>`;
+  s += cel(R(27, 27, 42, 4, 1.4), WOOD[0], WOOD[1], -0.8, -0.8);
+  s += boatOars([[29, 31], [67, 31]], [-1, 1], P, T);
+  return s;
+}
+const boatBody = (dir, P, T) => (dir === 'east' ? boatEast(P, T) : dir === 'south' ? boatSouth(P, T) : boatNorth(P, T));
+// water in front of the hull: a wave line across the waterline
+const boatWaves = () =>
+  `<path d="M2 48 Q10 45.6 18 48 T34 48 T50 48 T66 48 T82 48 T94 48" fill="none" stroke="${WATER[0]}" stroke-width="1.4" stroke-linecap="round" opacity=".9"/>` +
+  `<path d="M14 51 Q20 49.6 26 51 M70 51 Q76 49.6 82 51" fill="none" stroke="${WATER[1]}" stroke-width="1" stroke-linecap="round" opacity=".8"/>`;
+function drawBoat(dir, P, T) {
+  const shadow = `<ellipse cx="${BAX}" cy="${BAY + 1.2}" rx="34" ry="4" fill="#1b2a10" opacity=".25"/>`;
+  const ring = `<ellipse cx="${BAX}" cy="${BAY + 1}" rx="${f(40 + 2 * P.wake)}" ry="4.2" fill="none" stroke="#ffffff" stroke-width="1.2" opacity="${f(0.35 + 0.4 * P.wake)}"/>`;
+  const hull = `<g transform="translate(0 ${f(-P.bob)}) rotate(${f(P.roll)} ${BAX} ${BAY})">${boatBody(dir, P, T)}</g>`;
+  return shadow + ring + hull + boatWaves();
+}
+function boatDie(dir, i, T) {
+  // sinking: list to one side, slide under the waterline (clipped), fade, bubbles at the surface
+  const e = Math.min(DIE_FR[i], 1);
+  const P = boatPose(dir, 'idle', 0, 2);
+  const cid = 'bd' + uid++;
+  const rot = dir === 'east' ? -12 * e : (dir === 'south' ? 9 : -9) * e;
+  const sink = 10 * e;
+  let s = `<ellipse cx="${BAX}" cy="${BAY + 1}" rx="${f(40 + 8 * e)}" ry="${f(4.2 + 1.2 * e)}" fill="none" stroke="#ffffff" stroke-width="1.2" opacity="${f(0.75 - 0.3 * e)}"/>`;
+  s += `<clipPath id="${cid}"><rect x="0" y="0" width="${BW}" height="${f(BAY + 5 - 16 * e)}"/></clipPath>`;
+  s += `<g clip-path="url(#${cid})"><g opacity="${f(1 - 0.8 * e)}"><g transform="translate(0 ${f(sink)}) rotate(${f(rot)} ${BAX} ${BAY})">${boatBody(dir, P, T)}</g></g></g>`;
+  if (i >= 1) {
+    for (const [bx, r] of [[BAX - 12, 1.6], [BAX + 4, 1.2], [BAX + 14, 1.8]]) {
+      const by = BAY - 1 - 3 * i;
+      s += `<circle cx="${bx}" cy="${f(by)}" r="${r}" fill="${WATER[0]}" stroke="${WATER[1]}" stroke-width="0.7" opacity="${f(0.9 - 0.12 * i)}"/>`;
+    }
+  }
+  s += boatWaves();
+  return s;
+}
+
+// ---------------------------------------------------------------- MANGONEL (wheeled siege catapult + crew)
+// 96x72 frame, anchor at the ground line under the axle (48, 64). East = side view; south = front, north = back.
+// Arm pivots at PIV; angles are screen degrees (0 = right, -90 = up). Front views foreshorten the arm's x only.
+const MROCK = ['#b9ad98', '#82765f'];
+const MW = 96;
+const MH = 72;
+const MAY = 64;
+const M_PIV = { east: [44, 32], front: [48, 30] };
+const M_ARM = 24;
+const M_FLIGHT = { east: [82, 9], front: [62, 8] };
+// attack: 0-3 wind up (sling loaded), 4 release (stone leaves the sling), 5 arm stops, stone in flight
+const MATK = [
+  { arm: 128, stone: 'sling' },
+  { arm: 160, stone: 'sling' },
+  { arm: 96, stone: 'sling' },
+  { arm: 22, stone: 'sling' },
+  { arm: -32, stone: 'release' },
+  { arm: -72, stone: 'flight' },
+];
+function mArm(view, arm) {
+  const d = dirv(arm);
+  const sx = view === 'east' ? 1 : 0.42;
+  const dv = [d[0] * sx, d[1]];
+  return { piv: M_PIV[view], tip: add(M_PIV[view], dv, M_ARM), butt: add(M_PIV[view], dv, -7), dv };
+}
+function mWheel(x, y, r, rot, dark) {
+  const pt = (p) => `${f(p[0])} ${f(p[1])}`;
+  let s = cel(C(x, y, r), dark ? WOOD[1] : WOOD[0], dark ? '#5f3416' : WOOD[1], -1.2, -1.2);
+  s += `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r - 2.4)}" fill="none" stroke="${METAL[1]}" stroke-width="1.1" opacity=".9"/>`;
+  for (let k = 0; k < 6; k++) {
+    const a = rot + k * 60;
+    s += `<path d="M${pt(add([x, y], dirv(a), 1.8))} L${pt(add([x, y], dirv(a), r - 2.2))}" stroke="${WOOD[1]}" stroke-width="1.4" stroke-linecap="round"/>`;
+  }
+  s += cel(C(x, y, 2.2), METAL[0], METAL[1], -0.5, -0.5);
+  return s;
+}
+function mSling(tip, u, stone, flightPt) {
+  const n = [-u[1], u[0]];
+  const pt = (p) => `${f(p[0])} ${f(p[1])}`;
+  const ang = Math.atan2(u[1], u[0]) * (180 / Math.PI);
+  let s = '';
+  if (stone === 'sling') {
+    const pc = add(tip, u, 4.6);
+    s += limb([tip, add(pc, n, 3.2)], 1.2, SACK[0]) + limb([tip, add(pc, n, -3.2)], 1.2, SACK[0]);
+    s += cel(E(pc[0], pc[1], 3.6, 2.5, ang), LEATH[0], LEATH[1], -0.6, -0.6);
+    s += cel(C(pc[0] + u[0] * 0.6, pc[1] + u[1] * 0.6 - 0.8, 2.2), MROCK[0], MROCK[1], -0.6, -0.6);
+    return s;
+  }
+  const sp = stone === 'release' ? add(tip, u, 9) : flightPt;
+  for (const k of [-2.2, 1.6]) {
+    const a = add(add(sp, u, -6), n, k);
+    const b = add(add(sp, u, -13), n, k * 0.6);
+    s += `<path d="M${pt(a)} L${pt(b)}" stroke="#fff" stroke-width="1.2" stroke-linecap="round" opacity=".85"/>`;
+  }
+  s += cel(C(sp[0], sp[1], 2.4), MROCK[0], MROCK[1], -0.6, -0.6);
+  return s;
+}
+function mCrew(dir, phase, T) {
+  void T;
+  const x = 87;
+  const feet =
+    phase === null
+      ? [[x - 1.6, MAY], [x + 1.6, MAY]]
+      : [
+          [x + 3.2 * Math.sin(phase), MAY - 2.6 * Math.max(0, Math.cos(phase))],
+          [x - 3.2 * Math.sin(phase), MAY - 2.6 * Math.max(0, -Math.cos(phase))],
+        ];
+  const sw = phase === null ? 0 : 2.4 * Math.sin(phase);
+  let s = '';
+  for (const fp of feet) s += limb([[x, 58], fp], 3, PANTS);
+  s += cel(R(x - 4.4, 46, 8.8, 13, 2.6), OCHRE[0], OCHRE[1], -1.4, -0.8);
+  s += cel(C(x, 41.4, 4.4), SK[0], SK[1], -1.4, -1.4);
+  if (dir === 'north') s += cel(PA(`M${x - 4.8} 40 Q${x} 33.6 ${x + 4.8} 40Z`), OLIVE[0], OLIVE[1], -0.6, -0.8);
+  else if (dir === 'east') s += dot(x + 1.8, 40.6, 0.9);
+  else s += dot(x - 1.6, 41.8, 0.9) + dot(x + 1.6, 41.8, 0.9);
+  s += limb([[x - 3.4, 48], [x - 4.6 - sw, 56]], 2.4, OCHRE[0]) + limb([[x + 3.4, 48], [x + 4.6 + sw, 56]], 2.4, OCHRE[0]);
+  return s;
+}
+function mBanner(x, T) {
+  return limb([[x, 44], [x, 12]], 1.6, WOOD[0]) + cel(PA(`M${x} 12 L${x + 13} 16 L${x} 21Z`), T.m, T.d, -0.8, -0.6);
+}
+function mangonelEast(st, T) {
+  const { tip, butt, dv } = mArm('east', st.arm);
+  const u = dirv(st.arm);
+  const piv = M_PIV.east;
+  const n = [-u[1], u[0]];
+  let s = mWheel(38, 54, 9.6, st.wheel, true);
+  s += limb([[30, 44], piv], 4.2, WOOD[0]) + limb([[58, 44], piv], 4.2, WOOD[1]);
+  s += limb([[34, 40], [54, 40]], 2.4, WOOD[1]);
+  s += cel(R(12, 44, 70, 6, 1.6), WOOD[0], WOOD[1], -1, -0.8);
+  s += cel(E(36, 40, 3.4, 4.4), SACK[0], SACK[1], -0.6, -0.6);
+  s += limb([[36, 40], add(piv, u, 12)], 1.2, SACK[0]);
+  s += mWheel(28, 54, 10, st.wheel, false);
+  s += limb([butt, tip], 4.6, WOOD[0]);
+  s += `<path d="M${f(add(butt, n, 1.2)[0])} ${f(add(butt, n, 1.2)[1])} L${f(add(tip, n, 0)[0])} ${f(add(tip, n, 0)[1])}" stroke="${WOOD[1]}" stroke-width="0.9" opacity=".8"/>`;
+  s += cel(R(butt[0] - 3.4, butt[1] - 3.4, 6.8, 6.8, 1.4), MROCK[0], MROCK[1], -0.8, -0.8);
+  s += cel(C(piv[0], piv[1], 2.8), METAL[0], METAL[1], -0.5, -0.5);
+  s += mSling(tip, u, st.stone, M_FLIGHT.east);
+  s += mBanner(18, T);
+  s += mCrew('east', st.crew, T);
+  void dv;
+  void n;
+  return s;
+}
+function mangonelFront(st, T, back) {
+  const { tip, butt } = mArm('front', st.arm);
+  const dv = dirv(st.arm);
+  const ux = [dv[0] * 0.42, dv[1]];
+  const L = Math.hypot(ux[0], ux[1]);
+  const u = [ux[0] / L, ux[1] / L];
+  const piv = M_PIV.front;
+  const armCol = back ? WOOD[1] : WOOD[0];
+  let s = '';
+  const arm = () =>
+    limb([butt, tip], 4.6, armCol) +
+    cel(R(butt[0] - 3.4, butt[1] - 3.4, 6.8, 6.8, 1.4), MROCK[0], MROCK[1], -0.8, -0.8) +
+    mSling(tip, u, st.stone, M_FLIGHT.front);
+  if (back) s += arm();
+  for (const x of [22, 74]) {
+    const y1 = 54 + 7 * Math.sin(rad(st.wheel));
+    s += cel(E(x, 54, 3.6, 10), back ? WOOD[1] : WOOD[0], '#5f3416', -0.9, -0.8);
+    s += `<path d="M${x - 3} ${f(y1)} H${x + 3}" stroke="${WOOD[1]}" stroke-width="1.2" opacity=".85"/>`;
+  }
+  s += limb([[22, 54], [74, 54]], 2.2, WOOD[1]);
+  s += cel(R(12, 44, 72, 5, 1.4), WOOD[0], WOOD[1], -1, -0.8);
+  s += limb([[36, 46], piv], 4.2, WOOD[0]) + limb([[60, 46], piv], 4.2, WOOD[0]);
+  s += limb([[40, 40], [56, 40]], 2.4, WOOD[1]);
+  if (!back) s += arm();
+  s += cel(C(piv[0], piv[1], 2.8), METAL[0], METAL[1], -0.5, -0.5);
+  s += mBanner(16, T);
+  s += mCrew(back ? 'north' : 'south', st.crew, T);
+  return s;
+}
+function mangonelPose(dir, anim, i, n) {
+  if (anim === 'idle') return { st: { arm: -62 + i * 1.5, stone: 'sling', wheel: 0, crew: null }, bob: 0 };
+  if (anim === 'walk') {
+    const t = (2 * Math.PI * i) / n;
+    return { st: { arm: -62 + 2 * Math.sin(t), stone: 'sling', wheel: i * 45, crew: t }, bob: 0.7 * Math.abs(Math.sin(t)) };
+  }
+  const a = MATK[i];
+  return { st: { arm: a.arm, stone: a.stone, wheel: 0, crew: null }, bob: 0 };
+}
+function drawMangonel(dir, P, T) {
+  const shadow = `<ellipse cx="48" cy="${MAY + 1}" rx="40" ry="4.2" fill="#1b2a10" opacity=".3"/>`;
+  const body = dir === 'east' ? mangonelEast(P.st, T) : mangonelFront(P.st, T, dir === 'north');
+  return shadow + `<g transform="translate(0 ${f(-P.bob)})">${body}</g>`;
+}
+// die: the frame folds down onto its axle line, the arm drops forward, the crew runs off and planks scatter
+const MPLANKS = [
+  [12, 58, 20, -6],
+  [30, 61, 18, 4],
+  [52, 60, 22, -3],
+  [70, 57, 16, 8],
+  [40, 53, 14, -14],
+];
+function mangonelDie(dir, i, T) {
+  const fr = DIE_FR[i];
+  const e = Math.min(fr, 1);
+  const st = { arm: -70 + 100 * e, stone: null, wheel: 0, crew: null };
+  const body = dir === 'east' ? mangonelEast(st, T) : mangonelFront(st, T, dir === 'north');
+  const shadow = `<ellipse cx="48" cy="${f(MAY + 1 - 0.6 * e)}" rx="${f(40 + 4 * e)}" ry="${f(4.2 + 0.4 * e)}" fill="#1b2a10" opacity=".3"/>`;
+  let s = shadow + `<g opacity="${f(Math.max(0.35, 1 - 0.5 * Math.max(0, e - 0.6)))}"><g transform="translate(0 ${MAY}) scale(1 ${f(1 - 0.5 * e)}) translate(0 ${-MAY})">${body}</g></g>`;
+  if (i >= 2) {
+    const op = Math.min(1, (fr - 0.5) * 2.2);
+    for (const [x, y, w, a] of MPLANKS) {
+      s += `<g opacity="${f(op)}" transform="rotate(${a} ${f(x + w / 2)} ${f(y + 1.5)})">${cel(R(x, y, w, 3, 0.8), WOOD[0], WOOD[1], -0.6, -0.6)}</g>`;
+    }
+  }
+  return s;
+}
+
+// ---------------------------------------------------------------- HEROES (joke commanders; drawn like units, the game scales them 1.3x)
+const HP = (p) => `${f(p[0])} ${f(p[1])}`;
+const glow = (x, y, r, op, inner = '#d4f4ff', outer = '#4fb3ff') => {
+  const id = 'rg' + uid++;
+  return (
+    `<radialGradient id="${id}"><stop offset="0" stop-color="${inner}"/><stop offset=".45" stop-color="${outer}" stop-opacity=".6"/><stop offset="1" stop-color="${outer}" stop-opacity="0"/></radialGradient>` +
+    `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="url(#${id})" opacity="${f(op)}"/>`
+  );
+};
+const brow = (x0, y0, x1, y1, c = '#8d96a3') =>
+  `<path d="M${f(x0)} ${f(y0)} L${f(x1)} ${f(y1)}" stroke="${c}" stroke-width="1.2" stroke-linecap="round"/>`;
+const browW = (x0, y0, x1, y1) =>
+  `<path d="M${f(x0)} ${f(y0)} L${f(x1)} ${f(y1)}" stroke="${OL}" stroke-width="2.2" stroke-linecap="round"/><path d="M${f(x0)} ${f(y0)} L${f(x1)} ${f(y1)}" stroke="#f4f6f9" stroke-width="1.2" stroke-linecap="round"/>`;
+// light silver fringe: pale fill with a soft grey shade step and a lighter outline than the body outline
+const hairRing = (x, y, r) =>
+  `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="#b9c0c8" stroke="#8a929c" stroke-width="1.2"/>` +
+  `<circle cx="${f(x - 0.9)}" cy="${f(y - 0.9)}" r="${f(r - 1)}" fill="#eceff2"/>`;
+const mouthOpen = (x, y) =>
+  `<ellipse cx="${f(x)}" cy="${f(y)}" rx="2" ry="1.7" fill="#4a1d1d" stroke="${OL}" stroke-width=".9"/>`;
+const mouthShut = (x, y, w = 1.8) =>
+  `<path d="M${f(x - w)} ${f(y)} Q${f(x)} ${f(y + 0.8)} ${f(x + w)} ${f(y)}" fill="none" stroke="${OL}" stroke-width=".9" stroke-linecap="round"/>`;
+// second level of "figure" helpers reused by the heroes
+function figure(unit, dir, P, T) {
+  const U = UNITS[unit];
+  const lo = U.lower ? U.lower(dir, P, T) : legs(dir, P, U.pants, U.legKit);
+  return wrapFigure(P, lo, U.draw(dir, P, T), dir === 'east' ? CX + P.lean * 0.3 : CX);
+}
+
+// ---- BUSINESSMAN (hero_agent): older man, black suit, white shirt, red tie, balding with a white fringe
+const AG = {
+  suit: ['#3d414c', '#15171d'],
+  shirt: ['#ffffff', '#c9cfd8'],
+  tie: ['#d52f31', '#7a1417'],
+  hair: ['#eef1f5', '#a2abb8'],
+  leather: ['#6d4529', '#3a2213'],
+  pants: '#1d2028',
+  legs: { far: '#121419', shoe: '#1b1b1f', shoeFar: '#141417', sole: '#050506' },
+};
+const PAPER = ['#ffffff', '#b8bfc9'];
+function agentHead(dir, hx, hy, o) {
+  let s = '';
+  if (dir === 'north') {
+    s += cel(E(hx, hy + 6.4, 3.6, 2.2), SK[0], SK[1], -0.5, -0.5);
+    s += hairRing(hx, hy - 0.6, 8.8);
+    s += cel(E(hx, hy - 5.2, 5.2, 3.6), SK[0], SK[1], -1, -1.2); // bald crown seen from behind
+    s += shine(hx - 4.6, hy - 1.2, 2.2, 1, -70, 0.5);
+    return s;
+  }
+  if (dir === 'east') {
+    s += hairRing(hx - 1.4, hy - 0.8, 8.8); // white fringe at the back
+    s += cel(C(hx + 6.9, hy + 1.6, 1.7), SK[0], SK[1], -0.5, -0.5); // nose
+    s += cel(E(hx + 0.2, hy - 0.4, 6.9, 7.8), SK[0], SK[1], -1.6, -1.8); // bald crown
+    s += cel(E(hx - 3.6, hy + 1.3, 1.7, 2.1), SK[0], SK[1], -0.3, -0.3); // ear
+    s += browW(hx + 2, hy - 3.6, hx + 5.2, hy - 3.8);
+    s += dot(hx + 3.8, hy - 0.4);
+    s += o.mouth ? mouthOpen(hx + 4.8, hy + 4.8) : mouthShut(hx + 4.8, hy + 4.8, 1.2);
+    return s;
+  }
+  s += hairRing(hx, hy - 1, 8.8); // white fringe ring
+  s += cel(E(hx, hy - 0.4, 7.0, 7.9), SK[0], SK[1], -1.6, -1.8); // face
+  s += cel(E(hx, hy - 5.6, 5.4, 3.9), SK[0], SK[1], -1, -1.2); // bald crown: skin reaches the top
+  s += browW(hx - 4.6, hy - 2.6, hx - 1.2, hy - 3.2) + browW(hx + 1.2, hy - 3.2, hx + 4.6, hy - 2.6);
+  s += dot(hx - 2.6, hy + 0.6) + dot(hx + 2.6, hy + 0.6);
+  s += o.mouth ? mouthOpen(hx, hy + 4.8) : mouthShut(hx, hy + 4.8, 1.9);
+  return s;
+}
+function agentTorso(dir, x, T) {
+  const east = dir === 'east';
+  const w = east ? 13.4 : 16;
+  let s = cel(R(x - w / 2, 33, w, 13.8, 4), AG.suit[0], AG.suit[1], -2.6, -0.6);
+  if (dir === 'north') return s + `<path d="M${x} 41 V46.4" stroke="${AG.suit[1]}" stroke-width="1.2"/>`;
+  if (east) {
+    const fx = x + w / 2;
+    s += cel(PA(`M${f(fx - 4.4)} 33.2 L${f(fx - 0.8)} 33.2 L${f(fx - 2.6)} 40.8Z`), AG.shirt[0], AG.shirt[1], -0.4, -0.4);
+    s += cel(PA(`M${f(fx - 3.6)} 34.2 L${f(fx - 1.5)} 34.2 L${f(fx - 1.2)} 44.8 L${f(fx - 2.5)} 46.6 L${f(fx - 3.8)} 44.8Z`), AG.tie[0], AG.tie[1], -0.5, -0.5);
+    s += cel(C(fx - 6.2, 37.6, 1.1), T.m, T.d, -0.3, -0.3); // team-colour lapel pin
+    return s;
+  }
+  s += cel(PA(`M${f(x - 4)} 33.2 L${f(x + 4)} 33.2 L${f(x)} 41.6Z`), AG.shirt[0], AG.shirt[1], -0.4, -0.4);
+  s += cel(PA(`M${f(x - 1.8)} 34.2 L${f(x + 1.8)} 34.2 L${f(x + 1.3)} 44.8 L${f(x)} 46.6 L${f(x - 1.3)} 44.8Z`), AG.tie[0], AG.tie[1], -0.5, -0.5);
+  s += cel(R(x - 2.2, 33.2, 4.4, 2.6, 0.8), AG.tie[0], AG.tie[1], -0.4, -0.4);
+  s += `<path d="M${f(x - 4)} 33.4 L${f(x - 7)} 46.4 M${f(x + 4)} 33.4 L${f(x + 7)} 46.4" stroke="${AG.suit[1]}" stroke-width="1" fill="none" opacity=".75"/>`;
+  s += cel(C(x - 5.6, 38.6, 1.1), T.m, T.d, -0.3, -0.3); // team-colour lapel pin
+  return s;
+}
+// briefcase held by the hand at h; open = lid thrown back and papers showing
+function caseSvg(h, open) {
+  const [x, y] = h;
+  let s = `<path d="M${f(x - 2)} ${f(y - 1.4)} Q${f(x)} ${f(y - 4.6)} ${f(x + 2)} ${f(y - 1.4)}" fill="none" stroke="${OL}" stroke-width="2.6" stroke-linecap="round"/>`;
+  s += `<path d="M${f(x - 2)} ${f(y - 1.4)} Q${f(x)} ${f(y - 4.6)} ${f(x + 2)} ${f(y - 1.4)}" fill="none" stroke="${AG.leather[1]}" stroke-width="1.1" stroke-linecap="round"/>`;
+  if (open) {
+    s += `<g transform="rotate(-62 ${f(x - 5)} ${f(y - 0.4)})">` + cel(R(x - 5, y - 4.6, 10, 4, 0.8), AG.leather[0], AG.leather[1], -0.8, -0.6) + `</g>`;
+  }
+  s += cel(R(x - 5, y - 0.4, 10, 7.2, 1.2), AG.leather[0], AG.leather[1], -0.8, -0.6);
+  if (open) s += `<path d="M${f(x - 4.4)} ${f(y - 0.4)} L${f(x + 4.4)} ${f(y - 0.4)}" stroke="#f3f5f8" stroke-width="1.8"/>`;
+  s += `<path d="M${f(x - 5)} ${f(y + 3.2)} H${f(x + 5)}" stroke="${AG.leather[1]}" stroke-width=".8"/>`;
+  return s;
+}
+function fingers(p, ang) {
+  const d = dirv(ang), n = [-d[1], d[0]];
+  let s = '';
+  for (const sg of [1, -1]) {
+    const q = add(add(p, d, 4.2), n, sg * 1.3);
+    s += `<path d="M${HP(p)} L${HP(q)}" stroke="${OL}" stroke-width="3" stroke-linecap="round"/><path d="M${HP(p)} L${HP(q)}" stroke="${SK[0]}" stroke-width="1.5" stroke-linecap="round"/>`;
+  }
+  return s;
+}
+function drawAgent(dir, P, T) {
+  const east = dir === 'east';
+  const hy = 26;
+  const nearSh = east ? [CX + 2, 36] : [CX + 7.5, 36];
+  const farSh = east ? [CX - 1, 36] : [CX - 7.5, 36];
+  const arm = (sh, h, sign) => limb2(sh, h, 6, 6, sign, 4.8, AG.suit[0]);
+  const farA = arm(farSh, P.far, 1);
+  const nearA = arm(nearSh, P.near, east ? 1 : -1);
+  const o = { mouth: !!P.mouth };
+  let s = '';
+  if (east) s += agentTorso(dir, CX, T) + farA.svg + agentHead(dir, CX + 1.6, hy, o) + nearA.svg;
+  else s += agentTorso(dir, CX, T) + agentHead(dir, CX, hy, o) + farA.svg + nearA.svg;
+  s += caseSvg(farA.end, !!P.open);
+  s += hand(farA.end) + hand(nearA.end);
+  if (P.ptFing != null) s += fingers(nearA.end, P.ptFing);
+  return s;
+}
+// near hand = tie / point hand, far hand = briefcase
+const AG_ATK = {
+  south: { near: [[CX + 10.5, 46], [CX + 10.5, 44], [CX + 10.4, 42], [CX + 8.6, 48], [CX + 8.4, 48], [CX + 10, 46]], fing: [null, null, null, 90, 90, null] },
+  north: { near: [[CX + 10.5, 46], [CX + 11, 40], [CX + 11, 33], [CX + 10.2, 28], [CX + 10, 27], [CX + 10.5, 44]], fing: [null, null, null, -90, -90, null] },
+  east: { near: [[CX + 4, 47], [CX + 6.4, 42.5], [CX + 11, 38.5], [CX + 13.6, 37], [CX + 13.4, 36.6], [CX + 6, 45]], fing: [null, null, 0, 0, 0, null], lean: [0, -0.5, 1, 2.6, 1.4, 0] },
+};
+function agentPose(dir, anim, i, n) {
+  const P = loco(dir, anim, i, n);
+  const east = dir === 'east';
+  P.far = east ? [CX - 2.5, 46] : [CX - 10.5, 46];
+  P.mouth = false;
+  P.ptFing = null;
+  if (anim === 'idle') {
+    P.near = east ? [CX + 3.6, 46] : [CX + 10.5, 46];
+    if (i === 1) P.near = east ? [CX + 4.4, 40.6] : [CX + 1.8, 40.6]; // adjusting the tie
+  } else if (anim === 'walk') {
+    const s = Math.sin(P.th);
+    P.near = east ? [CX + 3.4 + 3 * s, 46] : [CX + 10.5, 46 - 1.4 * s];
+    P.far = east ? [CX - 2.5 - 2 * s, 46] : [CX - 10.5, 46 + 1.4 * s];
+  } else {
+    const a = AG_ATK[dir];
+    P.near = a.near[i];
+    P.ptFing = a.fing[i];
+    P.lean = east ? a.lean[i] : 0;
+    P.sy = [1, 1, 1.02, 0.96, 0.98, 1][i];
+    P.sx = [1, 1, 0.99, 1.04, 1.02, 1][i];
+    P.bob = 0;
+    P.mouth = i >= 1 && i <= 4; // barking the order
+  }
+  return P;
+}
+const AG_PAPERS = [null, [[CX + 4, 20, 20], [CX + 7, 25, -30]], [[CX + 11, 10, 60], [CX + 9, 17, -40]], [[CX + 17, 12, 110], [CX + 15, 23, 30]], [[CX + 20, 40, 200], [CX + 23, 47, 150]], [[CX + 21, 55, 250], [CX + 25, 53, 80]]];
+function paperSvg(x, y, rot) {
+  return (
+    `<g transform="translate(${f(x)} ${f(y)}) rotate(${f(rot)})">` +
+    cel(R(-2.6, -1.9, 5.2, 3.8, 0.4), PAPER[0], PAPER[1], -0.3, -0.3) +
+    `<path d="M-1.6 -0.6 H1.6 M-1.6 0.8 H1.2" stroke="#8a93a0" stroke-width=".5"/></g>`
+  );
+}
+// stumbles, collapses; briefcase pops open during the fall and papers fly out
+function agentDie(dir, i, T) {
+  const fr = DIE_FR[i], e = Math.min(fr, 1);
+  const P0 = agentPose(dir, 'idle', 0, 2);
+  P0.open = i > 0;
+  const inner = figure('hero_agent', dir, P0, T).replace(/^<ellipse[^>]*#1b2a10[^>]*\/>/, '');
+  const sg = dir === 'east' ? -1 : 1;
+  const rot = sg * 90 * fr;
+  const tx = -sg * 22 * e;
+  const ty = -13 * e;
+  const cid = 'ad' + uid++;
+  let s = `<ellipse cx="${CX}" cy="${f(GR + 0.8 - 5 * e)}" rx="${f(13.5 + 10 * e)}" ry="${f(3.6 + 0.2 * e)}" fill="#1b2a10" opacity=".3"/>`;
+  s += `<clipPath id="${cid}"><rect x="0" y="0" width="64" height="${GR + 4}"/></clipPath>`;
+  s += `<g clip-path="url(#${cid})"><g transform="translate(${f(tx)} ${f(ty)}) rotate(${f(rot)} ${CX} ${GR}) translate(${CX} ${GR}) scale(${f(1 + 0.04 * e)} ${f(1 - 0.08 * e)}) translate(${-CX} ${-GR})">${inner}</g></g>`;
+  if (AG_PAPERS[i]) for (const p of AG_PAPERS[i]) s += paperSvg(...p);
+  return s;
+}
+
+// ---- WIZARD (hero_ahmad): bare-headed old mage, grey-white robe, team-colour sash, white beard, staff with blue crystal
+const AH = { robe: ['#eef1f4', '#aab3bf'], line: '#8b94a1', beard: ['#ffffff', '#cfd5de'], grey: ['#e4e8ee', '#a9b1bd'] };
+const CRYS = ['#d9f5ff', '#3d9be6'];
+const STAFF_L = 46;
+const AH_ATK = [
+  { B: [42, 58], ang: -92, kN: 14, kF: null, lean: 0, sy: 1, sx: 1, fl: 0 }, // grip, wind-up begins
+  { B: [40, 58], ang: -104, kN: 20, kF: 28, lean: -0.8, sy: 1.02, sx: 0.99, fl: 0.3 }, // raise, two hands
+  { B: [36, 58], ang: -110, kN: 20, kF: 30, lean: -1.6, sy: 1.03, sx: 0.98, fl: 1 }, // overhead, flash
+  { B: [42, 58], ang: -72, kN: 18, kF: null, lean: 2.6, sy: 0.95, sx: 1.04, fl: 1 }, // slam forward, peak flash
+  { B: [44, 58], ang: -78, kN: 18, kF: null, lean: 1.4, sy: 0.97, sx: 1.02, fl: 0.7 }, // impact
+  { B: [42, 58], ang: -92, kN: 14, kF: null, lean: 0, sy: 1, sx: 1, fl: 0 }, // recover
+];
+const AH_DIE_LIT = [0.8, 0.6, 0.4, 0.25, 0.12, 0.05];
+function staffSvg(B, ang, lit, fl) {
+  const d = dirv(ang), n = [-d[1], d[0]];
+  const top = add(B, d, STAFF_L);
+  const cc = add(top, d, 3.6);
+  let s = glow(cc[0], cc[1], 15, 0.8 * lit);
+  s += limb([B, add(add(B, d, 16), n, 1.4), add(add(B, d, 33), n, -1.2), add(top, d, -5)], 3.4, WOOD[0]);
+  for (const k of [8, 26]) {
+    const kp = add(add(B, d, k), n, 1.2);
+    s += cel(C(kp[0], kp[1], 1.5), WOOD[0], WOOD[1], -0.4, -0.4);
+  }
+  s += limb([add(add(top, d, -6), n, 2.2), add(cc, n, 3.6)], 2.2, WOOD[0]);
+  s += limb([add(add(top, d, -6), n, -2.2), add(cc, n, -3.6)], 2.2, WOOD[0]);
+  const up = add(cc, d, 6.2), dn = add(cc, d, -5.6), a = add(cc, n, 4), b = add(cc, n, -4);
+  s +=
+    `<g opacity="${f(0.55 + 0.45 * lit)}">` +
+    cel(PA(`M${HP(up)} L${HP(a)} L${HP(dn)} L${HP(b)}Z`), CRYS[0], CRYS[1], -0.6, -0.6) +
+    `<path d="M${HP(add(cc, d, 3.2))} L${HP(add(cc, n, 1.4))} L${HP(add(cc, d, -2.4))} L${HP(add(cc, n, -1.2))}Z" fill="#ffffff" opacity=".85"/>` +
+    `</g>`;
+  if (fl > 0) s += glow(cc[0], cc[1], 22, fl, '#ffffff', '#8fe0ff');
+  return s;
+}
+function ahmadHead(dir, hx, hy) {
+  let s = '';
+  if (dir === 'north') {
+    s += cel(E(hx, hy + 6.4, 3.6, 2.2), SK[0], SK[1], -0.5, -0.5);
+    s += cel(C(hx, hy - 0.6, 8.6), AH.grey[0], AH.grey[1], -2.4, -2.6);
+    s += shine(hx - 3.4, hy - 4.4, 2.4, 1, -30, 0.5);
+    return s;
+  }
+  if (dir === 'east') {
+    s += cel(C(hx - 1.2, hy - 0.8, 8.2), AH.grey[0], AH.grey[1], -2, -2.2);
+    s += cel(C(hx + 6.9, hy + 1.6, 1.7), SK[0], SK[1], -0.5, -0.5);
+    s += cel(E(hx + 0.4, hy + 0.2, 6.9, 7.2), SK[0], SK[1], -1.6, -1.8);
+    s += cel(
+      PA(`M${f(hx - 1.6)} ${f(hy + 4)} Q${f(hx + 6)} ${f(hy + 5.2)} ${f(hx + 4.8)} ${f(hy + 13)} Q${f(hx + 3.6)} ${f(hy + 19.6)} ${f(hx - 0.4)} ${f(hy + 20.6)} Q${f(hx - 2.4)} ${f(hy + 12)} ${f(hx - 1.6)} ${f(hy + 4)}Z`),
+      AH.beard[0], AH.beard[1], -1, -1
+    );
+    s += browW(hx + 2, hy - 3.2, hx + 5.4, hy - 3.6);
+    s += dot(hx + 3.8, hy - 0.4);
+    return s;
+  }
+  s += cel(C(hx, hy - 0.6, 8.6), AH.grey[0], AH.grey[1], -2.4, -2.6); // grey ring: bald crown
+  s += cel(E(hx, hy + 0.4, 6.8, 7.2), SK[0], SK[1], -1.6, -1.8);
+  s += cel(
+    PA(`M${f(hx - 6.4)} ${f(hy + 0.6)} Q${f(hx - 8.4)} ${f(hy + 12)} ${f(hx - 3.2)} ${f(hy + 20)} Q${f(hx)} ${f(hy + 23.4)} ${f(hx + 3.2)} ${f(hy + 20)} Q${f(hx + 8.4)} ${f(hy + 12)} ${f(hx + 6.4)} ${f(hy + 0.6)} Q${f(hx)} ${f(hy + 4.4)} ${f(hx - 6.4)} ${f(hy + 0.6)}Z`),
+    AH.beard[0], AH.beard[1], -1.6, -1.2
+  );
+  s += browW(hx - 4.6, hy - 2.6, hx - 1.2, hy - 3.2) + browW(hx + 1.2, hy - 3.2, hx + 4.6, hy - 2.6);
+  s += dot(hx - 2.6, hy - 0.2) + dot(hx + 2.6, hy - 0.2);
+  return s;
+}
+function ahmadTorso(dir) {
+  const east = dir === 'east';
+  const w = east ? 13.2 : 16;
+  let s = cel(R(CX - w / 2, 33, w, 14, 4), AH.robe[0], AH.robe[1], -2.6, -0.6);
+  const ln = (x0, y0, x1, y1) =>
+    `<path d="M${f(x0)} ${f(y0)} Q${f((x0 + x1) / 2 + 0.6)} ${f((y0 + y1) / 2)} ${f(x1)} ${f(y1)}" stroke="${AH.line}" stroke-width=".9" fill="none" opacity=".7"/>`;
+  s += east ? ln(CX + 1, 38, CX + 2.4, 46.5) : ln(CX - 3.2, 38, CX - 3.6, 46.5) + ln(CX + 3, 38, CX + 3.4, 46.5);
+  return s;
+}
+function ahSash(dir, T) {
+  const east = dir === 'east';
+  const a = east ? [CX - 4.2, 34] : [CX - 7, 34];
+  const b = east ? [CX + 4, 46.6] : [CX + 6, 47];
+  return limb([a, b], 3.4, T.m) + limb([b, [b[0] + 0.6, b[1] + 3.4]], 1.8, T.d);
+}
+function ahmadLower(dir, P) {
+  const h = P.hem || 0;
+  if (dir === 'east') {
+    return (
+      cel(PA(`M${f(CX - 5.6)} 41 L${f(CX - 10.2)} 57.6 Q${f(CX + 1)} 59.6 ${f(CX + 10.4 + h)} 57.4 L${f(CX + 5.8)} 41Z`), AH.robe[0], AH.robe[1], -1.6, -0.4) +
+      `<path d="M${f(CX + 1.5)} 44 Q${f(CX + 2.6 + h * 0.5)} 51 ${f(CX + 3.6 + h)} 57" stroke="${AH.line}" stroke-width=".9" fill="none" opacity=".7"/>`
+    );
+  }
+  return (
+    cel(PA(`M${f(CX - 6.6)} 41 L${f(CX - 11.6 - h)} 57.6 Q${CX} 59.8 ${f(CX + 11.6 + h)} 57.6 L${f(CX + 6.6)} 41Z`), AH.robe[0], AH.robe[1], -1.6, -0.4) +
+    `<path d="M${f(CX - 3.4)} 44 Q${f(CX - 4.4 - h * 0.4)} 51 ${f(CX - 6.2 - h)} 57" stroke="${AH.line}" stroke-width=".9" fill="none" opacity=".7"/>` +
+    `<path d="M${f(CX + 3.2)} 44 Q${f(CX + 4.4 + h * 0.4)} 51 ${f(CX + 6.2 + h)} 57" stroke="${AH.line}" stroke-width=".9" fill="none" opacity=".7"/>`
+  );
+}
+function drawAhmad(dir, P, T) {
+  const east = dir === 'east';
+  const nearSh = east ? [CX + 2, 36] : [CX + 7.5, 36];
+  const farSh = east ? [CX - 1, 36] : [CX - 7.5, 36];
+  const nh = P.near || P.side.near;
+  const fh = P.far || P.side.far;
+  const farA = limb2(farSh, fh, 6.4, 6.4, 1, 6.2, AH.robe[1]);
+  const nearA = limb2(nearSh, nh, 6.4, 6.4, east ? 1 : -1, 6.2, AH.robe[0]);
+  let s = ahmadTorso(dir) + ahSash(dir, T);
+  if (east) s += farA.svg + ahmadHead(dir, CX + 1.6, 26) + nearA.svg;
+  else s += ahmadHead(dir, CX, 26) + farA.svg + nearA.svg;
+  if (P.staff) s += staffSvg(P.staff.B, P.staff.ang, P.staff.lit, P.staff.fl);
+  s += hand(farA.end) + hand(nearA.end);
+  return s;
+}
+function ahmadPose(dir, anim, i, n) {
+  const P = loco(dir, anim, i, n);
+  const east = dir === 'east';
+  P.side = { near: east ? [CX + 3.6, 47] : [CX + 10, 47], far: east ? [CX - 2, 47] : [CX - 10, 47] };
+  P.hem = 0;
+  let st;
+  let kN = 14;
+  let kF = null;
+  if (anim === 'idle') {
+    st = { B: [CX + 10, GR], ang: -91 - 1.2 * i, lit: 0.85, fl: 0 };
+  } else if (anim === 'walk') {
+    // staff lifts while swinging and is planted on the ground as each step lands
+    const s = Math.sin(P.th), c = Math.cos(P.th);
+    st = { B: [CX + 10 + 1.2 * s, GR - 0.5 - 2.2 * Math.max(0, c)], ang: -90 + 3.5 * s, lit: 0.85, fl: 0 };
+    P.hem = 1.6 * s;
+  } else {
+    const a = AH_ATK[i];
+    st = { B: a.B, ang: a.ang, lit: 0.95, fl: a.fl };
+    kN = a.kN;
+    kF = a.kF;
+    P.lean = east ? a.lean : 0;
+    P.sy = a.sy;
+    P.sx = a.sx;
+    P.bob = 0;
+    P.hem = 0.6 * a.lean;
+  }
+  P.staff = st;
+  const d = dirv(st.ang);
+  P.near = add(st.B, d, kN);
+  P.far = kF == null ? null : add(st.B, d, kF);
+  return P;
+}
+// sinks to his knees, staff falls, crystal fades
+function ahmadDie(dir, i, T) {
+  const fr = DIE_FR[i], e = Math.min(fr, 1);
+  const P0 = ahmadPose(dir, 'idle', 0, 2);
+  P0.staff = null;
+  P0.near = null;
+  P0.far = null;
+  const inner = figure('hero_ahmad', dir, P0, T).replace(/^<ellipse[^>]*#1b2a10[^>]*\/>/, '');
+  const sx = 1 + 0.03 * e, sy = 1 - 0.22 * e, rot = dir === 'east' ? 9 * e : 0;
+  let s = `<ellipse cx="${CX}" cy="${f(GR + 0.8)}" rx="${f(13.5 + 4 * e)}" ry="3.6" fill="#1b2a10" opacity=".3"/>`;
+  s += `<g transform="translate(${CX} ${GR}) rotate(${f(rot)}) scale(${f(sx)} ${f(sy)}) translate(${-CX} ${-GR})">${inner}</g>`;
+  s += staffSvg([CX + 10 - 30 * e, GR], -90 + 82 * e, AH_DIE_LIT[i], 0);
+  return s;
+}
+
+// ---------------------------------------------------------------- unit table
+const UNITS = {
+  settler: { W: 64, H: 64, ax: 32, ay: 58, pose: settlerPose, draw: drawSettler, pants: '#7e6140', shell: true },
+  infantry: { W: 64, H: 64, ax: 32, ay: 58, pose: infantryPose, draw: drawInfantry, pants: '#6b5a48', shell: true },
+  archer: { W: 64, H: 64, ax: 32, ay: 58, pose: archerPose, draw: drawArcher, pants: '#6a4f33', shell: true },
+  cavalry: { W: CW, H: CH, ax: CCX, ay: CG, pose: cavPose, draw: drawCavalry, shell: false },
+  boat: { W: BW, H: BH, ax: BAX, ay: BAY, pose: boatPose, draw: drawBoat, shell: false, die: boatDie },
+  spearman: { W: 64, H: 64, ax: 32, ay: 58, pose: spearmanPose, draw: drawSpearman, pants: '#6b5a48', shell: true },
+  knight: { W: KW, H: KH, ax: KAX, ay: KAY, pose: knightPose, draw: drawKnight, shell: false },
+  mangonel: { W: MW, H: MH, ax: 48, ay: MAY, pose: mangonelPose, draw: drawMangonel, shell: false, die: mangonelDie },
+  hero_agent: { W: 64, H: 64, ax: 32, ay: 58, pose: agentPose, draw: drawAgent, pants: AG.pants, legKit: AG.legs, shell: true, die: agentDie },
+  hero_ahmad: { W: 64, H: 64, ax: 32, ay: 58, pose: ahmadPose, draw: drawAhmad, lower: ahmadLower, shell: false, die: ahmadDie },
+};
+const ANIMS = [
+  ['idle', 2, 2.5],
+  ['walk', 8, 10],
+  ['attack', 6, 9],
+  ['die', 6, 8],
+];
+const DIRS = ['south', 'east', 'north'];
+
+// die: deterministic transform of the idle pose. Figure topples about its feet and lies flat; shadow stays on the ground.
+const DIE_FR = [0.1, 0.32, 0.62, 0.9, 1.05, 1.0];
+const DIE = {
+  // len: standing height (px) that becomes the lying length; lift: raise so the body rests on the ground line
+  settler: { len: 44, lift: 13 },
+  infantry: { len: 46, lift: 13 },
+  archer: { len: 46, lift: 13 },
+  cavalry: { len: 0, lift: 0 },
+  spearman: { len: 44, lift: 13 },
+};
+function dieFrame(unit, dir, team, i) {
+  const U = UNITS[unit];
+  let inner = frameSvg(unit, dir, 'idle', 0, 2, team);
+  inner = inner.replace(/^<ellipse[^>]*#1b2a10[^>]*\/>/, '');
+  const fr = DIE_FR[i];
+  const e = Math.min(fr, 1);
+  const { ax, ay } = U;
+  let body;
+  let shadow;
+  if (unit === 'cavalry' || unit === 'knight') {
+    // topple sideways: seen from the side the horse sags, rolls and flattens onto the ground
+    const sg = dir === 'east' ? -1 : 1;
+    const sy = 1 - 0.5 * e;
+    const rot = dir === 'east' ? -4 * e + (fr > 1 ? -1.5 : 0) : sg * 84 * e;
+    if (dir === 'east') {
+      body = `<g transform="translate(${ax} ${ay}) rotate(${f(rot)}) scale(${f(1 + 0.12 * e)} ${f(sy)}) translate(${-ax} ${-ay})">${inner}</g>`;
+    } else {
+      const L = 44;
+      body = `<g transform="translate(${f(-sg * (L / 2) * e)} ${f(-11 * e)}) rotate(${f(rot)} ${ax} ${ay})">${inner}</g>`;
+    }
+    shadow = `<ellipse cx="${ax}" cy="${ay + 0.8}" rx="${f(28 + 8 * e)}" ry="${f(4.2 + 0.2 * e)}" fill="#1b2a10" opacity=".3"/>`;
+  } else {
+    const D = DIE[unit];
+    const sg = dir === 'east' ? -1 : 1;
+    const rot = sg * 90 * fr;
+    const tx = -sg * (D.len / 2) * e;
+    const ty = -D.lift * e;
+    body = `<g transform="translate(${f(tx)} ${f(ty)}) rotate(${f(rot)} ${ax} ${ay}) translate(${ax} ${ay}) scale(${f(1 + 0.04 * e)} ${f(1 - 0.08 * e)}) translate(${-ax} ${-ay})">${inner}</g>`;
+    body = `<clipPath id="dc${uid}"><rect x="0" y="0" width="${U.W}" height="${ay + 4}"/></clipPath><g clip-path="url(#dc${uid++})">${body}</g>`;
+    shadow = `<ellipse cx="${ax}" cy="${f(ay + 0.8 - 5 * e)}" rx="${f(13.5 + 10 * e)}" ry="${f(3.6 + 0.2 * e)}" fill="#1b2a10" opacity=".3"/>`;
+  }
+  return shadow + body;
+}
+function frameSvg(unit, dir, anim, i, n, team) {
+  const U = UNITS[unit];
+  const T = TEAMS[team];
+  if (anim === 'die') return U.die ? U.die(dir, i, T) : dieFrame(unit, dir, team, i);
+  const P = U.pose(dir, anim, i, n);
+  if (U.lower) return figure(unit, dir, P, T);
+  if (!U.shell) return U.draw(dir, P, T);
+  const lg = legs(dir, P, U.pants);
+  // draw returns the upper-body svg only
+  return wrapFigure(P, lg, U.draw(dir, P, T), dir === 'east' ? CX + P.lean * 0.3 : CX);
+}
+
+function nest(x, W, H, inner) {
+  const id = 'c' + uid++;
+  return `<clipPath id="${id}"><rect x="${x}" y="0" width="${W}" height="${H}"/></clipPath><g clip-path="url(#${id})"><g transform="translate(${x} 0)">${inner}</g></g>`;
+}
+function render(svg, W, H, scale = 2) {
+  const r = new Resvg(svg, { fitTo: { mode: 'width', value: Math.round(W * scale) }, font: { loadSystemFonts: false } });
+  return r.render().asPng();
+}
+const wrapSvg = (W, H, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${body}</svg>`;
+
+const manifest = { scale: 2, teams: Object.keys(TEAMS), units: {}, buildings: {} };
+const frameCache = {};
+for (const [unit, U] of Object.entries(UNITS)) {
+  const total = ANIMS.reduce((a, b) => a + b[1], 0);
+  const anims = {};
+  let start = 0;
+  for (const [name, n, fps] of ANIMS) {
+    anims[name] = { start, n, fps };
+    start += n;
+  }
+  manifest.units[unit] = { w: U.W, h: U.H, ax: U.ax, ay: U.ay, frames: total, anims, dirs: DIRS };
+  for (const team of Object.keys(TEAMS)) {
+    for (const dir of DIRS) {
+      let body = '';
+      let idx = 0;
+      const frames = [];
+      for (const [name, n] of ANIMS) {
+        for (let i = 0; i < n; i++) {
+          const inner = frameSvg(unit, dir, name, i, n, team);
+          frames.push(inner);
+          body += nest(idx * U.W, U.W, U.H, inner);
+          idx++;
+        }
+      }
+      frameCache[`${unit}_${dir}_${team}`] = frames;
+      writeFileSync(join(OUT, `${unit}_${dir}_${team}.png`), render(wrapSvg(U.W * total, U.H, body), U.W * total, U.H));
+    }
+  }
+}
+
+// ---------------------------------------------------------------- buildings + tree
+const merlons = (x0, x1, y, w, h, col, gap) => {
+  let s = '';
+  for (let x = x0; x + w <= x1 + 0.01; x += w + gap) s += cel(R(x, y, w, h, 1.2), col[0], col[1], -1.8, -1);
+  return s;
+};
+const brick = (x, y, w, h, rows = 3, cols = 4, col = '#8f7d58') => {
+  let s = '';
+  for (let r = 1; r < rows; r++) s += `<path d="M${x + 1} ${f(y + (h * r) / rows)} H${x + w - 1}" stroke="${col}" stroke-width="0.9" opacity=".7"/>`;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 1; c < cols; c++) {
+      const off = r % 2 ? 0.5 : 0;
+      const px = x + ((c - off) * w) / cols;
+      if (px > x + 1 && px < x + w - 1) s += `<path d="M${f(px)} ${f(y + (h * r) / rows)} v${f(h / rows)}" stroke="${col}" stroke-width="0.9" opacity=".7"/>`;
+    }
+  }
+  return s;
+};
+const dome = (cx, baseY, rx, ry, T, spire = true) => {
+  let s = '';
+  if (spire) {
+    s += `<path d="M${cx} ${baseY - ry - 1} V${baseY - ry - 9}" stroke="${OL}" stroke-width="${2.6 + OW * 2 - 1.8}" stroke-linecap="round"/>`;
+    s += `<path d="M${cx} ${baseY - ry - 1} V${baseY - ry - 9}" stroke="${GOLD}" stroke-width="2" stroke-linecap="round"/>`;
+    s += cel(C(cx, baseY - ry - 10, 2.4), TRIM[0], TRIM[1], -0.6, -0.6);
+  }
+  s += cel(PA(`M${cx - rx} ${baseY} C${cx - rx} ${baseY - ry * 1.5} ${cx - rx * 0.3} ${baseY - ry * 1.5} ${cx} ${baseY - ry - 1} C${cx + rx * 0.3} ${baseY - ry * 1.5} ${cx + rx} ${baseY - ry * 1.5} ${cx + rx} ${baseY}Z`), T.m, T.d, -rx * 0.28, -1);
+  s += shine(cx - rx * 0.4, baseY - ry * 0.75, rx * 0.16, ry * 0.3, 30, 0.7);
+  s += cel(R(cx - rx - 1.6, baseY - 1.6, rx * 2 + 3.2, 3.6, 1.4), TRIM[0], TRIM[1], 0, -0.9);
+  return s;
+};
+const archWin = (x, y, w, h, rx = 'arch') => {
+  const d = `M${x} ${y + h} V${y + w / 2} Q${x} ${y} ${x + w / 2} ${y - 1} Q${x + w} ${y} ${x + w} ${y + w / 2} V${y + h}Z`;
+  return `<path d="${d}" fill="#3f2a1c" ${S_(1.4)}/>` + `<path d="M${x + 1.5} ${y + h - 1} V${y + w / 2 + 0.5}" stroke="#5e4330" stroke-width="1"/>`;
+};
+function banner(x, y, w, h, T) {
+  return cel(PA(`M${x} ${y} H${x + w} V${y + h} L${x + w / 2} ${y + h - h * 0.18} L${x} ${y + h}Z`), T.m, T.d, -w * 0.3, 0) + `<path d="M${x + 1.5} ${y + 3.2} H${x + w - 1.5}" stroke="${CREAM[0]}" stroke-width="1.4"/>`;
+}
+function citadel(T) {
+  const W = 140;
+  const H = 150;
+  let s = `<g transform="translate(0 22)"><ellipse cx="72" cy="117" rx="64" ry="9" fill="#1b2a10" opacity=".3"/>`;
+  // front curtain wall
+  s += cel(R(12, 72, 116, 42, 2), STONE[0], STONE[1], -4, 0);
+  s += brick(12, 72, 116, 42, 4, 10);
+  s += cel(R(10, 66, 120, 8, 1.5), WALLTOP[0], WALLTOP[1], -2, -1);
+  s += merlons(12, 126, 57, 10, 10, STONE, 5.6);
+  s += cel(R(10, 66, 120, 8, 1.5), WALLTOP[0], WALLTOP[1], -2, -1);
+  // side towers
+  for (const x of [4, 104]) {
+    s += cel(R(x, 50, 32, 66, 3), STONE2[0], STONE2[1], -5, 0);
+    s += brick(x, 50, 32, 66, 7, 4);
+    s += cel(R(x - 2, 44, 36, 8, 2), WALLTOP[0], WALLTOP[1], -2, -1);
+    s += dome(x + 16, 44, 15, 14, T);
+    s += archWin(x + 11, 66, 10, 14);
+  }
+  // keep
+  s += cel(R(40, 26, 60, 90, 3), STONE[0], STONE[1], -7, 0);
+  s += brick(40, 26, 60, 90, 8, 6);
+  s += cel(R(37, 18, 66, 10, 2.4), WALLTOP[0], WALLTOP[1], -3, -1);
+  s += dome(70, 18, 24, 22, T);
+  for (const x of [47, 86]) s += archWin(x, 40, 7, 13);
+  s += archWin(66.5, 36, 7, 12);
+  // gate
+  s += `<path d="M54 116 V88 Q54 70 70 64 Q86 70 86 88 V116Z" fill="${STONE2[1]}" ${S_()}/>`;
+  s += `<path d="M58 116 V90 Q58 75 70 69.5 Q82 75 82 90 V116Z" fill="#5a3519" ${S_()}/>`;
+  s += `<path d="M70 70 V116 M64 78 V116 M76 78 V116" stroke="#3b210f" stroke-width="1"/>`;
+  s += `<path d="M58 96 H82 M58 106 H82" stroke="#3b210f" stroke-width="1.2"/>`;
+  s += cel(C(66, 98, 1.5), GOLD, TRIM[1]) + cel(C(74, 98, 1.5), GOLD, TRIM[1]);
+  // banners
+  s += banner(26, 80, 11, 26, T) + banner(103, 80, 11, 26, T);
+  // steps
+  s += cel(R(52, 112, 36, 5, 1.2), STONE2[0], STONE2[1], -2, -1);
+  return { svg: s + '</g>', W, H, ax: 70, ay: 140 };
+}
+function barracks(T) {
+  const W = 84;
+  const H = 80;
+  let s = `<ellipse cx="42" cy="70" rx="38" ry="7" fill="#1b2a10" opacity=".3"/>`;
+  // walls
+  s += cel(R(9, 38, 66, 31, 2), CREAM[0], CREAM[1], -4, 0);
+  s += cel(R(9, 58, 66, 11, 1.5), STONE[0], STONE[1], -3, -1);
+  s += brick(9, 58, 66, 11, 2, 8);
+  for (const x of [9, 23, 59, 73]) s += `<path d="M${x} 38 V58" stroke="${WOOD[1]}" stroke-width="3" stroke-linecap="round"/>`;
+  s += `<path d="M9 38 H75" stroke="${WOOD[1]}" stroke-width="3"/>`;
+  // door
+  s += `<path d="M34 69 V52 Q34 44 42 44 Q50 44 50 52 V69Z" fill="#5a3519" ${S_()}/>`;
+  s += `<path d="M42 44 V69" stroke="#3b210f" stroke-width="1.1"/>`;
+  s += cel(C(39, 58, 1.3), GOLD, TRIM[1]) + cel(C(45, 58, 1.3), GOLD, TRIM[1]);
+  // windows
+  for (const x of [14, 59]) s += `<rect x="${x}" y="46" width="11" height="8" rx="1.5" fill="#3f2a1c" ${S_(1.4)}/>` + `<path d="M${x + 5.5} 46 V54" stroke="#5e4330" stroke-width="1"/>`;
+  // roof
+  s += cel(PA('M2 41 L18 14 H66 L82 41Z'), T.m, T.d, -6, -1.5);
+  for (let r = 0; r < 3; r++) {
+    const y = 20 + r * 7;
+    s += `<path d="M${6 + r * 3.4} ${y + 6} H${78 - r * 3.4}" stroke="${T.d}" stroke-width="1" opacity=".85"/>`;
+  }
+  for (let c = 1; c < 8; c++) s += `<path d="M${f(18 + c * 6.2 - c * 0.5)} 14 L${f(8 + c * 9.2)} 41" stroke="${T.d}" stroke-width="0.9" opacity=".7"/>`;
+  s += cel(R(17, 11.5, 50, 4.4, 2), TRIM[0], TRIM[1], 0, -1);
+  s += cel(R(1, 39, 82, 4, 1.6), WOOD[0], WOOD[1], 0, -1);
+  // emblem: round shield with crossed swords over the door
+  s += `<path d="M31 22 L53 38 M53 22 L31 38" stroke="${OL}" stroke-width="${3 + OW * 2 - 1}" stroke-linecap="round"/><path d="M31 22 L53 38 M53 22 L31 38" stroke="${METAL[0]}" stroke-width="3" stroke-linecap="round"/>`;
+  s += cel(C(42, 30, 7.2), CREAM[0], CREAM[1], -1.6, -1.6) + `<circle cx="42" cy="30" r="5" fill="none" stroke="${T.m}" stroke-width="2"/>` + cel(C(42, 30, 2.2), METAL[0], METAL[1], -0.5, -0.5);
+  // flag on ridge
+  s += limb([[66, 15], [66, 3]], 1.6, WOOD[0]);
+  s += cel(PA('M67 3 L80 6.5 L67 10Z'), T.m, T.d, -1, -0.5);
+  return { svg: s, W, H, ax: 42, ay: 70 };
+}
+function tower(T) {
+  const W = 48;
+  const H = 84;
+  let s = `<g transform="translate(0 14)"><ellipse cx="22" cy="62" rx="19" ry="5.2" fill="#1b2a10" opacity=".3"/>`;
+  s += cel(R(7, 22, 30, 40, 2), STONE[0], STONE[1], -4.5, 0);
+  s += brick(7, 22, 30, 40, 5, 3);
+  s += cel(R(4, 17, 36, 7, 1.8), WALLTOP[0], WALLTOP[1], -2, -1);
+  // peeking archer
+  s += head('south', 22, 9, 'hood', T, 0).replace(/dot\(/g, 'dot(');
+  s += merlons(5, 38, 8.5, 8.4, 8.5, STONE, 2.8);
+  s += cel(R(4, 17, 36, 7, 1.8), WALLTOP[0], WALLTOP[1], -2, -1);
+  s += `<path d="M18 24 H26" stroke="${OL}" stroke-width="0.01"/>`;
+  s += archWin(19.5, 31, 5, 12);
+  s += archWin(12, 41, 4, 8) ;
+  s += `<path d="M16 62 V52 Q16 46 22 46 Q28 46 28 52 V62Z" fill="#5a3519" ${S_()}/>`;
+  s += `<path d="M22 46 V62" stroke="#3b210f" stroke-width="1"/>`;
+  s += limb([[34, 17], [34, 2]], 1.6, WOOD[0]) + cel(PA('M35 2 L45 5 L35 8Z'), T.m, T.d, -1, -0.5);
+  return { svg: s + '</g>', W, H, ax: 22, ay: 76 };
+}
+const STRAW = ['#ecc965', '#bd9740'];
+const ROCK = ['#b9ad98', '#82765f'];
+const ROCK2 = ['#a89c86', '#756a55'];
+const SHADOW = (cx, cy, rx, ry) => `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="#1b2a10" opacity=".3"/>`;
+function stable(T) {
+  const W = 84;
+  const H = 80;
+  let s = SHADOW(42, 70, 38, 7);
+  // dark open interior
+  s += `<rect x="9" y="38" width="66" height="31" rx="2" fill="#3f2a1c" ${S_()}/>`;
+  s += `<path d="M30 40 V68 M54 40 V68" stroke="#5e4330" stroke-width="1.2"/>`;
+  // horse peeking from the middle stall
+  s += limb([[42, 66], [42, 55]], 11, HORSE[1]);
+  s += cel(PA('M37 48 L36 41 L41 46Z'), HORSE[0], HORSE[1], -0.4, -0.4) + cel(PA('M47 48 L48 41 L43 46Z'), HORSE[1], HORSE[1], 0, 0);
+  s += cel(E(42, 52, 6.4, 8.2), HORSE[0], HORSE[1], -1.4, -1.6);
+  s += cel(PA('M37.5 45 Q42 40 46.5 45 Q42 48 37.5 45Z'), MANE[0], MANE[1], 0, -0.6);
+  s += cel(E(42, 58, 4.3, 3.1), '#f1c9a0', '#cf9e74', -0.6, -0.8);
+  s += dot(40.4, 58, 0.7) + dot(43.6, 58, 0.7) + dot(38, 51, 1.1) + dot(46, 51, 1.1);
+  // hay floor and bales
+  s += cel(R(7, 65, 70, 6, 1.6), STRAW[0], STRAW[1], 0, -1);
+  s += cel(R(12, 59, 13, 8, 1.5), STRAW[0], STRAW[1], -1.6, -1);
+  s += `<path d="M12 63 H25 M18 59 V67" stroke="${STRAW[1]}" stroke-width="1"/>`;
+  s += cel(R(60, 60, 12, 7, 1.5), STRAW[0], STRAW[1], -1.6, -1);
+  s += `<path d="M60 63.5 H72" stroke="${STRAW[1]}" stroke-width="1"/>`;
+  // timber posts
+  for (const x of [7, 28, 54, 75]) s += cel(R(x - 2.2, 36, 4.4, 34, 1.2), WOOD[0], WOOD[1], -1.2, 0);
+  s += cel(R(5, 39, 74, 4.6, 1.6), WOOD[0], WOOD[1], 0, -1);
+  // team cloth valance under the beam
+  for (const x of [16, 42, 68]) s += cel(PA(`M${x - 6} 43.6 H${x + 6} V${51} L${x} ${49} L${x - 6} ${51}Z`), T.m, T.d, -1.6, -0.6);
+  // hay roof
+  s += cel(PA('M0 41 L15 14 H69 L84 41Z'), STRAW[0], STRAW[1], -6, -1.5);
+  for (let r = 0; r < 3; r++) {
+    const y = 20 + r * 7;
+    s += `<path d="M${5 + r * 3.4} ${y + 6} H${79 - r * 3.4}" stroke="${STRAW[1]}" stroke-width="1" opacity=".9"/>`;
+  }
+  for (let c = 1; c < 9; c++) s += `<path d="M${f(15 + c * 6)} 14 L${f(5 + c * 8.2)} 41" stroke="${STRAW[1]}" stroke-width="0.9" opacity=".7"/>`;
+  s += cel(R(14, 11.5, 56, 4.4, 2), WOOD[0], WOOD[1], 0, -1);
+  s += cel(R(0, 38.6, 84, 4, 1.6), WOOD[0], WOOD[1], 0, -1);
+  // horse-head emblem plaque
+  s += cel(C(42, 28, 8.4), CREAM[0], CREAM[1], -1.6, -1.6);
+  s += `<circle cx="42" cy="28" r="6" fill="none" stroke="${T.m}" stroke-width="1.8"/>`;
+  s += `<path d="M39 34 L40.4 27 Q40 22.6 43.2 22 L44.6 24 L46.6 26 L47 28.4 L44.6 28.2 L43.6 30.4 L43 34Z" fill="${HORSE[1]}" stroke="${OL}" stroke-width="1" stroke-linejoin="round"/>`;
+  s += `<path d="M40.2 25 Q41 22.4 43.2 22 L42.4 26.4Z" fill="${MANE[0]}"/>` + dot(44.3, 25.6, 0.7);
+  // team flag on ridge
+  s += limb([[64, 13], [64, 2]], 1.6, WOOD[0]);
+  s += cel(PA('M65 2 L78 5.5 L65 9Z'), T.m, T.d, -1, -0.5);
+  return { svg: s, W, H, ax: 42, ay: 70 };
+}
+function goldMine(T) {
+  const W = 84;
+  const H = 80;
+  let s = SHADOW(42, 70, 39, 7);
+  // rock outcrop
+  s += cel(PA('M2 70 L6 46 L16 36 L22 22 L36 14 L50 18 L58 12 L70 24 L78 40 L82 70Z'), ROCK[0], ROCK[1], -6, -3);
+  s += cel(PA('M2 70 L8 56 L18 50 L26 40 L24 70Z'), ROCK2[0], ROCK2[1], -3, -1);
+  s += cel(PA('M60 70 L62 52 L72 42 L80 52 L82 70Z'), ROCK2[0], ROCK2[1], -3, -1);
+  s += `<path d="M22 22 L28 34 L24 44 M50 18 L46 30 L52 40 M70 24 L64 34" stroke="${ROCK[1]}" stroke-width="1.2" fill="none" stroke-linecap="round"/>`;
+  // gold veins in the rock
+  for (const [x, y, r] of [[16, 46, 2.4], [60, 34, 2.8], [66, 28, 1.8], [30, 28, 2], [12, 56, 1.8]]) s += cel(C(x, y, r), NUG[0], NUG[1], -0.6, -0.7) + shine(x - r * 0.3, y - r * 0.4, r * 0.4, r * 0.25, -30, 0.8);
+  // mine entrance: dark opening and timber frame
+  s += `<path d="M27 70 V46 Q27 38 42 38 Q57 38 57 46 V70Z" fill="#2a1a10" ${S_()}/>`;
+  s += `<path d="M32 70 V50 Q32 44 42 44" stroke="#4a3322" stroke-width="1.4" fill="none"/>`;
+  s += cel(R(22.5, 38, 5.4, 33, 1.4), WOOD[0], WOOD[1], -1.4, 0) + cel(R(56.5, 38, 5.4, 33, 1.4), WOOD[0], WOOD[1], -1.4, 0);
+  s += cel(R(20, 34.5, 44, 6, 1.8), WOOD[0], WOOD[1], 0, -1.2);
+  s += `<path d="M30 40.5 L26.5 46 M54 40.5 L57.5 46" stroke="${WOOD[1]}" stroke-width="2.6" stroke-linecap="round"/>`;
+  // hanging team cloth over the lintel
+  s += cel(PA('M34 40.6 H50 V50 L42 47.6 L34 50Z'), T.m, T.d, -2, -0.6);
+  // rails
+  s += `<path d="M30 71 H54" stroke="${LEATH[1]}" stroke-width="1.6"/><path d="M34 69 V73 M42 69 V73 M50 69 V73" stroke="${WOOD[1]}" stroke-width="2.4" stroke-linecap="round"/>`;
+  // cart with nuggets
+  s += cel(PA('M54 60 H80 L77 70 H57Z'), WOOD[0], WOOD[1], -3, -1);
+  s += `<path d="M55 64 H79" stroke="${WOOD[1]}" stroke-width="1.1"/>`;
+  for (const [x, y, r] of [[59, 59, 3], [64, 57, 3.5], [70, 57.6, 3.2], [75, 59, 2.8], [67, 61.4, 2.6]]) s += cel(C(x, y, r), NUG[0], NUG[1], -0.8, -0.9);
+  s += shine(63, 55.4, 1.3, 0.7, -30, 0.9) + shine(69, 56, 1.1, 0.6, -30, 0.9);
+  for (const x of [60, 74]) s += cel(C(x, 71, 3.4), METAL[1], '#5d6b7c', -0.6, -0.8) + cel(C(x, 71, 1.1), METAL[0], METAL[1], 0, 0);
+  // loose nuggets by the entrance
+  s += cel(C(14, 68, 2.4), NUG[0], NUG[1], -0.6, -0.7) + cel(C(19, 69.4, 1.8), NUG[0], NUG[1], -0.5, -0.5);
+  // team flag on a pole at the top
+  s += limb([[18, 36], [18, 14]], 1.6, WOOD[0]);
+  s += cel(PA('M19 14 L33 18 L19 22Z'), T.m, T.d, -1, -0.5);
+  return { svg: s, W, H, ax: 42, ay: 70 };
+}
+function watchtower(T) {
+  const W = 40;
+  const H = 104;
+  let s = `<g transform="translate(0 6)">` + SHADOW(20, 92, 17, 4.6);
+  // back legs (shaded) and cross braces
+  s += limb([[10, 92], [14, 40]], 3.4, WOOD[1]) + limb([[30, 92], [26, 40]], 3.4, WOOD[1]);
+  for (const [y1, y2, xa, xb] of [[88, 66, 11, 29], [66, 44, 13, 27]]) {
+    s += limb([[xa, y1], [xb, y2]], 1.8, WOOD[1]) + limb([[xb, y1], [xa, y2]], 1.8, WOOD[1]);
+    s += limb([[xa, y2], [xb, y2]], 2.4, WOOD[0]);
+  }
+  s += limb([[11, 88], [29, 88]], 2.4, WOOD[0]);
+  // ladder up the front
+  s += limb([[17, 91], [18, 42]], 1.8, WOOD[0]) + limb([[23, 91], [22, 42]], 1.8, WOOD[0]);
+  for (let y = 86; y > 44; y -= 7) s += `<path d="M17.6 ${y} H22.4" stroke="${OL}" stroke-width="2.6" stroke-linecap="round"/><path d="M17.6 ${y} H22.4" stroke="${WOOD[1]}" stroke-width="1" stroke-linecap="round"/>`;
+  // front legs
+  s += limb([[6, 93], [11, 40]], 4, WOOD[0]) + limb([[34, 93], [29, 40]], 4, WOOD[0]);
+  s += cel(R(3, 91, 7, 3.6, 1.2), STONE2[0], STONE2[1], -1, -1) + cel(R(30, 91, 7, 3.6, 1.2), STONE2[0], STONE2[1], -1, -1);
+  // platform and railing
+  s += cel(R(5, 37, 30, 5.4, 1.4), WOOD[0], WOOD[1], 0, -1.2);
+  s += `<path d="M8 38 V30 M32 38 V30" stroke="${OL}" stroke-width="${2.6 + 1.8}" stroke-linecap="round"/><path d="M8 38 V30 M32 38 V30" stroke="${WOOD[0]}" stroke-width="2.6" stroke-linecap="round"/>`;
+  // lookout archer
+  s += head('south', 20, 24, 'hood', T, 0);
+  s += cel(R(6, 29, 28, 9, 1.4), WOOD[0], WOOD[1], 0, -1);
+  for (const x of [11.5, 17, 22.5, 28]) s += `<path d="M${x} 29.6 V37.6" stroke="${WOOD[1]}" stroke-width="1.1"/>`;
+  s += cel(R(5, 28, 30, 3.2, 1.2), WOOD[0], WOOD[1], 0, -1);
+  // posts and shingle roof
+  s += limb([[9, 29], [9, 12]], 2.6, WOOD[1]) + limb([[31, 29], [31, 12]], 2.6, WOOD[1]);
+  s += cel(PA('M2 14 L20 -2 L38 14Z'), '#a0623a', '#6b3a1e', -4, -1.5);
+  for (const [x1, y1, x2, y2] of [[6, 12, 34, 12], [10, 8, 30, 8], [14, 4, 26, 4]]) s += `<path d="M${x1} ${y1} H${x2}" stroke="#6b3a1e" stroke-width="0.9" opacity=".8"/>`;
+  s += cel(R(1, 12.4, 38, 3.4, 1.4), WOOD[0], WOOD[1], 0, -1);
+  // team flag on the roof apex
+  s += limb([[20, -1], [20, -12]], 1.5, WOOD[0]);
+  s += cel(PA('M21 -12 L33 -8.6 L21 -5Z'), T.m, T.d, -1, -0.5);
+  return { svg: s + '</g>', W, H, ax: 20, ay: 98 };
+}
+function palisade(T) {
+  const W = 32;
+  const H = 44;
+  let s = SHADOW(16, 36, 16, 4.2);
+  // back row of stakes (shaded), staggered
+  for (let i = 0; i < 6; i++) {
+    const x = i * 6.4 - 3.2;
+    const top = 8 + (i % 2) * 3;
+    s += cel(PA(`M${f(x)} 34 V${top + 6} L${f(x + 3.2)} ${top - 2} L${f(x + 6.4)} ${top + 6} V34Z`), WOOD[1], '#5f3416', -1, 0);
+  }
+  // front stakes
+  for (let i = 0; i < 5; i++) {
+    const x = i * 6.4;
+    const top = 6 + ((i * 7) % 3) * 2;
+    s += cel(PA(`M${f(x)} 36 V${top + 7} L${f(x + 3.2)} ${top - 2} L${f(x + 6.4)} ${top + 7} V36Z`), WOOD[0], WOOD[1], -1.6, 0);
+    s += `<path d="M${f(x + 3.2)} ${top + 3} V34" stroke="${WOOD[1]}" stroke-width="0.8" opacity=".6"/>`;
+  }
+  // rope lashings
+  for (const y of [17, 29]) s += `<path d="M0 ${y} H32" stroke="${OL}" stroke-width="3.6"/><path d="M0 ${y} H32" stroke="${SACK[0]}" stroke-width="1.8" stroke-dasharray="3 1.6"/>`;
+  // team cloth strip tied across the stakes
+  s += cel(PA('M0 20.4 H32 V25.8 L28 24.6 L24 25.8 L20 24.6 L16 25.8 L12 24.6 L8 25.8 L4 24.6 L0 25.8Z'), T.m, T.d, -3, -0.6);
+  return { svg: s, W, H, ax: 16, ay: 34 };
+}
+// dock: 2x2 wooden pier on posts over water, winch crane, barrels, rope coil, team pennant
+function dock(T) {
+  const W = 84;
+  const H = 72;
+  let s = SHADOW(42, 66, 38, 5.5);
+  // posts running down into the water, with ripple rings at their feet
+  for (const x of [9, 27, 45, 63, 76]) {
+    s += cel(R(x - 2.2, 44, 4.4, 22, 1.2), WOOD[0], WOOD[1], -1.2, 0);
+    s += `<ellipse cx="${x}" cy="66" rx="4.6" ry="1.5" fill="none" stroke="${WATER[0]}" stroke-width="0.9" opacity=".85"/>`;
+  }
+  // cross beam under the deck
+  s += cel(R(5, 42, 74, 3.6, 1), WOOD[1], '#5f3416', 0, -0.8);
+  // deck planks: lit top, darker front lip, seams
+  s += cel(R(3, 32, 78, 9, 1.6), WOOD[0], WOOD[1], -1.2, -0.8);
+  s += `<path d="M3 36 H81 M3 39 H81" stroke="${WOOD[1]}" stroke-width="0.9" opacity=".8"/>`;
+  for (const x of [15, 27, 39, 51, 63, 75]) s += `<path d="M${x} 32.6 V36" stroke="${WOOD[1]}" stroke-width="0.9" opacity=".8"/>`;
+  // barrels standing on the deck
+  for (const [x, y, w, h] of [[32, 20, 9, 12], [44, 22, 8, 10]]) {
+    s += cel(R(x, y, w, h, 3.5), LEATH[0], LEATH[1], -1.2, -0.6);
+    s += `<path d="M${x + 0.6} ${y + 3} H${x + w - 0.6} M${x + 0.6} ${y + h - 3} H${x + w - 0.6}" stroke="${METAL[1]}" stroke-width="1.2"/>`;
+  }
+  // rope coil on the deck
+  s += cel(E(23, 35, 5, 2.4), SACK[0], SACK[1], -0.6, -0.6);
+  s += `<ellipse cx="23" cy="35.2" rx="2.4" ry="1.05" fill="none" stroke="${SACK[1]}" stroke-width="1"/>`;
+  // winch crane on the right: post, drum, jib, hook on a rope
+  s += cel(R(64.5, 10, 3.6, 24, 1), WOOD[0], WOOD[1], -1, 0);
+  s += cel(R(61, 19, 9, 6, 1.4), METAL[0], METAL[1], -0.6, -0.6);
+  s += limb([[66, 12], [81, 18]], 2.4, WOOD[0]);
+  s += `<path d="M80 18.5 V30" stroke="${OL}" stroke-width="1" stroke-dasharray="2 1.4"/>`;
+  s += cel(C(80, 31.5, 1.8), METAL[0], METAL[1], -0.5, -0.5);
+  // pennant on a pole at the left end, team colour
+  s += limb([[6, 33], [6, 4]], 1.6, WOOD[1]);
+  s += cel(PA('M7 4 L19 7.5 L7 11Z'), T.m, T.d, -1, -0.5);
+  return { svg: s, W, H, ax: 42, ay: 66 };
+}
+// workshop: 2x2 siege workshop, timber shed with an open front, a half-built catapult frame inside,
+// stacked logs and a rope coil outside, team valance and flag
+function workshop(T) {
+  const W = 84;
+  const H = 80;
+  let s = SHADOW(42, 70, 38, 7);
+  // interior: dark floor and back planks
+  s += `<rect x="9" y="40" width="66" height="29" rx="2" fill="#3f2a1c" ${S_()}/>`;
+  s += `<path d="M9 52 H75 M9 60 H75" stroke="#5e4330" stroke-width="1"/>`;
+  // half-built catapult: sled beam, uprights, unfinished throwing arm, axle and a rope loop
+  s += limb([[26, 62], [34, 44]], 3.2, WOOD[1]) + limb([[58, 62], [50, 44]], 3.2, WOOD[1]);
+  s += limb([[30, 52], [58, 42]], 3, WOOD[0]);
+  s += cel(R(20, 61, 46, 4, 1), WOOD[0], WOOD[1], 0, -0.8);
+  s += cel(C(42, 47, 2.2), METAL[0], METAL[1], -0.5, -0.5);
+  s += `<path d="M30 52 q5 4 10 1" stroke="${SACK[1]}" stroke-width="1.2" fill="none"/>`;
+  // open front: timber posts and beam
+  for (const x of [7, 75]) s += cel(R(x - 2.2, 36, 4.4, 34, 1.2), WOOD[0], WOOD[1], -1.2, 0);
+  s += cel(R(5, 37, 74, 4.6, 1.6), WOOD[0], WOOD[1], 0, -1);
+  for (const x of [22, 42, 62]) s += cel(PA(`M${x - 6} 41.6 H${x + 6} V49 L${x} 46.6 L${x - 6} 49Z`), T.m, T.d, -1.6, -0.6);
+  // shingled roof with a ridge beam
+  s += cel(PA('M0 41 L15 14 H69 L84 41Z'), '#9a6234', '#663a1c', -6, -1.5);
+  for (let r = 0; r < 3; r++) {
+    const y = 20 + r * 7;
+    s += `<path d="M${5 + r * 3.4} ${y + 6} H${79 - r * 3.4}" stroke="#663a1c" stroke-width="1" opacity=".9"/>`;
+  }
+  for (let c = 1; c < 9; c++) s += `<path d="M${f(15 + c * 6)} 14 L${f(5 + c * 8.2)} 41" stroke="#663a1c" stroke-width="0.9" opacity=".7"/>`;
+  s += cel(R(14, 11.5, 56, 4.4, 2), WOOD[0], WOOD[1], 0, -1);
+  s += cel(R(0, 38.6, 84, 4, 1.6), WOOD[0], WOOD[1], 0, -1);
+  // stacked logs (ends showing) and a rope coil
+  for (const [x, y] of [[9, 76], [16, 76], [23, 76], [12.5, 69.5], [19.5, 69.5]]) {
+    s += cel(C(x, y, 3.6), WOOD[0], WOOD[1], -1, -1) + `<circle cx="${x}" cy="${y}" r="1.4" fill="none" stroke="${WOOD[1]}" stroke-width="0.8"/>`;
+  }
+  s += cel(E(70, 74, 5, 2.6), SACK[0], SACK[1], -0.6, -0.6) + `<ellipse cx="70" cy="74.2" rx="2.6" ry="1.2" fill="none" stroke="${SACK[1]}" stroke-width="1"/>`;
+  // team flag on the ridge
+  s += limb([[66, 15], [66, 3]], 1.6, WOOD[0]);
+  s += cel(PA('M67 3 L80 6.5 L67 10Z'), T.m, T.d, -1, -0.5);
+  return { svg: s, W, H, ax: 42, ay: 70 };
+}
+
+const BUILD = { citadel, barracks, stable, goldMine, archerTower: tower, watchtower, palisade, dock, workshop };
+for (const [name, fn] of Object.entries(BUILD)) {
+  for (const team of Object.keys(TEAMS)) {
+    const b = fn(TEAMS[team]);
+    writeFileSync(join(OUT, `${name}_${team}.png`), render(wrapSvg(b.W, b.H, b.svg), b.W, b.H));
+    manifest.buildings[name] = { w: b.W, h: b.H, ax: b.ax, ay: b.ay, team: true };
+  }
+}
+// ---------------------------------------------------------------- neutral monuments (point_<name>.png)
+// No team colour: the client draws the owner's flag on top at runtime. Palette, outline and light match the units.
+// Ground anchor: ax = horizontal centre of the footprint, ay = ground line under the footprint (1x px).
+const MON = {
+  SAND: ['#e8cf9c', '#b8925a'],
+  SAND_D: ['#cfb07a', '#8f6b3c'],
+  SAND_L: ['#f3e3b8', '#c4a774'],
+  BRICK: '#8f6b3c',
+  TEAL: ['#3fa8a0', '#1f6b68'],
+  TILE: ['#f3e6c4', '#c9b07a'],
+  TILE_TEAL: '#2f7f7a',
+  LIME: ['#f0e2bf', '#c4a774'],
+  LIME_LINE: '#8f7a52',
+  PALM: ['#7fb356', '#3f6b2a'],
+  DATE: ['#8a5226', '#4a2a10'],
+  REED: ['#c9b35e', '#7c6a2c'],
+  POOL: ['#8fd3e6', '#2c6f91'],
+  DARK: '#2a1a10',
+};
+const mStar = (x, y, r) =>
+  `<path d="M${f(x)} ${f(y - r)} L${f(x + r * 0.28)} ${f(y - r * 0.28)} L${f(x + r)} ${f(y)} L${f(x + r * 0.28)} ${f(y + r * 0.28)} L${f(x)} ${f(y + r)} L${f(x - r * 0.28)} ${f(y + r * 0.28)} L${f(x - r)} ${f(y)} L${f(x - r * 0.28)} ${f(y - r * 0.28)}Z" fill="#ffffff" stroke="${OL}" stroke-width="0.6"/>`;
+const mPoly = (pts, w, col) => {
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${f(p[0])} ${f(p[1])}`).join(' ');
+  return `<path d="${d}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+};
+
+function mosque() {
+  const W = 110;
+  const H = 120;
+  let s = SHADOW(55, 113, 52, 6);
+  // ruined east wall stub, behind everything
+  s += cel(PA('M84 112 V78 L88 74 L92 80 L96 72 L99 78 L99 112Z'), MON.SAND_D[0], MON.SAND_D[1], -2, 0);
+  s += `<path d="M90 86 L94 92 L90 98" stroke="${OL}" stroke-width="0.9" fill="none" opacity=".6"/>`;
+  // main hall: sandstone walls with a jagged, partly collapsed top
+  s += cel(PA('M14 112 V66 L24 62 L30 68 L38 60 L46 64 L52 58 L60 63 L68 66 L76 60 L84 70 V112Z'), MON.SAND[0], MON.SAND[1], -2.6, 0);
+  s += brick(14, 66, 70, 46, 6, 7, MON.BRICK);
+  // cracked teal dome with a notch broken out of its right shoulder
+  s += cel(PA('M24 64 C24 44 34 34 46 34 L56 37 L53 42 L62 44 C68 48 72 55 72 64Z'), MON.TEAL[0], MON.TEAL[1], -2.4, -1.4);
+  s += mPoly([[38, 40], [42, 46], [39, 51], [45, 56], [42, 60]], 1, OL);
+  s += shine(38, 46, 2.6, 1, 60, 0.7);
+  // cream band with a geometric lozenge pattern
+  s += cel(R(22, 61, 52, 5, 1), MON.TILE[0], MON.TILE[1], 0, -0.8);
+  for (let x = 26; x < 74; x += 6) s += `<path d="M${x} 61.6 L${x + 2} 63.5 L${x} 65.4 L${x - 2} 63.5Z" fill="${MON.TILE_TEAL}"/>`;
+  // gold finial on the dome
+  s += limb([[46, 34], [46, 21]], 1.8, NUG[1]) + limb([[46, 34], [46, 21]], 0.9, NUG[0]);
+  s += cel(C(46, 19.5, 2.8), NUG[0], NUG[1], -0.8, -0.8);
+  // dark pointed-arch doorway
+  s += `<path d="M41 112 V96 Q41 84 49 76 Q57 84 57 96 V112Z" fill="${MON.DARK}" ${S_()}/>`;
+  s += `<path d="M45 112 V98 Q45 90 49 84" stroke="#5e4330" stroke-width="1" fill="none"/>`;
+  // geometric tile band to the left of the door
+  for (const x of [22, 28, 34]) s += `<path d="M${x} 88 L${x + 2.6} 90.6 L${x} 93.2 L${x - 2.6} 90.6Z" fill="${MON.TILE_TEAL}" stroke="${OL}" stroke-width="0.5"/>`;
+  s += mPoly([[26, 76], [30, 84], [27, 92]], 1, OL);
+  // snapped minaret on the left with a visible spiral stair and a dark window
+  s += cel(PA('M2 112 V44 L4 42 L6 37 L9 41 L11 36 L14 40 V112Z'), MON.SAND_D[0], MON.SAND_D[1], -1.6, 0);
+  s += `<path d="M5 108 H10 V103 H5 V98 H10 V93 H5 V88 H10 V83 H5 V78 H10 V73 H5 V68 H10 V63 H5 V58" stroke="${MON.SAND[1]}" stroke-width="1.6" fill="none" stroke-linejoin="round" opacity=".9"/>`;
+  s += cel(R(0, 56, 16, 4, 1), MON.SAND_L[0], MON.SAND_L[1], -1, -0.8);
+  s += `<path d="M5 52 V49 Q5 46 7.5 46 Q10 46 10 49 V52Z" fill="${MON.DARK}" ${S_(1.2)}/>`;
+  // rubble and broken masonry at the base
+  for (const [x, y, rx, ry, r] of [[30, 110, 5, 2.6, -8], [42, 112, 3.6, 2.2, 10], [68, 111, 4.6, 2.6, -4], [100, 110, 3.4, 2.2, 14], [24, 111, 3, 2, 0]]) {
+    s += cel(E(x, y, rx, ry, r), MON.SAND[0], MON.SAND[1], -0.8, -0.8);
+  }
+  return { svg: s, W, H, ax: 55, ay: 112 };
+}
+
+function ruinTower() {
+  const W = 44;
+  const H = 80;
+  let s = SHADOW(22, 74, 18, 4.4);
+  // tower shaft with brick courses and a dark arrow slit
+  s += cel(R(6, 22, 32, 52, 2), MON.SAND[0], MON.SAND[1], -3.2, 0);
+  s += brick(6, 22, 32, 52, 6, 3, MON.BRICK);
+  s += `<path d="M10 50 L15 56 L11 62 L17 70" stroke="${OL}" stroke-width="1.1" fill="none" opacity=".7"/>`;
+  s += `<rect x="20.5" y="36" width="3" height="12" rx="1.2" fill="${MON.DARK}" ${S_(1.4)}/>`;
+  // cornice band and broken crenellations (one merlon missing, one cut short)
+  s += cel(R(4, 18, 36, 6, 1.4), MON.SAND_L[0], MON.SAND_L[1], -2, -1);
+  s += cel(R(5, 11, 8, 8, 1), MON.SAND_L[0], MON.SAND_L[1], -1.8, -1);
+  s += cel(R(20, 14, 7, 5, 1), MON.SAND_L[0], MON.SAND_L[1], -1.8, -1);
+  s += cel(R(31, 9, 7, 10, 1), MON.SAND_L[0], MON.SAND_L[1], -1.8, -1);
+  // fallen stones at the base
+  for (const [x, y, rx, ry, r] of [[4, 77, 4, 2.6, -10], [40, 77, 4.6, 3, 20], [15, 78, 3.2, 2.2, 0], [27, 79, 2.6, 1.8, 8]]) {
+    s += cel(E(x, y, rx, ry, r), MON.SAND_D[0], MON.SAND_D[1], -0.8, -0.8);
+  }
+  return { svg: s, W, H, ax: 22, ay: 74 };
+}
+
+function oasis() {
+  const W = 112;
+  const H = 96;
+  let s = SHADOW(56, 90, 52, 6);
+  // date palms behind the pond: trunk with rings, drooping fronds, date clusters
+  const palm = (bx, by, tx, ty, seed) => {
+    let p = '';
+    for (const t of [0.25, 0.45, 0.65, 0.85]) {
+      const x = bx + (tx - bx) * t;
+      const y = by + (ty - by) * t;
+      p += `<path d="M${f(x - 2.2)} ${f(y)} H${f(x + 2.2)}" stroke="${WOOD[1]}" stroke-width="0.9" opacity=".8"/>`;
+    }
+    p = limb([[bx, by], [tx, ty]], 4.2, WOOD[0]) + p;
+    const angs = [-172, -140, -104, -70, -36, -8];
+    angs.forEach((a0, k) => {
+      const a = a0 + ((seed * 13 + k * 7) % 9) - 4;
+      const top = [tx, ty];
+      const mid = add(top, dirv(a), 9);
+      mid[1] -= 1.5;
+      const tip = add(top, dirv(a), 17);
+      tip[1] += 5;
+      p += limb([top, mid, tip], 3.2, k % 2 ? MON.PALM[1] : MON.PALM[0]);
+    });
+    p += cel(C(tx, ty, 2.4), MON.PALM[0], MON.PALM[1], -0.6, -0.6);
+    p += cel(C(tx - 2.6, ty + 4.2, 1.9), MON.DATE[0], MON.DATE[1], -0.5, -0.5) + cel(C(tx + 1.6, ty + 5.2, 1.9), MON.DATE[0], MON.DATE[1], -0.5, -0.5);
+    return p;
+  };
+  s += palm(50, 66, 54, 20, 1);
+  s += palm(20, 72, 22, 26, 2);
+  s += palm(80, 70, 84, 30, 3);
+  s += palm(100, 74, 102, 42, 4);
+  // sandy rim and the pond with sparkling highlights
+  s += cel(E(56, 81, 47, 13.5), MON.SAND[0], MON.SAND[1], -1.4, -2);
+  s += cel(E(56, 81, 41, 10), MON.POOL[0], MON.POOL[1], -2, -2);
+  s += mPoly([[24, 82], [30, 80.6], [36, 82]], 1.1, '#ffffff');
+  s += mPoly([[64, 84], [70, 82.6], [76, 84]], 1.1, '#ffffff');
+  s += mPoly([[48, 76], [53, 75], [58, 76]], 0.9, '#ffffff');
+  for (const [x, y, r] of [[38, 77, 2.2], [82, 80, 2], [60, 88, 2.4]]) s += mStar(x, y, r);
+  // reeds along the near edge, a few rocks
+  for (const [x, y, dx, h] of [[16, 86, 2, 16], [20, 88, -2, 14], [92, 84, 3, 18], [96, 86, 1, 12]]) {
+    s += limb([[x, y], [x + dx, y - h]], 1.8, MON.REED[0]);
+    s += cel(E(x + dx, y - h - 1.4, 1.1, 2.6), MON.REED[1], MON.DATE[1], -0.4, -0.4);
+  }
+  for (const [cx, cy, sc] of [[12, 88, 1], [104, 90, 1.1], [72, 74, 0.7]]) {
+    s += cel(PA(`M${f(cx - 8 * sc)} ${f(cy + 1)} L${f(cx - 4 * sc)} ${f(cy - 6 * sc)} L${f(cx + 3 * sc)} ${f(cy - 7 * sc)} L${f(cx + 8 * sc)} ${f(cy + 1)} L${f(cx + 4 * sc)} ${f(cy + 4 * sc)} L${f(cx - 5 * sc)} ${f(cy + 4 * sc)}Z`), ROCK[0], ROCK[1], -1.6, -1.2);
+  }
+  return { svg: s, W, H, ax: 56, ay: 86 };
+}
+
+function ruins() {
+  const W = 104;
+  const H = 80;
+  let s = SHADOW(52, 72, 46, 6);
+  // low broken wall at the back
+  s += cel(PA('M60 62 L63 56 L69 58 L75 52 L82 56 L90 53 L98 57 V66 H60Z'), MON.SAND[0], MON.SAND[1], -2.2, 0);
+  s += mPoly([[70, 60], [74, 64], [71, 66]], 0.9, OL);
+  // three columns: left and right with capitals, centre broken off
+  const column = (x, top, base, cap) => {
+    let p = '';
+    if (cap) p += cel(R(x - 7, top - 4, 14, 4, 1), MON.SAND_L[0], MON.SAND_L[1], -1.2, -0.8);
+    p += cel(R(x - 5, top, 10, base - top - 4), STONE[0], STONE[1], -2.2, 0);
+    for (const dx of [-2.5, 0, 2.5]) p += `<path d="M${f(x + dx)} ${f(top + 4)} V${f(base - 6)}" stroke="${STONE[1]}" stroke-width="0.9" opacity=".7"/>`;
+    p += cel(R(x - 7, base - 4, 14, 4, 1), MON.SAND_L[0], MON.SAND_L[1], -1.2, -0.8);
+    return p;
+  };
+  s += column(18, 24, 70, true);
+  s += cel(PA('M43 70 V44 L45 41 L47 46 L50 39 L53 42 L56 36 L58 70Z'), STONE[0], STONE[1], -2.2, 0);
+  s += cel(R(41, 66, 18, 4, 1), MON.SAND_L[0], MON.SAND_L[1], -1.2, -0.8);
+  s += column(80, 30, 70, true);
+  // fallen drum on the ground (end face showing)
+  s += cel(R(26, 67, 18, 12, 3), STONE2[0], STONE2[1], -2, 0);
+  s += cel(E(26, 73, 3.4, 6), STONE[0], STONE[1], -1, 0);
+  s += `<path d="M32 68 V78 M37 68 V78" stroke="${STONE2[1]}" stroke-width="0.9" opacity=".7"/>`;
+  // rubble
+  for (const [x, y, rx, ry, r] of [[52, 74, 3.2, 2, 12], [62, 76, 2.4, 1.6, -6], [90, 74, 3, 2, 18], [8, 74, 2.8, 1.8, -8]]) {
+    s += cel(E(x, y, rx, ry, r), STONE2[0], STONE2[1], -0.8, -0.8);
+  }
+  // gold coins glinting in the rubble
+  for (const [x, y] of [[48, 74], [54, 70], [63, 72], [71, 76], [84, 70]]) s += cel(E(x, y, 2.6, 1.5, -10), NUG[0], NUG[1], -0.6, -0.6);
+  for (const [x, y, r] of [[49, 66, 2.2], [76, 68, 2.4], [60, 64, 1.8]]) s += mStar(x, y, r);
+  return { svg: s, W, H, ax: 52, ay: 72 };
+}
+
+function pyramid() {
+  const W = 170;
+  const H = 150;
+  const CX = 85;
+  const BASE = 142;
+  const APEX = 22;
+  const N = 11;
+  const h = (BASE - APEX) / N;
+  const hw = (y) => (80 * (y - APEX)) / (BASE - APEX);
+  let s = `<ellipse cx="${CX}" cy="${BASE + 1}" rx="84" ry="5.5" fill="#1b2a10" opacity=".3"/>`;
+  // stepped limestone courses, bottom up; right half in shade
+  for (let i = 0; i < N; i++) {
+    const yLow = BASE - i * h;
+    const yHigh = yLow - h;
+    const w = hw(yLow);
+    const x0 = CX - w;
+    s += cel(R(x0, yHigh, 2 * w, h, 0.6), MON.LIME[0], MON.LIME[1], -2.2, 0);
+    s += `<rect x="${f(CX)}" y="${f(yHigh)}" width="${f(w)}" height="${f(h)}" fill="#6b5330" opacity=".26"/>`;
+    s += `<path d="M${f(x0 + 1)} ${f(yHigh + 0.5)} H${f(CX + w - 1)}" stroke="${MON.LIME_LINE}" stroke-width="1.1" opacity=".8"/>`;
+    const off = i % 2 ? w / 6 : 0;
+    for (let k = 1; k < 6; k++) {
+      const x = x0 + (k * 2 * w) / 6 + off;
+      if (x > x0 + 1 && x < CX + w - 1) s += `<path d="M${f(x)} ${f(yHigh + 2)} V${f(yLow - 1.5)}" stroke="${MON.LIME_LINE}" stroke-width="0.8" opacity=".6"/>`;
+    }
+  }
+  // gold pyramidion and a glint on its lit face
+  s += cel(PA(`M${CX - 7.4} ${APEX} L${CX} ${APEX - 10} L${CX + 7.4} ${APEX}Z`), NUG[0], NUG[1], -1.2, -0.8);
+  s += shine(CX - 3, APEX - 4, 1.6, 0.7, -50, 0.9);
+  // small dark doorway on the front face, with a lintel
+  s += cel(R(78, 128, 14, 3, 0.8), MON.LIME[0], MON.LIME[1], -0.6, -0.6);
+  s += `<path d="M81 142 V131 H89 V142Z" fill="${MON.DARK}" ${S_()}/>`;
+  // ground plinth
+  s += cel(R(2, 140, 166, 4, 1), MON.SAND[0], MON.SAND[1], -1, 0);
+  return { svg: s, W, H, ax: CX, ay: 142 };
+}
+
+function goldVein() {
+  const W = 84;
+  const H = 72;
+  let s = SHADOW(42, 66, 40, 6);
+  // grey-brown rock outcrop with two facets
+  s += cel(PA('M4 66 L8 42 L22 26 L38 18 L56 22 L70 34 L80 52 L80 66Z'), ROCK[0], ROCK[1], -5, -3);
+  s += mPoly([[22, 26], [30, 40], [24, 66]], 1.2, ROCK[1]);
+  s += mPoly([[56, 22], [50, 40], [62, 66]], 1.2, ROCK[1]);
+  // thick gold veins, each with a bright highlight line
+  const veins = [
+    [[10, 60], [20, 48], [28, 52], [36, 38], [48, 42], [58, 30]],
+    [[42, 64], [50, 54], [60, 56], [66, 46], [74, 40]],
+    [[16, 36], [24, 30], [30, 22]],
+  ];
+  for (const v of veins) {
+    s += limb(v, 3.4, NUG[0]);
+    s += mPoly(v, 0.8, '#fff7c8');
+  }
+  // sparkles on the veins
+  for (const [x, y, r] of [[30, 46, 2.6], [56, 34, 2.4], [70, 48, 2], [24, 30, 1.8]]) s += mStar(x, y, r);
+  // loose nuggets at the foot of the outcrop
+  for (const [x, y, r] of [[14, 65, 2.6], [30, 63, 2.1], [64, 65, 2.8], [74, 61, 1.8]]) s += cel(C(x, y, r), NUG[0], NUG[1], -0.6, -0.7);
+  return { svg: s, W, H, ax: 42, ay: 66 };
+}
+
+const POINTS = { mosque, ruinTower, oasis, ruins, pyramid, goldVein };
+manifest.points = {};
+for (const [name, fn] of Object.entries(POINTS)) {
+  const p = fn();
+  writeFileSync(join(OUT, `point_${name}.png`), render(wrapSvg(p.W, p.H, p.svg), p.W, p.H));
+  manifest.points[name] = { w: p.W, h: p.H, ax: p.ax, ay: p.ay };
+}
+writeFileSync(join(OUT, 'manifest.json'), JSON.stringify(manifest, null, 1));
+

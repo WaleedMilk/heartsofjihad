@@ -1,0 +1,103 @@
+{
+ "scale": 2,
+ "units": {
+  "settler": {
+   "W": 64,
+   "H": 64,
+   "ax": 32,
+   "ay": 58,
+   "anims": {
+    "idle": {
+     "frames": 2
+    },
+    "walk": {
+     "frames": 8
+    },
+    "attack": {
+     "frames": 5
+    }
+   }
+  },
+  "infantry": {
+   "W": 64,
+   "H": 64,
+   "ax": 32,
+   "ay": 58,
+   "anims": {
+    "idle": {
+     "frames": 2
+    },
+    "walk": {
+     "frames": 8
+    },
+    "attack": {
+     "frames": 5
+    }
+   }
+  },
+  "archer": {
+   "W": 64,
+   "H": 64,
+   "ax": 32,
+   "ay": 58,
+   "anims": {
+    "idle": {
+     "frames": 2
+    },
+    "walk": {
+     "frames": 8
+    },
+    "attack": {
+     "frames": 6
+    }
+   }
+  },
+  "cavalry": {
+   "W": 104,
+   "H": 88,
+   "ax": 48,
+   "ay": 80,
+   "anims": {
+    "idle": {
+     "frames": 2
+    },
+    "walk": {
+     "frames": 8
+    },
+    "attack": {
+     "frames": 5
+    }
+   }
+  }
+ },
+ "statics": {
+  "citadel": {
+   "W": 144,
+   "H": 132,
+   "ax": 72,
+   "ay": 124,
+   "teams": true
+  },
+  "barracks": {
+   "W": 96,
+   "H": 90,
+   "ax": 48,
+   "ay": 83,
+   "teams": true
+  },
+  "tower": {
+   "W": 48,
+   "H": 72,
+   "ax": 24,
+   "ay": 68,
+   "teams": true
+  },
+  "tree": {
+   "W": 40,
+   "H": 64,
+   "ax": 20,
+   "ay": 60,
+   "teams": false
+  }
+ }
+}

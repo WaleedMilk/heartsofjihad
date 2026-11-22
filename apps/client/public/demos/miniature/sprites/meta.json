@@ -1,0 +1,239 @@
+{
+ "scale": 2,
+ "units": {
+  "settler": {
+   "cell": [
+    64,
+    56
+   ],
+   "anchor": [
+    32,
+    50
+   ],
+   "rows": {
+    "idle_S": {
+     "row": 0,
+     "frames": 2
+    },
+    "walk_S": {
+     "row": 1,
+     "frames": 8
+    },
+    "attack_S": {
+     "row": 2,
+     "frames": 6
+    },
+    "idle_E": {
+     "row": 3,
+     "frames": 2
+    },
+    "walk_E": {
+     "row": 4,
+     "frames": 8
+    },
+    "attack_E": {
+     "row": 5,
+     "frames": 6
+    },
+    "idle_N": {
+     "row": 6,
+     "frames": 2
+    },
+    "walk_N": {
+     "row": 7,
+     "frames": 8
+    },
+    "attack_N": {
+     "row": 8,
+     "frames": 6
+    }
+   }
+  },
+  "infantry": {
+   "cell": [
+    64,
+    56
+   ],
+   "anchor": [
+    32,
+    50
+   ],
+   "rows": {
+    "idle_S": {
+     "row": 0,
+     "frames": 2
+    },
+    "walk_S": {
+     "row": 1,
+     "frames": 8
+    },
+    "attack_S": {
+     "row": 2,
+     "frames": 6
+    },
+    "idle_E": {
+     "row": 3,
+     "frames": 2
+    },
+    "walk_E": {
+     "row": 4,
+     "frames": 8
+    },
+    "attack_E": {
+     "row": 5,
+     "frames": 6
+    },
+    "idle_N": {
+     "row": 6,
+     "frames": 2
+    },
+    "walk_N": {
+     "row": 7,
+     "frames": 8
+    },
+    "attack_N": {
+     "row": 8,
+     "frames": 6
+    }
+   }
+  },
+  "archer": {
+   "cell": [
+    64,
+    56
+   ],
+   "anchor": [
+    32,
+    50
+   ],
+   "rows": {
+    "idle_S": {
+     "row": 0,
+     "frames": 2
+    },
+    "walk_S": {
+     "row": 1,
+     "frames": 8
+    },
+    "attack_S": {
+     "row": 2,
+     "frames": 6
+    },
+    "idle_E": {
+     "row": 3,
+     "frames": 2
+    },
+    "walk_E": {
+     "row": 4,
+     "frames": 8
+    },
+    "attack_E": {
+     "row": 5,
+     "frames": 6
+    },
+    "idle_N": {
+     "row": 6,
+     "frames": 2
+    },
+    "walk_N": {
+     "row": 7,
+     "frames": 8
+    },
+    "attack_N": {
+     "row": 8,
+     "frames": 6
+    }
+   }
+  },
+  "cavalry": {
+   "cell": [
+    96,
+    72
+   ],
+   "anchor": [
+    48,
+    66
+   ],
+   "rows": {
+    "idle_S": {
+     "row": 0,
+     "frames": 2
+    },
+    "walk_S": {
+     "row": 1,
+     "frames": 8
+    },
+    "attack_S": {
+     "row": 2,
+     "frames": 6
+    },
+    "idle_E": {
+     "row": 3,
+     "frames": 2
+    },
+    "walk_E": {
+     "row": 4,
+     "frames": 8
+    },
+    "attack_E": {
+     "row": 5,
+     "frames": 6
+    },
+    "idle_N": {
+     "row": 6,
+     "frames": 2
+    },
+    "walk_N": {
+     "row": 7,
+     "frames": 8
+    },
+    "attack_N": {
+     "row": 8,
+     "frames": 6
+    }
+   }
+  }
+ },
+ "buildings": {
+  "citadel": {
+   "size": [
+    140,
+    128
+   ],
+   "anchor": [
+    70,
+    122
+   ]
+  },
+  "barracks": {
+   "size": [
+    84,
+    78
+   ],
+   "anchor": [
+    42,
+    72
+   ]
+  },
+  "tower": {
+   "size": [
+    40,
+    66
+   ],
+   "anchor": [
+    20,
+    60
+   ]
+  }
+ },
+ "tree": {
+  "size": [
+   30,
+   52
+  ],
+  "anchor": [
+   15,
+   49
+  ]
+ }
+}

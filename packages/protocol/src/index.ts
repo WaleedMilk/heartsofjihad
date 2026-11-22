@@ -1,0 +1,92 @@
+/** All messages between client, local sim worker, and (M5) the Cloudflare room. Change the protocol ONLY here. */
+import type { Command } from "@hoj/sim";
+
+export type { Command };
+
+/** Map data sent once at match start. */
+export interface MapData {
+  w: number;
+  h: number;
+  tiles: Uint8Array;
+  starts: Array<{ x: number; y: number }>;
+  gold: Array<{ x: number; y: number }>;
+  seed: number;
+}
+
+/** One state update, filtered to what the viewer's team can see. */
+export interface SnapMsg {
+  t: "snap";
+  tick: number;
+  viewer: number;
+  /** UNIT_FLOATS per unit (see @hoj/sim world.ts) */
+  units: Float32Array;
+  /** BUILDING_FLOATS per building */
+  buildings: Float32Array;
+  /** pairs: tile index, new terrain code */
+  tiles: Int32Array;
+  /** newly built road tile indices */
+  roads: Int32Array;
+  /** gold, wood per player */
+  res: Float32Array;
+  /** settlers, military units alive per player (public) */
+  pop: Int32Array;
+  /** POINT_FLOATS per neutral capture point */
+  points: Float32Array;
+  /** per gold vein: gold left, settlers assigned */
+  veins: Float32Array;
+  /** per player: commander index+1, respawn seconds left, deaths */
+  heroes: Float32Array;
+  /** packed visibility bitmask for the viewer's team */
+  vis: Uint8Array;
+  /** winning team, -1 draw, -2 none yet */
+  winner: number;
+  wind: [number, number];
+  events: Array<{ k: string; x: number; y: number; x2?: number; y2?: number }>;
+}
+
+// ---- local mode: client <-> sim Web Worker ----
+export type SimIn =
+  | { t: "init"; seed: number; players: number; map?: string; sandbox?: boolean; teams?: number[]; commanders?: Array<string | null>; /** AI difficulty per player index (easy | normal | hard) */ levels?: string[]; /** players run by scripted bots */ bots?: number[]; speed?: number }
+  | { t: "cmd"; cmd: Command }
+  | { t: "viewer"; player: number }
+  | { t: "speed"; speed: number };
+
+export type SimOut = { t: "ready"; map: MapData; players: number; teams: number[] } | SnapMsg;
+
+// ---- online mode (M5) ----
+export * from "./codec";
+
+export type SeatKind = "human" | "ai" | "open";
+export interface SeatInfo {
+  kind: SeatKind;
+  name: string;
+  connected: boolean;
+  team: number;
+  /** commander id, "random", or "" for none */
+  commander: string;
+  /** AI difficulty */
+  level: "easy" | "normal" | "hard";
+}
+export interface LobbyState {
+  room: string;
+  map: string;
+  hostSeat: number;
+  seats: SeatInfo[];
+  phase: "lobby" | "playing" | "ended";
+}
+
+export type ClientMsg =
+  | { t: "join"; name: string; token?: string }
+  | { t: "config"; map?: string; players?: number }
+  | { t: "seat"; seat: number; set: Partial<Pick<SeatInfo, "kind" | "team" | "commander" | "level" | "name">> }
+  | { t: "start" }
+  | { t: "cmd"; cmd: Command }
+  | { t: "ping"; ts: number };
+
+export type ServerMsg =
+  | { t: "welcome"; seat: number; token: string }
+  | { t: "lobby"; lobby: LobbyState }
+  | { t: "ready"; map: MapData; players: number; teams: number[]; seat: number }
+  | { t: "pong"; ts: number }
+  | { t: "error"; message: string };
+// snapshots travel as binary frames (encodeSnap / decodeSnap), not as ServerMsg

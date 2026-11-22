@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Style lab</title>
+    <style>
+      body { margin: 0; background: #1b1712; color: #e8dcc0; font: 14px system-ui, sans-serif; padding: 16px; }
+      h1 { font-size: 16px; margin: 0 0 10px; }
+      .grid { display: grid; grid-template-columns: repeat(3, 440px); gap: 14px; }
+      figure { margin: 0; } figcaption { padding: 4px 2px; font-size: 13px; } figcaption b { color: #f2c230; }
+      canvas { display: block; width: 440px; height: 300px; border-radius: 6px; }
+    </style>
+  </head>
+  <body>
+    <h1>Mountains (top row) and trees (bottom row): pick one of each</h1>
+    <div class="grid" id="grid"></div>
+    <script type="module" src="/src/lab.ts"></script>
+  </body>
+</html>

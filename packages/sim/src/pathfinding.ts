@@ -1,0 +1,214 @@
+import { ECONOMY } from "./data/combat";
+import { MOVE_MULT, type Terrain } from "./data/terrain";
+import type { UnitKind } from "./data/units";
+import type { GameMap } from "./mapgen/types";
+
+export function tileMult(map: GameMap, kind: UnitKind, tx: number, ty: number): number {
+  if (tx < 0 || ty < 0 || tx >= map.w || ty >= map.h) return 0;
+  const i = ty * map.w + tx;
+  if (map.blocked[i]) return 0;
+  const m = MOVE_MULT[map.tiles[i]! as Terrain][kind];
+  return map.road[i] && m > 0 ? m * ECONOMY.roadSpeedMult : m;
+}
+export const passable = (map: GameMap, kind: UnitKind, tx: number, ty: number): boolean => tileMult(map, kind, tx, ty) > 0;
+
+/** Nearest passable tile to (tx,ty) by expanding square rings, or null. */
+export function nearestPassable(map: GameMap, kind: UnitKind, tx: number, ty: number, maxR = 24): [number, number] | null {
+  if (passable(map, kind, tx, ty)) return [tx, ty];
+  for (let r = 1; r <= maxR; r++) {
+    let best: [number, number] | null = null;
+    let bd = Infinity;
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        if (!passable(map, kind, tx + dx, ty + dy)) continue;
+        const d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = [tx + dx, ty + dy]; }
+      }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
+class MinHeap {
+  private items: number[] = [];
+  constructor(private key: Float64Array) {}
+  get size(): number { return this.items.length; }
+  push(n: number): void {
+    const a = this.items;
+    a.push(n);
+    let i = a.length - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (this.key[a[p]!]! <= this.key[a[i]!]!) break;
+      [a[p], a[i]] = [a[i]!, a[p]!];
+      i = p;
+    }
+  }
+  pop(): number {
+    const a = this.items;
+    const top = a[0]!;
+    const last = a.pop()!;
+    if (a.length > 0) {
+      a[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = i * 2 + 1;
+        const r = l + 1;
+        let m = i;
+        if (l < a.length && this.key[a[l]!]! < this.key[a[m]!]!) m = l;
+        if (r < a.length && this.key[a[r]!]! < this.key[a[m]!]!) m = r;
+        if (m === i) break;
+        [a[m], a[i]] = [a[i]!, a[m]!];
+        i = m;
+      }
+    }
+    return top;
+  }
+}
+
+const DIRS: ReadonlyArray<readonly [number, number, number]> = [
+  [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
+  [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2],
+];
+
+/** True if a straight segment between tile centres crosses only passable tiles (no corner squeezing). */
+function lineClear(map: GameMap, kind: UnitKind, x0: number, y0: number, x1: number, y1: number): boolean {
+  const dx = Math.abs(x1 - x0);
+  const dy = Math.abs(y1 - y0);
+  const sx = x0 < x1 ? 1 : -1;
+  const sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+  let x = x0;
+  let y = y0;
+  while (x !== x1 || y !== y1) {
+    const e2 = err * 2;
+    let nx = x;
+    let ny = y;
+    if (e2 > -dy) { err -= dy; nx += sx; }
+    if (e2 < dx) { err += dx; ny += sy; }
+    if (nx !== x && ny !== y && (!passable(map, kind, nx, y) || !passable(map, kind, x, ny))) return false;
+    if (!passable(map, kind, nx, ny)) return false;
+    x = nx;
+    y = ny;
+  }
+  return true;
+}
+
+/** Travel cost (time) along a straight tile line, using the same step/multiplier model as A*. */
+function lineCost(map: GameMap, kind: UnitKind, x0: number, y0: number, x1: number, y1: number): number {
+  const dx = Math.abs(x1 - x0);
+  const dy = Math.abs(y1 - y0);
+  const sx = x0 < x1 ? 1 : -1;
+  const sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+  let x = x0;
+  let y = y0;
+  let cost = 0;
+  while (x !== x1 || y !== y1) {
+    const e2 = err * 2;
+    let nx = x;
+    let ny = y;
+    if (e2 > -dy) { err -= dy; nx += sx; }
+    if (e2 < dx) { err += dx; ny += sy; }
+    cost += (nx !== x && ny !== y ? Math.SQRT2 : 1) / Math.max(0.01, tileMult(map, kind, nx, ny));
+    x = nx;
+    y = ny;
+  }
+  return cost;
+}
+
+/**
+ * Grid A*. Returns waypoints as flat tile-centre coordinates [x0,y0,x1,y1,...] excluding the start tile.
+ * If the goal is unreachable, returns a path to the reachable tile closest to it. Empty = nowhere to go.
+ */
+export function findPath(map: GameMap, kind: UnitKind, sx: number, sy: number, gx: number, gy: number): number[] {
+  const goal = nearestPassable(map, kind, gx, gy);
+  if (!goal) return [];
+  [gx, gy] = goal;
+  if (!passable(map, kind, sx, sy)) {
+    const s = nearestPassable(map, kind, sx, sy);
+    if (!s) return [];
+    [sx, sy] = s;
+  }
+  if (sx === gx && sy === gy) return [];
+
+  const { w, h } = map;
+  const n = w * h;
+  const g = new Float64Array(n).fill(Infinity);
+  const f = new Float64Array(n).fill(Infinity);
+  const parent = new Int32Array(n).fill(-1);
+  const closed = new Uint8Array(n);
+  const heap = new MinHeap(f);
+  const minCost = 1 / (1.5 * ECONOMY.roadSpeedMult);
+  const hf = (x: number, y: number): number => {
+    const dx = Math.abs(x - gx);
+    const dy = Math.abs(y - gy);
+    return (Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy)) * minCost;
+  };
+
+  const start = sy * w + sx;
+  const goalIdx = gy * w + gx;
+  g[start] = 0;
+  f[start] = hf(sx, sy);
+  heap.push(start);
+  let best = start;
+  let bestH = hf(sx, sy);
+
+  while (heap.size > 0) {
+    const cur = heap.pop();
+    if (closed[cur]) continue;
+    closed[cur] = 1;
+    if (cur === goalIdx) { best = cur; break; }
+    const cx = cur % w;
+    const cy = (cur / w) | 0;
+    const ch = hf(cx, cy);
+    if (ch < bestH) { bestH = ch; best = cur; }
+    for (const [dx, dy, step] of DIRS) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      const m = tileMult(map, kind, nx, ny);
+      if (m <= 0) continue;
+      if (dx !== 0 && dy !== 0 && (!passable(map, kind, cx + dx, cy) || !passable(map, kind, cx, cy + dy))) continue;
+      const ni = ny * w + nx;
+      if (closed[ni]) continue;
+      const ng = g[cur]! + step / m;
+      if (ng < g[ni]!) {
+        g[ni] = ng;
+        f[ni] = ng + hf(nx, ny);
+        parent[ni] = cur;
+        heap.push(ni);
+      }
+    }
+  }
+
+  const tiles: Array<[number, number]> = [];
+  for (let i = best; i !== -1 && i !== start; i = parent[i]!) tiles.push([i % w, (i / w) | 0]);
+  tiles.reverse();
+  if (tiles.length === 0) return [];
+
+  // string-pulling: skip waypoints that have a clear straight line from the last kept one
+  const out: Array<[number, number]> = [];
+  let ax = sx;
+  let ay = sy;
+  let k = 0;
+  let prevIdx = start;
+  while (k < tiles.length) {
+    let far = k;
+    for (let j = tiles.length - 1; j > k; j--) {
+      const t = tiles[j]!;
+      // a shortcut must be clear AND not slower than the route A* chose (so roads are followed, not cut across)
+      if (lineClear(map, kind, ax, ay, t[0], t[1]) && lineCost(map, kind, ax, ay, t[0], t[1]) <= (g[t[1] * w + t[0]]! - g[prevIdx]!) * 1.03) { far = j; break; }
+    }
+    prevIdx = tiles[far]![1] * w + tiles[far]![0];
+    const t = tiles[far]!;
+    out.push(t);
+    ax = t[0];
+    ay = t[1];
+    k = far + 1;
+  }
+  const flat: number[] = [];
+  for (const [x, y] of out) flat.push(x + 0.5, y + 0.5);
+  return flat;
+}
