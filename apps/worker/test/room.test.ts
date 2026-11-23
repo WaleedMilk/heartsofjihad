@@ -172,3 +172,80 @@ describe("room match", () => {
     expect(run()).toBe(run());
   });
 });
+
+describe("rematch", () => {
+  const ended = (): { room: Room; a: Fake; b: Fake } => {
+    const { room, a, b } = mk();
+    room.message(a, { t: "start" });
+    room.world!.winnerTeam = 0;
+    room.tick();
+    expect(room.lobby.phase).toBe("ended");
+    return { room, a, b };
+  };
+  it("a player's rematch sends everyone back to a lobby with the same seats", () => {
+    const { room, a, b } = ended();
+    room.message(b, { t: "rematch" });
+    expect(room.lobby.phase).toBe("lobby");
+    expect(a.last("lobby")!.lobby.phase).toBe("lobby");
+    expect(room.lobby.seats.map((s) => s.name)).toEqual(["Amina", "Bilal"]);
+    room.message(a, { t: "start" });
+    expect(room.playing).toBe(true);
+  });
+  it("AI fill-ins become open seats again", () => {
+    const room = new Room("ABCD", seq());
+    const a = new Fake();
+    room.join(a, { t: "join", name: "Amina" });
+    room.message(a, { t: "start" });
+    expect(room.lobby.seats[1]!.kind).toBe("ai");
+    room.world!.winnerTeam = 0;
+    room.tick();
+    room.message(a, { t: "rematch" });
+    expect(room.lobby.seats[1]!.kind).toBe("open");
+  });
+  it("reloading players rejoin their seats after a rematch, and a late joiner is not stuck", () => {
+    const { room, a, b } = ended();
+    const tokenA = a.last("welcome")!.token;
+    room.message(a, { t: "rematch" });
+    room.disconnect(a); room.disconnect(b);
+    const a2 = new Fake();
+    room.join(a2, { t: "join", name: "Amina", token: tokenA });
+    expect(a2.last("welcome")).toMatchObject({ seat: 0 });
+    expect(room.lobby.seats[1]!.connected).toBe(false);
+    room.message(a2, { t: "seat", seat: 1, set: { kind: "open" } });
+    const c = new Fake();
+    room.join(c, { t: "join", name: "Cara" });
+    expect(c.last("welcome")).toMatchObject({ seat: 1 });
+  });
+  it("an ended room nobody is in resets itself for the next visitor", () => {
+    const { room, a, b } = ended();
+    room.disconnect(a); room.disconnect(b);
+    const c = new Fake();
+    room.join(c, { t: "join", name: "Cara" });
+    expect(room.lobby.phase).toBe("lobby");
+    expect(c.last("welcome")!.spectator).toBeUndefined();
+  });
+});
+
+describe("names and kicking", () => {
+  it("a player renames themselves, nobody else", () => {
+    const { room, a, b } = mk();
+    room.message(b, { t: "seat", seat: 1, set: { name: "Bilal II" } });
+    room.message(b, { t: "seat", seat: 0, set: { name: "Hacked" } });
+    expect(room.lobby.seats.map((s) => s.name)).toEqual(["Amina", "Bilal II"]);
+    room.message(a, { t: "seat", seat: 1, set: { name: "Host rename" } });
+    expect(room.lobby.seats[1]!.name).toBe("Bilal II");
+  });
+  it("only the host can kick, the kicked player is told and the seat reopens", () => {
+    const { room, a, b } = mk();
+    room.message(b, { t: "kick", seat: 0 });
+    expect(room.lobby.seats[0]!.kind).toBe("human");
+    room.message(a, { t: "kick", seat: 0 }); // not yourself
+    expect(room.lobby.seats[0]!.kind).toBe("human");
+    room.message(a, { t: "kick", seat: 1 });
+    expect(b.last("error")!.message).toMatch(/removed/i);
+    expect(room.lobby.seats[1]!.kind).toBe("open");
+    const c = new Fake();
+    room.join(c, { t: "join", name: "Cara" });
+    expect(c.last("welcome")).toMatchObject({ seat: 1 });
+  });
+});

@@ -20,10 +20,10 @@ export function renderLobby(el: HTMLElement, lobby: LobbyState, mySeat: number, 
     const mine = i === mySeat;
     const can = host || mine;
     let head: string;
-    if (s.kind === "human") head = `<div class="mn-sname"><b>${esc(s.name)}${i === lobby.hostSeat ? ` <span class="mn-host" title="Host">${ICON.star}</span>` : ""}${mine ? " (you)" : ""}</b><small>${s.connected ? "Connected" : "Reconnecting..."}</small></div>`;
+    if (s.kind === "human") head = `<div class="mn-sname"><b>${esc(s.name)}${i === lobby.hostSeat ? ` <span class="mn-host" title="Host">${ICON.star}</span>` : ""}${mine ? " (you)" : ""}</b><small>${s.connected ? "Connected" : "Reconnecting..."}</small></div>${mine ? `<button type="button" class="mn-btn mini" data-rename="1" title="Change your name">Rename</button>` : ""}${host && !mine ? `<button type="button" class="mn-btn mini" data-kick="${i}" title="Remove this player from the room">Kick</button>` : ""}`;
     else if (s.kind === "ai") head = `<div class="mn-sname"><b>AI</b><small>${s.level[0]!.toUpperCase()}${s.level.slice(1)}</small></div>${host ? seg(LEVELS, s.level, `data-seat="${i}" data-f="level"`) : ""}`;
     else head = `<div class="mn-sname"><b>Open seat</b><small>Waiting for a player...</small></div>`;
-    const toggleKind = host && s.kind !== "human" ? `<button type="button" class="mn-btn mini" data-seat="${i}" data-kind="${s.kind === "ai" ? "open" : "ai"}">${s.kind === "ai" ? "Make open" : "Make AI"}</button>` : "";
+    const toggleKind = host && (s.kind !== "human" || !s.connected) ? `<button type="button" class="mn-btn mini" data-seat="${i}" data-kind="${s.kind === "ai" || s.kind === "human" ? "open" : "ai"}">${s.kind === "ai" || s.kind === "human" ? "Make open" : "Make AI"}</button>` : "";
     const body = s.kind !== "open" ? `${teamBtn(i, s.team, can)}${commanderChip(s.commander, `data-seat="${i}" data-f="commander"`, can)}` : "";
     return `<div class="mn-seat lob${s.kind === "open" ? " open" : ""}"><i class="mn-dot" style="background:${teamHex(TEAM_COLORS[i % 6]!)}"></i>${head}<span class="mn-sgrow"></span>${body}${toggleKind}</div>`;
   }).join("");
@@ -67,5 +67,14 @@ export function renderLobby(el: HTMLElement, lobby: LobbyState, mySeat: number, 
       if (navigator.clipboard?.writeText) navigator.clipboard.writeText(link).then(done, () => { /* clipboard blocked */ });
     }
     else if (d["start"]) send({ t: "start" });
+    else if (d["kick"]) send({ t: "kick", seat: Number(d["kick"]) });
+    else if (d["rename"]) {
+      const cur = lobby.seats[mySeat]?.name ?? "";
+      const next = window.prompt("Your name", cur)?.trim().slice(0, 16);
+      if (next && next !== cur) {
+        send({ t: "seat", seat: mySeat, set: { name: next } });
+        try { localStorage.setItem("hoj-name", next); } catch { /* storage unavailable */ }
+      }
+    }
   };
 }

@@ -22,6 +22,10 @@ export declare class Room {
     private mems;
     private levels;
     private tokenSeq;
+    /** seats AI filled at start, handed back as open seats on a rematch */
+    private filled;
+    /** after a rematch, clients reload and rejoin, so a dropped human keeps the seat (the host can free it) */
+    private keepSeats;
     constructor(id: string, rand?: () => number);
     get playing(): boolean;
     get connected(): number;
@@ -36,6 +40,8 @@ export declare class Room {
     message(conn: Conn, msg: ClientMsg): void;
     private mapData;
     startGame(): void;
+    /** Reset a finished match to the lobby: same people, same settings, AI fill-ins open again. */
+    private backToLobby;
     /** One 10 Hz step: AI thinks, queued commands apply, everyone gets their own filtered snapshot. */
     tick(): void;
     private broadcastLobby;

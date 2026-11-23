@@ -28,7 +28,8 @@ export function createEndScreen(game: Game): EndScreen {
 
   $("banner").addEventListener("click", (e) => {
     const a = (e.target as HTMLElement).closest("button")?.dataset["a"];
-    if (a === "again" || a === "menu") location.reload();
+    if (a === "again") window.dispatchEvent(new Event("hoj-rematch"));
+    else if (a === "menu") { if (new URLSearchParams(location.search).has("room")) location.href = location.pathname; else location.reload(); }
     else if (a === "view" || a === "fight") {
       if (a === "fight") { const f = game.report?.biggestFight; if (f) { game.camera.x = f.x * TILE; game.camera.y = f.y * TILE; } }
       dismissed = true;

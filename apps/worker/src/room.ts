@@ -29,6 +29,10 @@ export class Room {
   private mems = new Map<number, BotMem>();
   private levels: BotLevel[] = [];
   private tokenSeq = 0;
+  /** seats AI filled at start, handed back as open seats on a rematch */
+  private filled = new Set<number>();
+  /** after a rematch, clients reload and rejoin, so a dropped human keeps the seat (the host can free it) */
+  private keepSeats = false;
 
   constructor(readonly id: string, private rand: () => number = Math.random) {
     this.lobby = { room: id, map: "steppe", ...EVENT_DEFAULTS, hostSeat: 0, seats: [openSeat(), openSeat()], phase: "lobby" };
@@ -42,6 +46,18 @@ export class Room {
   // ---------- connections ----------
   join(conn: Conn, msg: Extract<ClientMsg, { t: "join" }>): void {
     const name = (msg.name || "Player").slice(0, 16);
+    // a finished match nobody is looking at any more becomes a fresh lobby, so the room can be reused
+    if (this.lobby.phase === "ended" && this.conns.size === 0) {
+      this.backToLobby();
+      // nobody is left to claim the other seats, so only the returning player (by token) keeps theirs
+      const mine = msg.token ? this.tokens.get(msg.token) ?? -1 : -1;
+      this.lobby.seats.forEach((st, i) => {
+        if (st.kind !== "human" || st.connected || i === mine) return;
+        st.kind = "open"; st.name = "";
+        this.tokens.forEach((v, k) => { if (v === i) this.tokens.delete(k); });
+        this.tokenOf.delete(i);
+      });
+    }
     let seat = msg.token ? this.tokens.get(msg.token) ?? -1 : -1;
     if (seat >= 0 && this.lobby.seats[seat]?.kind === "human") {
       const old = this.seatConn.get(seat);
@@ -86,7 +102,7 @@ export class Room {
     if (this.seatConn.get(seat) === conn) {
       this.seatConn.delete(seat);
       this.lobby.seats[seat]!.connected = false;
-      if (this.lobby.phase === "lobby") {
+      if (this.lobby.phase === "lobby" && !this.keepSeats) {
         // leaving the lobby frees the seat
         const s = this.lobby.seats[seat]!;
         s.kind = "open"; s.name = "";
@@ -144,11 +160,29 @@ export class Room {
         if (set.commander !== undefined && (set.commander === "" || set.commander === "random" || (ALL_COMMANDER_IDS as readonly string[]).includes(set.commander))) s.commander = set.commander;
         if (set.level !== undefined && BOT_LEVELS.includes(set.level)) s.level = set.level;
         if (set.name !== undefined && s.kind === "human" && mine) s.name = String(set.name).slice(0, 16);
-        if (host && set.kind !== undefined && s.kind !== "human" && (set.kind === "open" || set.kind === "ai")) {
+        if (host && set.kind !== undefined && (s.kind !== "human" || !s.connected) && (set.kind === "open" || set.kind === "ai")) {
           s.kind = set.kind;
           s.name = set.kind === "ai" ? "AI" : "";
+          this.tokens.forEach((v, k) => { if (v === msg.seat) this.tokens.delete(k); });
+          this.tokenOf.delete(msg.seat);
         }
         this.broadcastLobby();
+        return;
+      }
+      case "kick": {
+        const target = this.lobby.seats[msg.seat];
+        if (!host || this.lobby.phase !== "lobby" || !target || target.kind !== "human" || msg.seat === seat) return;
+        const gone = this.seatConn.get(msg.seat);
+        target.kind = "open"; target.name = ""; target.connected = false;
+        this.tokens.forEach((v, k) => { if (v === msg.seat) this.tokens.delete(k); });
+        this.tokenOf.delete(msg.seat);
+        this.seatConn.delete(msg.seat);
+        if (gone) { this.conns.delete(gone); gone.send({ t: "error", message: "The host removed you from the room." }); }
+        this.broadcastLobby();
+        return;
+      }
+      case "rematch": {
+        if (this.lobby.phase === "ended") this.backToLobby();
         return;
       }
       case "start": {
@@ -169,7 +203,9 @@ export class Room {
   startGame(): void {
     const seats = this.lobby.seats;
     // empty seats are filled by AI so the match is always the size the host set up
-    seats.forEach((s) => { if (s.kind === "open") { s.kind = "ai"; s.name = "AI"; } });
+    this.keepSeats = false;
+    this.filled.clear();
+    seats.forEach((s, i) => { if (s.kind === "open") { s.kind = "ai"; s.name = "AI"; this.filled.add(i); } });
     const taken = new Set(seats.map((s) => s.commander).filter((c) => c && c !== "random"));
     const pool = COMMANDER_IDS.filter((c) => !taken.has(c)) as CommanderId[];
     const commanders = seats.map((s) => {
@@ -187,6 +223,18 @@ export class Room {
     this.lobby.phase = "playing";
     for (const [conn, seat] of this.conns) conn.send({ t: "ready", map: this.mapData(), players: seats.length, teams, seat });
     for (const [conn, seat] of this.specs) conn.send({ t: "ready", map: this.mapData(), players: seats.length, teams, seat });
+    this.broadcastLobby();
+  }
+
+  /** Reset a finished match to the lobby: same people, same settings, AI fill-ins open again. */
+  private backToLobby(): void {
+    for (const i of this.filled) { const s = this.lobby.seats[i]; if (s && s.kind === "ai") { s.kind = "open"; s.name = ""; } }
+    this.filled.clear();
+    this.world = null;
+    this.queue = [];
+    this.mems.clear();
+    this.keepSeats = true;
+    this.lobby.phase = "lobby";
     this.broadcastLobby();
   }
 

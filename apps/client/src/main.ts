@@ -89,8 +89,12 @@ if (online) {
   let netSend: (m: ClientMsg) => void = () => {};
   const net = new OnlineNet(online.room, online.name, {
     onMsg: (m: ServerMsg) => {
-      if (m.t === "welcome") { mySeat = m.seat; ui.spectator = m.spectator === true; }
-      else if (m.t === "lobby") { themeMap = m.lobby.map; if (m.lobby.phase === "lobby") renderLobby(picker, m.lobby, mySeat, netSend); }
+      if (m.t === "welcome") { mySeat = m.seat; ui.spectator = m.spectator === true; badge.style.display = ui.spectator ? "block" : "none"; }
+      else if (m.t === "lobby") {
+        themeMap = m.lobby.map;
+        if (m.lobby.phase === "lobby") { if (ready) location.reload(); else renderLobby(picker, m.lobby, mySeat, netSend); } // a rematch: reload into the fresh lobby
+        else if (m.lobby.phase === "ended" && !ready) { picker.style.display = "flex"; picker.innerHTML = `<h2>The match just ended</h2><p>Waiting for a rematch…</p>`; }
+      }
       else if (m.t === "ready") { picker.style.display = "none"; if (ready) startView(fromWireMap(m.map), m.players, m.teams, m.seat); else void game.loadAssets(m.players, "all").then(() => startView(fromWireMap(m.map), m.players, m.teams, m.seat)); }
       else if (m.t === "error") { picker.style.display = "flex"; picker.innerHTML = `<h2>${m.message}</h2><a href="${location.pathname}" class="card start">Back to menu</a>`; net.close(); }
     },
@@ -98,6 +102,8 @@ if (online) {
     onState: (s) => { status.textContent = s === "reconnecting" ? "Connection lost: reconnecting…" : ""; status.style.display = s === "reconnecting" ? "block" : "none"; },
   });
   netSend = (m) => net.send(m);
+  window.addEventListener("hoj-rematch", () => { if (ui.spectator) location.reload(); else net.send({ t: "rematch" }); });
+  const badge = document.getElementById("specbadge")!;
   send = (m) => {
     if (m.t === "cmd") { if (!ui.spectator) net.send({ t: "cmd", cmd: m.cmd }); }
     else if (m.t === "viewer" && ui.spectator) net.send({ t: "watch", seat: m.player });

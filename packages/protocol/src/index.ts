@@ -94,6 +94,10 @@ export type ClientMsg =
   | { t: "config"; map?: string; players?: number; flood?: boolean; storm?: boolean }
   | { t: "seat"; seat: number; set: Partial<Pick<SeatInfo, "kind" | "team" | "commander" | "level" | "name">> }
   | { t: "start" }
+  /** host only, in the lobby: remove another player from their seat */
+  | { t: "kick"; seat: number }
+  /** after the match: everyone back to the lobby for another game */
+  | { t: "rematch" }
   | { t: "cmd"; cmd: Command }
   /** spectators only: whose view to follow (a seat index) */
   | { t: "watch"; seat: number }
