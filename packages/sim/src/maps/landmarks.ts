@@ -157,8 +157,7 @@ export function constantinople(seed: number, players: number): GameMap {
   b.blob(38, 38, 3, 3, T.FOREST, 0.2, 7);
   b.blob(86, 28, 4, 3, T.FOREST, 0.2, 6);
   b.blob(72, 22, 3, 3, T.FOREST, 0.2, 9);
-  b.blob(58, 31, 1.8, 1.8, T.STEPPE, 0.1, 8); // an islet mid-strait with open water on both sides: only boats reach its loot
-  b.point("ruins", 58, 31, false);
+  b.point("ruins", 47, 16); // the monument now stands on the shore of each bank, not out in the strait
   b.point("ruins", 40, 30);
   b.point("ruins", 14, 84);
   b.point("mosque", 44, 46);
