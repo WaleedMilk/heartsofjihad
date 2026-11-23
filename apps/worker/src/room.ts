@@ -1,5 +1,5 @@
 import {
-  ALL_COMMANDER_IDS, BOT_LEVELS, botStep, COMMANDER_IDS, createWorld, endSnapshots, getMapDef, MAPS, newBotMem, snapshotFor, step,
+  ALL_COMMANDER_IDS, BOT_LEVELS, botStep, COMMANDER_IDS, createWorld, endSnapshots, EVENT_DEFAULTS, getMapDef, MAPS, newBotMem, snapshotFor, step,
   type BotLevel, type BotMem, type Command, type CommanderId, type World,
 } from "@hoj/sim";
 import { encodeSnap, toWireMap, type ClientMsg, type LobbyState, type SeatInfo, type ServerMsg } from "@hoj/protocol";
@@ -29,7 +29,7 @@ export class Room {
   private tokenSeq = 0;
 
   constructor(readonly id: string, private rand: () => number = Math.random) {
-    this.lobby = { room: id, map: "steppe", flood: true, storm: true, hostSeat: 0, seats: [openSeat(), openSeat()], phase: "lobby" };
+    this.lobby = { room: id, map: "steppe", ...EVENT_DEFAULTS, hostSeat: 0, seats: [openSeat(), openSeat()], phase: "lobby" };
     this.lobby.seats.forEach((s, i) => (s.team = i));
   }
 

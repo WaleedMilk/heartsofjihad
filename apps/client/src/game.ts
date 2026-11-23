@@ -124,6 +124,10 @@ export class Game {
   /** big one-off effects: incoming missiles, blasts, laser beams */
   private bigFx: Array<{ k: "missile" | "blast" | "laser"; x: number; y: number; x2?: number; y2?: number; t0: number }> = [];
   private shakeUntil = 0;
+  private fogImg: ImageData | null = null;
+  private fordTiles: number[] | null = null;
+  private stormKey = "";
+  private stormCells: Array<{ tx: number; ty: number; edge: number }> = [];
   private toon: Toon | null = null;
   private fallingTrees: Array<{ s: Sprite; t0: number; dir: number }> = [];
   private corpses: Array<{ node: Container; body: Sprite; unit: ToonUnit; team: number; dir: Dir; flip: boolean; t0: number }> = [];
@@ -332,12 +336,15 @@ export class Game {
     // explored memory + fog texture
     const ex = this.explored[this.viewer]!;
     const g = this.fogCanvas.getContext("2d")!;
-    const img = g.createImageData(this.map.w, this.map.h);
+    let img = this.fogImg;
+    if (!img || img.width !== this.map.w || img.height !== this.map.h) { // colour is constant: written once, only alpha changes per snapshot
+      img = this.fogImg = g.createImageData(this.map.w, this.map.h);
+      for (let i = 0; i < ex.length; i++) { img.data[i * 4] = 10; img.data[i * 4 + 1] = 8; img.data[i * 4 + 2] = 14; }
+    }
     for (let i = 0; i < ex.length; i++) {
       const v = (this.vis[i >> 3]! & (1 << (i & 7))) !== 0;
       if (v) ex[i] = 1;
       img.data[i * 4 + 3] = v ? 0 : ex[i] ? 120 : 235;
-      img.data[i * 4] = 10; img.data[i * 4 + 1] = 8; img.data[i * 4 + 2] = 14;
     }
     g.putImageData(img, 0, 0);
     this.fogTex.source.update();
@@ -789,28 +796,34 @@ export class Game {
     const [fp] = this.env.flood;
     const { w } = this.map;
     if (fp === 1) {
-      const pulse = 0.35 + 0.35 * Math.sin(now / 160);
-      for (let i = 0; i < this.tiles.length; i++) {
-        if (this.tiles[i] !== T.FORD) continue;
-        g.rect((i % w) * TILE, Math.floor(i / w) * TILE, TILE, TILE).fill({ color: 0xff5a3c, alpha: pulse * 0.6 });
+      if (!this.fordTiles) { // fords cannot change during the warning, so scan the map once
+        const list: number[] = [];
+        for (let i = 0; i < this.tiles.length; i++) if (this.tiles[i] === T.FORD) list.push(i);
+        this.fordTiles = list;
       }
-    }
+      const pulse = 0.35 + 0.35 * Math.sin(now / 160);
+      for (const i of this.fordTiles) g.rect((i % w) * TILE, Math.floor(i / w) * TILE, TILE, TILE).fill({ color: 0xff5a3c, alpha: pulse * 0.6 });
+    } else this.fordTiles = null;
     const [sp, sx, sy, sr, dx, dy] = this.env.storm;
     if (sp !== 2) return;
-    const x0 = Math.max(0, Math.floor(sx - sr - 1)), x1 = Math.min(w - 1, Math.ceil(sx + sr + 1));
-    const y0 = Math.max(0, Math.floor(sy - sr - 1)), y1 = Math.min(this.map.h - 1, Math.ceil(sy + sr + 1));
     const t = now / 1000;
-    for (let ty = y0; ty <= y1; ty++) {
-      for (let tx = x0; tx <= x1; tx++) {
+    const key = `${sx},${sy},${sr}`;
+    if (key !== this.stormKey) { // the front only moves with each snapshot: find its tiles then, not every frame
+      this.stormKey = key;
+      this.stormCells = [];
+      const x0 = Math.max(0, Math.floor(sx - sr - 1)), x1 = Math.min(w - 1, Math.ceil(sx + sr + 1));
+      const y0 = Math.max(0, Math.floor(sy - sr - 1)), y1 = Math.min(this.map.h - 1, Math.ceil(sy + sr + 1));
+      for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
         const cx = tx + 0.5, cy = ty + 0.5;
-        if (!stormCovers({ x: sx, y: sy, r: sr }, this.map.starts, cx, cy)) continue;
-        const edge = Math.min(1, (sr - Math.hypot(cx - sx, cy - sy)) / 4);
-        const swirl = 0.78 + 0.22 * Math.sin(t * 2.2 + tx * 0.9 + ty * 0.6 + (tx * dx + ty * dy) * 0.5);
-        g.rect(tx * TILE - 0.5, ty * TILE - 0.5, TILE + 1, TILE + 1).fill({ color: 0xc9a266, alpha: 0.74 * edge * swirl });
-        if (((tx * 7 + ty * 13) & 3) === 0) {
-          const o = ((t * 90 + tx * 31 + ty * 17) % 60) - 30;
-          g.moveTo(tx * TILE + 16 + dx * o - dy * 4, ty * TILE + 16 + dy * o + dx * 4).lineTo(tx * TILE + 16 + dx * (o + 22) - dy * 4, ty * TILE + 16 + dy * (o + 22) + dx * 4).stroke({ width: 2, color: 0xf0dcae, alpha: 0.45 * edge });
-        }
+        if (stormCovers({ x: sx, y: sy, r: sr }, this.map.starts, cx, cy)) this.stormCells.push({ tx, ty, edge: Math.min(1, (sr - Math.hypot(cx - sx, cy - sy)) / 4) });
+      }
+    }
+    for (const { tx, ty, edge } of this.stormCells) {
+      const swirl = 0.78 + 0.22 * Math.sin(t * 2.2 + tx * 0.9 + ty * 0.6 + (tx * dx + ty * dy) * 0.5);
+      g.rect(tx * TILE - 0.5, ty * TILE - 0.5, TILE + 1, TILE + 1).fill({ color: 0xc9a266, alpha: 0.74 * edge * swirl });
+      if (((tx * 7 + ty * 13) & 3) === 0) {
+        const o = ((t * 90 + tx * 31 + ty * 17) % 60) - 30;
+        g.moveTo(tx * TILE + 16 + dx * o - dy * 4, ty * TILE + 16 + dy * o + dx * 4).lineTo(tx * TILE + 16 + dx * (o + 22) - dy * 4, ty * TILE + 16 + dy * (o + 22) + dx * 4).stroke({ width: 2, color: 0xf0dcae, alpha: 0.45 * edge });
       }
     }
   }
@@ -973,10 +986,13 @@ export class Game {
 
     // fire on tiles
     const { w } = this.map;
+    const sw = this.app.screen.width, sh = this.app.screen.height;
     for (const i of this.fireTiles) {
       const tx = i % w, ty = (i / w) | 0;
       const code = this.tiles[i]!;
       const cx = (tx + 0.5) * TILE, cy = (ty + 0.7) * TILE;
+      const sp = this.camera.toScreen(cx, cy); // off-screen fire is not drawn
+      if (sp.x < -90 || sp.y < -140 || sp.x > sw + 90 || sp.y > sh + 90) continue;
       if (code === T.SMOLDER) {
         for (let k = 0; k < 3; k++) {
           const ph = ((now / 1400 + hash01(i, k)) % 1);

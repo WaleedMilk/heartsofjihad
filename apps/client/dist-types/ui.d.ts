@@ -34,6 +34,9 @@ export declare class UI {
     private lastFacing;
     private drag;
     private shiftCmd;
+    /** touch: active fingers by pointer id, and the single-finger tap/pan in progress */
+    private fingers;
+    private tap;
     private lastClick;
     private rdrag;
     private held;
@@ -65,6 +68,10 @@ export declare class UI {
     private updateHover;
     cancelMode(): void;
     private bindInput;
+    private commitRoad;
+    private touchDown;
+    private touchMove;
+    private touchUp;
     private finishSelect;
     private placeBuilding;
     private paintRoad;

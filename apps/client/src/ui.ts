@@ -21,6 +21,9 @@ export class UI {
   private lastFacing = { x: 0, y: 1 };
   private drag: { sx: number; sy: number; cx: number; cy: number } | null = null;
   private shiftCmd = false;
+  /** touch: active fingers by pointer id, and the single-finger tap/pan in progress */
+  private fingers = new Map<number, { x: number; y: number }>();
+  private tap: { sx: number; sy: number; moved: boolean } | null = null;
   private lastClick = { t: 0, id: 0 };
   private rdrag: { sx: number; sy: number; cx: number; cy: number } | null = null;
   private held = new Set<string>();
@@ -186,6 +189,7 @@ export class UI {
     canvas.addEventListener("pointerdown", (e) => {
       const p = this.local(e);
       canvas.setPointerCapture(e.pointerId);
+      if (e.pointerType === "touch") { this.touchDown(e, p); return; }
       if (e.button === 2) {
         if (this.mode.t !== "none") { this.cancelMode(); return; }
         this.rdrag = { sx: p.x, sy: p.y, cx: p.x, cy: p.y };
@@ -202,6 +206,7 @@ export class UI {
     });
     canvas.addEventListener("pointermove", (e) => {
       const p = this.local(e);
+      if (e.pointerType === "touch") { this.touchMove(e, p); return; }
       this.cursor = { x: e.clientX, y: e.clientY };
       this.lastMoveAt = performance.now();
       const W = window.innerWidth, H = window.innerHeight, ex = e.clientX, ey = e.clientY;
@@ -218,13 +223,8 @@ export class UI {
     });
     canvas.addEventListener("pointerup", (e) => {
       const p = this.local(e);
-      if (e.button === 0 && this.mode.t === "road" && this.mode.painting) {
-        const tiles = [...this.mode.tiles].flatMap((i) => [i % g.map.w, (i / g.map.w) | 0]);
-        const ids = g.selectedUnits().filter((u) => u.kind === "settler").map((u) => u.id);
-        if (tiles.length && ids.length) this.cmd({ t: "road", owner: this.me(), ids, tiles });
-        this.cancelMode();
-        return;
-      }
+      if (e.pointerType === "touch") { this.touchUp(e, p); return; }
+      if (e.button === 0 && this.mode.t === "road" && this.mode.painting) { this.commitRoad(); return; }
       if (e.button === 0 && this.drag) {
         const d = this.drag;
         this.drag = null;
@@ -236,6 +236,7 @@ export class UI {
         this.rightClick(d.sx, d.sy, { ...d, cx: p.x, cy: p.y });
       }
     });
+    canvas.addEventListener("pointercancel", (e) => { this.fingers.delete(e.pointerId); this.tap = null; });
     canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
       const p = this.local(e);
@@ -276,6 +277,67 @@ export class UI {
     });
     window.addEventListener("keyup", (e) => this.held.delete(e.key.toLowerCase()));
     window.addEventListener("blur", () => this.held.clear());
+  }
+
+  private commitRoad(): void {
+    const g = this.game;
+    if (this.mode.t !== "road") return;
+    const tiles = [...this.mode.tiles].flatMap((i) => [i % g.map.w, (i / g.map.w) | 0]);
+    const ids = g.selectedUnits().filter((u) => u.kind === "settler").map((u) => u.id);
+    if (tiles.length && ids.length) this.cmd({ t: "road", owner: this.me(), ids, tiles });
+    this.cancelMode();
+  }
+
+  // ---------- touch: tap = click (select, or command when units are selected), drag pans, pinch zooms ----------
+  private touchDown(e: PointerEvent, p: { x: number; y: number }): void {
+    this.fingers.set(e.pointerId, p);
+    if (this.fingers.size > 1) { this.tap = null; return; } // second finger: pinch, not a tap
+    this.tap = { sx: p.x, sy: p.y, moved: false };
+    const m = this.mode;
+    if (m.t === "road") { m.painting = true; this.paintRoad(p.x, p.y); }
+    if (m.t === "build") { const { tx, ty } = this.game.worldToTile(p.x, p.y); const a = anchorFor(m.kind, tx, ty); this.game.ghost = { kind: m.kind, tx: a.x, ty: a.y, ok: this.game.placeOk(m.kind, a.x, a.y) }; }
+  }
+  private touchMove(e: PointerEvent, p: { x: number; y: number }): void {
+    const prev = this.fingers.get(e.pointerId);
+    if (!prev) return;
+    this.fingers.set(e.pointerId, p);
+    if (this.fingers.size >= 2) {
+      const other = [...this.fingers.entries()].find(([id]) => id !== e.pointerId)![1];
+      this.zoomAnchor = { x: (p.x + other.x) / 2, y: (p.y + other.y) / 2 };
+      const delta = Math.hypot(p.x - other.x, p.y - other.y) - Math.hypot(prev.x - other.x, prev.y - other.y);
+      this.zoomGoal = Math.max(-1.2, Math.min(1.2, this.zoomGoal + delta * 0.006));
+      return;
+    }
+    if (!this.tap) return;
+    if (!this.tap.moved && Math.hypot(p.x - this.tap.sx, p.y - this.tap.sy) < 10) return;
+    this.tap.moved = true;
+    if (this.mode.t === "road") { this.paintRoad(p.x, p.y); return; }
+    if (this.mode.t === "build") { // dragging while placing moves the ghost
+      const { tx, ty } = this.game.worldToTile(p.x, p.y); const a = anchorFor(this.mode.kind, tx, ty);
+      this.game.ghost = { kind: this.mode.kind, tx: a.x, ty: a.y, ok: this.game.placeOk(this.mode.kind, a.x, a.y) };
+      return;
+    }
+    this.game.camera.pan(p.x - prev.x, p.y - prev.y);
+  }
+  private touchUp(e: PointerEvent, p: { x: number; y: number }): void {
+    this.fingers.delete(e.pointerId);
+    const t = this.tap;
+    this.tap = null;
+    if (!t) return;
+    const g = this.game;
+    if (this.mode.t === "build") { this.placeBuilding(p.x, p.y, false); return; }
+    if (this.mode.t === "road") { this.commitRoad(); return; }
+    if (t.moved) return;
+    if (this.mode.t === "torch") { this.torchAt(p.x, p.y); return; }
+    if (this.mode.t === "ability") { this.castAt(p.x, p.y); return; }
+    if (this.mode.t === "attack") { this.attackAt(p.x, p.y); return; }
+    const { tx, ty } = g.worldToTile(p.x, p.y);
+    const own = g.pickUnit(p.x, p.y, true);
+    const ownBuilding = g.buildingAtTile(tx, ty);
+    const onOwn = !!own || (!!ownBuilding && g.isMine(ownBuilding.owner));
+    // units selected and the tap is on the world, an enemy or a resource: it is an order
+    if (g.selectedUnits().length > 0 && !onOwn) { this.rightClick(p.x, p.y, { sx: p.x, sy: p.y, cx: p.x, cy: p.y }); return; }
+    this.finishSelect({ sx: p.x, sy: p.y }, p, false);
   }
 
   private finishSelect(d: { sx: number; sy: number }, p: { x: number; y: number }, shift: boolean): void {

@@ -19,6 +19,11 @@ export const MATCH = {
 /** "Biggest fight" stat: deaths within this many ticks and tiles of each other. */
 export const FIGHT = { windowTicks: 150, radius: 12 } as const;
 
+/** Map events are on unless a match is set up without them. */
+export const EVENT_DEFAULTS: { flood: boolean; storm: boolean } = { flood: true, storm: true };
+/** "Most valuable commander" score weights. */
+export const MVP_WEIGHTS = { kill: 2, commanderKill: 10, lost: -0.5 } as const;
+
 export const EVENTS = {
   flood: {
     earliestSec: 8 * 60,

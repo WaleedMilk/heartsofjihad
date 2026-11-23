@@ -149,6 +149,10 @@ export declare class Game {
     /** big one-off effects: incoming missiles, blasts, laser beams */
     private bigFx;
     private shakeUntil;
+    private fogImg;
+    private fordTiles;
+    private stormKey;
+    private stormCells;
     private toon;
     private fallingTrees;
     private corpses;

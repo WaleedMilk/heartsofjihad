@@ -10,6 +10,7 @@ const $ = (id: string): HTMLElement => document.getElementById(id)!;
 const HELP = `<h4>Controls</h4>
 <b>Drag</b> select &middot; <b>double-click</b> all of a kind &middot; <b>Ctrl/Cmd+click</b> add<br>
 <b>Right-click</b> or <b>Shift+click</b> move / attack / gather (drag sets facing)<br>
+<b>Touch:</b> tap selects, or orders your selection; drag pans; pinch zooms<br>
 <b>E</b> soldiers &middot; <b>V</b> settlers &middot; <b>I</b> idle settlers &middot; <b>Ctrl+A</b> all<br>
 <b>Ctrl+1..9</b> set group &middot; <b>1..9</b> recall (twice: look at it)<br>
 <b>C</b> attack-move &middot; <b>X</b> stop &middot; <b>F</b> torch &middot; <b>Q</b> ability &middot; <b>Z</b> formation<br>
@@ -259,7 +260,9 @@ export class Hud {
     const b = g.selectedBuilding !== null ? g.buildings.get(g.selectedBuilding) : null;
     const gold = g.res[g.viewer * 2] ?? 0, wood = g.res[g.viewer * 2 + 1] ?? 0;
     if (ui.panelSig === "") { this.sig = ""; ui.panelSig = "x"; }
-    const sig = JSON.stringify([sel.map((u) => [u.id, Math.ceil((u.hp / maxHp(u)) * 12), u.hero ? Math.ceil(u.cd) : 0]), b?.id, b?.qLen, b ? b.flags : 0, ui.mode.t, ui.mode.t === "build" ? ui.mode.kind : "", ui.formation, Math.floor(gold / 10), Math.floor(wood / 10)]);
+    let sig = "";
+    for (const u of sel) sig += `${u.id},${Math.ceil((u.hp / maxHp(u)) * 12)},${u.hero ? Math.ceil(u.cd) : 0};`;
+    sig += `|${b?.id}|${b?.qLen}|${b ? b.flags : 0}|${ui.mode.t}|${ui.mode.t === "build" ? ui.mode.kind : ""}|${ui.formation}|${Math.floor(gold / 10)}|${Math.floor(wood / 10)}`;
     const el = $("panel");
     if (sig !== this.sig) {
       this.sig = sig;

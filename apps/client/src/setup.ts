@@ -1,4 +1,4 @@
-import { BOT_LEVELS, COMMANDER_IDS, MAPS, type BotLevel, type CommanderId } from "@hoj/sim";
+import { BOT_LEVELS, COMMANDER_IDS, EVENT_DEFAULTS, MAPS, type BotLevel, type CommanderId } from "@hoj/sim";
 import { pickable } from "./unlocks";
 import { VERSION } from "./version";
 import { ICON, STAR } from "./menus/icons";
@@ -39,7 +39,7 @@ export function runSetup(initial: { map: string; players: number }): Promise<Gam
   const savedName = (() => { try { return localStorage.getItem("hoj-name") ?? ""; } catch { return ""; } })();
   const record = (() => { try { return { wins: 0, losses: 0, draws: 0, ...(JSON.parse(localStorage.getItem("hoj-record") ?? "{}") as object) }; } catch { return { wins: 0, losses: 0, draws: 0 }; } })();
   const el = document.getElementById("picker")!;
-  const st = { view: "title" as View, map: initial.map, players: initial.players, flood: true, storm: true, levels: ["normal", "normal", "normal", "normal", "normal", "normal"] as BotLevel[], hero: ["random", "random", "random", "random", "random", "random"] as string[] };
+  const st = { view: "title" as View, map: initial.map, players: initial.players, ...EVENT_DEFAULTS, levels: ["normal", "normal", "normal", "normal", "normal", "normal"] as BotLevel[], hero: ["random", "random", "random", "random", "random", "random"] as string[] };
   const clamp = (): void => {
     const m = MAPS.find((x) => x.id === st.map) ?? MAPS[0]!;
     st.players = Math.min(m.maxPlayers, Math.max(m.minPlayers, st.players));
@@ -110,7 +110,7 @@ export function runSetup(initial: { map: string; players: number }): Promise<Gam
         let room = (document.getElementById("oroom") as HTMLInputElement).value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
         if (room.length < 4) room = Array.from({ length: 5 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
         try { localStorage.setItem("hoj-name", name); } catch { /* ignore */ }
-        finish({ online: { room, name }, map: st.map, players: st.players, levels: [], commanders: [], flood: true, storm: true });
+        finish({ online: { room, name }, map: st.map, players: st.players, levels: [], commanders: [], ...EVENT_DEFAULTS });
       }
       else if (d["tutorial"]) finish({ map: "steppe", players: 2, levels: ["easy", "easy"], commanders: [null, null], flood: false, storm: false, tutorial: true });
       else if (d["start"]) {

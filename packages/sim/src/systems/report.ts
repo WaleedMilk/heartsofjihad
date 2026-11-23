@@ -1,3 +1,4 @@
+import { MVP_WEIGHTS } from "../data/world";
 import type { World } from "../types";
 
 export interface Award { id: string; title: string; player: number; value: number }
@@ -9,7 +10,7 @@ export interface MatchReport {
 }
 
 const AWARDS: Array<{ id: string; title: string; pick: (s: MatchReport["players"][number]) => number }> = [
-  { id: "mvp", title: "Most valuable commander", pick: (s) => s.kills * 2 + s.commanderKills * 10 - s.lost * 0.5 },
+  { id: "mvp", title: "Most valuable commander", pick: (s) => s.kills * MVP_WEIGHTS.kill + s.commanderKills * MVP_WEIGHTS.commanderKill + s.lost * MVP_WEIGHTS.lost },
   { id: "slayer", title: "Commander slayer", pick: (s) => s.commanderKills },
   { id: "arsonist", title: "Burned the most forest", pick: (s) => s.treesBurned },
   { id: "bridge", title: "Bridge burner", pick: (s) => s.bridgesBurned },
