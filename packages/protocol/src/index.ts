@@ -107,7 +107,7 @@ export type ServerMsg =
   /** `spectator`: no seat (seat is the player whose view you follow); you can watch but not command */
   | { t: "welcome"; seat: number; token: string; spectator?: boolean }
   | { t: "lobby"; lobby: LobbyState }
-  | { t: "ready"; map: WireMap; players: number; teams: number[]; seat: number }
+  | { t: "ready"; map: WireMap; players: number; teams: number[]; seat: number; /** built road tile indices, so a reconnecting or late client matches the world */ roads?: number[] }
   | { t: "pong"; ts: number }
   | { t: "error"; message: string };
 // snapshots travel as binary frames (encodeSnap / decodeSnap), not as ServerMsg

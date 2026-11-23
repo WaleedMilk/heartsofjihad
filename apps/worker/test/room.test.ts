@@ -249,3 +249,62 @@ describe("names and kicking", () => {
     expect(c.last("welcome")).toMatchObject({ seat: 1 });
   });
 });
+
+describe("surviving a restart", () => {
+  const roundTrip = (room: Room): Room => {
+    const fresh = new Room("ABCD", seq());
+    expect(fresh.restore(structuredClone(room.save()))).toBe(true);
+    return fresh;
+  };
+  it("a running match comes back after a restart, players reconnect by token and play on", () => {
+    const { room, a, b } = mk();
+    room.message(a, { t: "start" });
+    for (let i = 0; i < 40; i++) room.tick();
+    const tokenB = b.last("welcome")!.token;
+    const back = roundTrip(room);
+    expect(back.playing).toBe(true);
+    expect(back.world!.tick).toBe(room.world!.tick);
+    const b2 = new Fake();
+    back.join(b2, { t: "join", name: "Bilal", token: tokenB });
+    expect(b2.last("welcome")).toMatchObject({ seat: 1 });
+    expect(b2.last("ready")).toBeDefined();
+    back.tick();
+    expect(b2.snaps.length).toBe(1);
+    expect(back.world!.tick).toBe(room.world!.tick + 1);
+  });
+  it("a save from another version is dropped, not loaded", () => {
+    const { room } = mk();
+    const save = structuredClone(room.save());
+    save.v = 999;
+    expect(new Room("ABCD", seq()).restore(save)).toBe(false);
+    expect(new Room("ABCD", seq()).restore(undefined)).toBe(false);
+  });
+  it("a tick that throws sends the room back to the lobby instead of crashing it", () => {
+    const { room, a } = mk();
+    room.message(a, { t: "start" });
+    (room.world as unknown as { units: unknown }).units = null;
+    const err = console.error;
+    console.error = () => {};
+    room.tick();
+    console.error = err;
+    expect(room.lobby.phase).toBe("lobby");
+    expect(room.world).toBeNull();
+  });
+});
+
+describe("reconnecting mid-match", () => {
+  it("a dropped player's match carries on for the others, and on return they get the roads they missed", () => {
+    const { room, a, b } = mk();
+    room.message(a, { t: "start" });
+    const tokenB = b.last("welcome")!.token;
+    room.world!.map.road[100] = 1;
+    room.disconnect(b);
+    for (let i = 0; i < 20; i++) room.tick();
+    expect(room.world!.tick).toBe(20);
+    expect(a.snaps.length).toBe(20);
+    expect(room.lobby.phase).toBe("playing");
+    const b2 = new Fake();
+    room.join(b2, { t: "join", name: "Bilal", token: tokenB });
+    expect(b2.last("ready")!.roads).toContain(100);
+  });
+});

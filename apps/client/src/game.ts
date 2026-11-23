@@ -252,8 +252,10 @@ export class Game {
   }
 
   /** After a reconnect the server sends the current map: apply any terrain changes we missed. */
-  resync(tiles: Uint8Array): void {
+  /** Catch up after a reconnect or a late join: terrain and roads changed while we were not listening. */
+  resync(tiles: Uint8Array, roads: number[] = []): void {
     let changed = false;
+    for (const i of roads) if (!this.road[i]) { this.road[i] = 1; this.decalTiles.add(i); changed = true; }
     for (let i = 0; i < tiles.length; i++) if (this.tiles[i] !== tiles[i]) { this.setTile(i, tiles[i]!); changed = true; }
     if (changed) this.drawDecals();
   }

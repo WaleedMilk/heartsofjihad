@@ -1,11 +1,31 @@
 import {
-  ALL_COMMANDER_IDS, BOT_LEVELS, botStep, COMMANDER_IDS, createWorld, endSnapshots, EVENT_DEFAULTS, getMapDef, MAPS, newBotMem, snapshotFor, step,
-  type BotLevel, type BotMem, type Command, type CommanderId, type World,
+  ALL_COMMANDER_IDS, BOT_LEVELS, botStep, COMMANDER_IDS, createWorld, endSnapshots, EVENT_DEFAULTS, exportWorld, getMapDef, importWorld, MAPS, newBotMem, snapshotFor, step,
+  type BotLevel, type BotMem, type Command, type CommanderId, type World, type WorldSave,
 } from "@hoj/sim";
 import { encodeSnap, toWireMap, type ClientMsg, type LobbyState, type SeatInfo, type ServerMsg } from "@hoj/protocol";
 
 /** A connected player's socket, abstracted so the room logic runs (and is tested) without Cloudflare. */
 export interface Conn { send(msg: ServerMsg | ArrayBuffer): void }
+
+/**
+ * Bump when the saved shape (lobby, world, bot memory) changes incompatibly. A save from another version is dropped
+ * instead of loaded, so a deploy can never crash a room on state it no longer understands.
+ */
+export const SAVE_VERSION = 1;
+
+/** Everything a Durable Object needs to bring a room back after a restart or deploy (sockets are not part of it). */
+export interface RoomSave {
+  v: number;
+  lobby: LobbyState;
+  tokens: Array<[string, number]>;
+  tokenOf: Array<[number, string]>;
+  tokenSeq: number;
+  filled: number[];
+  keepSeats: boolean;
+  levels: BotLevel[];
+  mems: Array<[number, BotMem]>;
+  world: WorldSave | null;
+}
 
 const MAX_SEATS = 6;
 const MAX_CMDS_PER_TICK = 120;
@@ -43,6 +63,37 @@ export class Room {
   get connected(): number { return this.conns.size; }
   get spectators(): number { return this.specs.size; }
 
+  // ---------- persistence ----------
+  save(): RoomSave {
+    return {
+      v: SAVE_VERSION, lobby: this.lobby, tokens: [...this.tokens], tokenOf: [...this.tokenOf], tokenSeq: this.tokenSeq, filled: [...this.filled],
+      keepSeats: this.keepSeats, levels: this.levels, mems: [...this.mems], world: this.world ? exportWorld(this.world) : null,
+    };
+  }
+
+  /** Load a save into an empty room. Returns false (and leaves the room fresh) when it is from another version or unusable. */
+  restore(s: RoomSave | undefined): boolean {
+    try {
+      if (!s || s.v !== SAVE_VERSION || s.lobby.room !== this.id) return false;
+      const world = s.world ? importWorld(s.world) : null;
+      if (s.lobby.phase !== "lobby" && !world) return false;
+      this.lobby = s.lobby;
+      this.lobby.seats.forEach((st) => { st.connected = false; }); // the sockets died with the old process; players reconnect by token
+      this.tokens = new Map(s.tokens);
+      this.tokenOf = new Map(s.tokenOf);
+      this.tokenSeq = s.tokenSeq;
+      this.filled = new Set(s.filled);
+      this.keepSeats = s.keepSeats;
+      this.levels = s.levels;
+      this.mems = new Map(s.mems);
+      this.world = world;
+      return true;
+    } catch (err) {
+      console.error("room restore failed, starting fresh", err);
+      return false;
+    }
+  }
+
   // ---------- connections ----------
   join(conn: Conn, msg: Extract<ClientMsg, { t: "join" }>): void {
     const name = (msg.name || "Player").slice(0, 16);
@@ -79,7 +130,7 @@ export class Room {
     this.seatConn.set(seat, conn);
     if (this.lobby.seats[this.lobby.hostSeat]?.kind !== "human" || !this.lobby.seats[this.lobby.hostSeat]!.connected) this.lobby.hostSeat = seat;
     conn.send({ t: "welcome", seat, token: this.tokenOf.get(seat)! });
-    if (this.playing && this.world) conn.send({ t: "ready", map: this.mapData(), players: this.world.players, teams: this.world.ps.map((p) => p.team), seat });
+    if (this.playing && this.world) conn.send({ t: "ready", map: this.mapData(), players: this.world.players, teams: this.world.ps.map((p) => p.team), seat, roads: this.roadTiles() });
     this.broadcastLobby();
   }
   private tokenOf = new Map<number, string>();
@@ -90,7 +141,7 @@ export class Room {
     const follow = this.lobby.seats[host]?.kind === "human" ? host : 0;
     this.specs.set(conn, follow);
     conn.send({ t: "welcome", seat: follow, token: "", spectator: true });
-    if (this.playing && this.world) conn.send({ t: "ready", map: this.mapData(), players: this.world.players, teams: this.world.ps.map((p) => p.team), seat: follow });
+    if (this.playing && this.world) conn.send({ t: "ready", map: this.mapData(), players: this.world.players, teams: this.world.ps.map((p) => p.team), seat: follow, roads: this.roadTiles() });
     conn.send({ t: "lobby", lobby: this.lobby });
   }
 
@@ -195,6 +246,11 @@ export class Room {
   }
 
   // ---------- the match ----------
+  private roadTiles(): number[] {
+    const out: number[] = [];
+    this.world!.map.road.forEach((v, i) => { if (v) out.push(i); });
+    return out;
+  }
   private mapData() {
     const m = this.world!.map;
     return toWireMap({ w: m.w, h: m.h, tiles: m.tiles, starts: m.starts, gold: m.gold, seed: m.seed });
@@ -221,8 +277,8 @@ export class Room {
     this.mems.clear();
     this.queue = [];
     this.lobby.phase = "playing";
-    for (const [conn, seat] of this.conns) conn.send({ t: "ready", map: this.mapData(), players: seats.length, teams, seat });
-    for (const [conn, seat] of this.specs) conn.send({ t: "ready", map: this.mapData(), players: seats.length, teams, seat });
+    for (const [conn, seat] of this.conns) conn.send({ t: "ready", map: this.mapData(), players: seats.length, teams, seat, roads: this.roadTiles() });
+    for (const [conn, seat] of this.specs) conn.send({ t: "ready", map: this.mapData(), players: seats.length, teams, seat, roads: this.roadTiles() });
     this.broadcastLobby();
   }
 
@@ -242,6 +298,14 @@ export class Room {
   tick(): void {
     const w = this.world;
     if (!w || this.lobby.phase !== "playing") return;
+    try { this.stepMatch(w); } catch (err) {
+      // a bug must not take the whole room down mid-game: log it and put everyone back in the lobby
+      console.error("tick failed, ending the match", err);
+      this.backToLobby();
+    }
+  }
+
+  private stepMatch(w: World): void {
     const cmds: Command[] = [];
     this.lobby.seats.forEach((s, i) => {
       if (s.kind === "ai") {

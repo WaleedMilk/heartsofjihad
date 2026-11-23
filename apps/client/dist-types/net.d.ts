@@ -14,6 +14,9 @@ export declare class OnlineNet {
     private closed;
     private tries;
     private pingT;
+    /** last time anything arrived: a socket that goes quiet (phone changed network, wifi dropped) is replaced rather than waited on */
+    private lastRx;
+    private watchT;
     rtt: number;
     constructor(room: string, name: string, h: NetHandlers);
     private get tokenKey();

@@ -170,7 +170,8 @@ export declare class Game {
     };
     goHome(): void;
     /** After a reconnect the server sends the current map: apply any terrain changes we missed. */
-    resync(tiles: Uint8Array): void;
+    /** Catch up after a reconnect or a late join: terrain and roads changed while we were not listening. */
+    resync(tiles: Uint8Array, roads?: number[]): void;
     setViewer(p: number): void;
     /** 0..1 loudness of something happening at a tile, by distance from where the camera is looking. */
     private near;

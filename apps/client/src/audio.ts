@@ -69,7 +69,7 @@ class AudioEngine {
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -14; comp.knee.value = 8; comp.ratio.value = 14; comp.attack.value = 0.003; comp.release.value = 0.2;
       const trim = ctx.createGain();
-      trim.gain.value = 0.8;
+      trim.gain.value = 0.7;
       this.sfxBus.connect(this.out);
       this.musicBus.connect(this.out);
       this.out.connect(comp); comp.connect(trim); trim.connect(ctx.destination);

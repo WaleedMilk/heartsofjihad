@@ -19,3 +19,4 @@ export * from "./systems/events";
 export * from "./systems/report";
 export * from "./bots/bot";
 export * from "./data/bots";
+export * from "./persist";

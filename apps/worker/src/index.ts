@@ -1,6 +1,6 @@
 /// <reference types="@cloudflare/workers-types" />
 import type { ClientMsg } from "@hoj/protocol";
-import { Room, type Conn } from "./room";
+import { Room, type Conn, type RoomSave } from "./room";
 
 export interface Env {
   ROOM: DurableObjectNamespace;
@@ -12,8 +12,22 @@ export class RoomDO {
   private room: Room;
   private timer: ReturnType<typeof setInterval> | undefined;
 
-  constructor(state: DurableObjectState, _env: Env) {
+  private ticks = 0;
+  /** last time each socket said anything (clients ping every 3 s); a silent one is a dead connection that never closed */
+  private heard = new Map<Conn, number>();
+  private sockets = new Map<Conn, WebSocket>();
+
+  constructor(private state: DurableObjectState, _env: Env) {
     this.room = new Room(state.id.name ?? "room");
+    // a deploy or eviction restarts this object; bring the lobby and any running match back from storage
+    void state.blockConcurrencyWhile(async () => {
+      try { this.room.restore(await state.storage.get<RoomSave>("room")); } catch (err) { console.error("loading saved room failed", err); }
+    });
+  }
+
+  /** Write the room to storage. Commands are skipped (too frequent); the periodic save in the tick covers the match itself. */
+  private persist(): void {
+    this.state.storage.put("room", this.room.save()).catch((err) => console.error("saving room failed", err));
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -22,24 +36,34 @@ export class RoomDO {
     const client = pair[0], server = pair[1];
     server.accept();
     const conn: Conn = { send: (m) => { try { server.send(m instanceof ArrayBuffer ? m : JSON.stringify(m)); } catch { /* socket already closed */ } } };
+    this.sockets.set(conn, server);
+    this.heard.set(conn, Date.now());
     server.addEventListener("message", (ev) => {
+      this.heard.set(conn, Date.now());
       if (typeof ev.data !== "string" || ev.data.length > 20000) return;
       let msg: ClientMsg;
       try { msg = JSON.parse(ev.data) as ClientMsg; } catch { return; }
       if (msg.t === "join") this.room.join(conn, msg);
       else this.room.message(conn, msg);
+      if (msg.t !== "cmd" && msg.t !== "ping") this.persist();
       this.ensureTimer();
     });
-    const gone = (): void => { this.room.disconnect(conn); this.ensureTimer(); };
+    const gone = (): void => { this.heard.delete(conn); this.sockets.delete(conn); this.room.disconnect(conn); this.persist(); this.ensureTimer(); };
     server.addEventListener("close", gone);
     server.addEventListener("error", gone);
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  /** Close sockets that have been silent for 30 s so their seat shows as reconnecting and the player can rejoin; the match goes on. */
+  private dropSilent(): void {
+    const now = Date.now();
+    for (const [conn, t] of this.heard) if (now - t > 30000) { try { this.sockets.get(conn)?.close(1001, "idle"); } catch { /* already gone */ } }
+  }
+
   /** The 10 Hz loop runs only while a match is live; an empty room stops it so the object can be evicted. */
   private ensureTimer(): void {
     const live = this.room.playing && this.room.connected > 0;
-    if (live && !this.timer) this.timer = setInterval(() => this.room.tick(), 100);
+    if (live && !this.timer) this.timer = setInterval(() => { this.room.tick(); if (++this.ticks % 50 === 0 || !this.room.playing) this.persist(); if (this.ticks % 50 === 0) this.dropSilent(); }, 100);
     else if (!live && this.timer) { clearInterval(this.timer); this.timer = undefined; }
   }
 }

@@ -12,6 +12,8 @@ Browser RTS for friends, hosted on Cloudflare. Light economy (gold/wood), 4 unit
 - `pnpm sim-run [seeds] [players] [map]` — headless bot-vs-bot batches (winner, length, kills, wood/gold)
 - `pnpm deploy` — build + `wrangler deploy` (user runs `wrangler login` themselves). Production URL is https://cordobatech.ca/war (Worker route in `apps/worker/wrangler.toml`). The client builds with base `/war/` into `apps/client/dist/war/` so static files are served straight from the asset store without invoking the Worker (they don't count against the free request limit); the Worker only handles `/war/ws/<room>` WebSockets and fallbacks. Don't re-add `run_worker_first`. Dev stays at the root; never hard-code root-absolute asset URLs, use `import.meta.env.BASE_URL`.
 
+- Live rooms survive deploys: `RoomDO` saves the room (lobby, tokens, world via `exportWorld`) to Durable Object storage every 5 s and on lobby changes, and restores it on restart. **Bump `SAVE_VERSION` in `apps/worker/src/room.ts` whenever the `World`, `BotMem` or `LobbyState` shape changes**; a save from another version is dropped (room restarts at the lobby) rather than loaded. A throwing tick returns the room to the lobby instead of crashing it.
+
 ## Layout
 `packages/sim` pure sim (`src/systems/*` one system per file: movement, combat, economy, fire, vision, orders, victory; `src/maps/` selectable maps; `src/bots/`) · `packages/protocol` shared messages · `apps/client` Vite+PixiJS v8 (`game.ts` scene, `ui.ts` HUD+input, `art.ts` procedural trees/peaks, `terrainRender.ts` ground bake, `sim.worker.ts` local sim) · `apps/worker` Worker + RoomDO (M5) · `tools/assets` sprite pipeline (model kit in `src/model/`, auto-discovers `src/models/*.ts`; old flat 2D assets archived in `src/legacy/`).
 
