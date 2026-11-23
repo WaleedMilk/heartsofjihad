@@ -448,7 +448,10 @@ export class UI {
     const a = COMMANDERS[ALL_COMMANDER_IDS[h.hero - 1]!].ability;
     const p = g.toGround(sx, sy);
     const base = { t: "ability" as const, owner: this.me(), id: h.id };
-    if (a.target === "ground") this.cmd({ ...base, x: p.x / TILE, y: p.y / TILE });
+    if (a.target === "ground") {
+      if (a.range > 0 && Math.hypot(p.x / TILE - h.cx, p.y / TILE - h.cy) > a.range) { this.toast(`Out of range: ${a.name} reaches ${a.range} tiles from your commander`); return; }
+      this.cmd({ ...base, x: p.x / TILE, y: p.y / TILE });
+    }
     else if (a.target === "building") {
       const { tx, ty } = g.worldToTile(sx, sy);
       const b = g.buildingAtTile(tx, ty);

@@ -44,6 +44,7 @@ export declare class Room {
     private mems;
     private levels;
     private tokenSeq;
+    private failures;
     /** seats AI filled at start, handed back as open seats on a rematch */
     private filled;
     /** when each dropped human's socket went away; a seat is held for GRACE_MS so a page refresh gets it (and the host role) back */

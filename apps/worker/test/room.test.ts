@@ -318,13 +318,21 @@ describe("surviving a restart", () => {
     expect(new Room("ABCD", seq()).restore(save)).toBe(false);
     expect(new Room("ABCD", seq()).restore(undefined)).toBe(false);
   });
-  it("a tick that throws sends the room back to the lobby instead of crashing it", () => {
+  it("a tick that throws does not end the match; only a world that stays broken does", () => {
     const { room, a } = mk();
     room.message(a, { t: "start" });
-    (room.world as unknown as { units: unknown }).units = null;
+    const w = room.world!;
+    const units = w.units;
+    (w as unknown as { units: unknown }).units = null;
     const err = console.error;
     console.error = () => {};
     room.tick();
+    expect(room.lobby.phase).toBe("playing"); // one failure: carry on
+    (w as unknown as { units: unknown }).units = units;
+    room.tick();
+    expect(room.lobby.phase).toBe("playing");
+    (w as unknown as { units: unknown }).units = null;
+    for (let i = 0; i < 100; i++) room.tick();
     console.error = err;
     expect(room.lobby.phase).toBe("lobby");
     expect(room.world).toBeNull();

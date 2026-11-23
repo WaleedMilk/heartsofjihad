@@ -54,10 +54,10 @@ export class RoomDO {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  /** Close sockets that have been silent for 30 s so their seat shows as reconnecting and the player can rejoin; the match goes on. */
+  /** Close sockets that have been silent for 2 min so their seat shows as reconnecting and the player can rejoin; the match goes on. */
   private dropSilent(): void {
     const now = Date.now();
-    for (const [conn, t] of this.heard) if (now - t > 30000) { try { this.sockets.get(conn)?.close(1001, "idle"); } catch { /* already gone */ } }
+    for (const [conn, t] of this.heard) if (now - t > 120000) { try { this.sockets.get(conn)?.close(1001, "idle"); } catch { /* already gone */ } }
   }
 
   /** The 10 Hz loop runs only while a match is live; an empty room stops it so the object can be evicted. */

@@ -97,7 +97,7 @@ export const COMMANDERS: Record<CommanderId, CommanderDef> = {
   agent: {
     id: "agent", arabic: "\u{1F576}", name: AGENT_NAME, title: "Classified", body: "infantry",
     hp: 12, dps: 3, range: 1, speed: 5,
-    ability: { id: "missileStrike", name: "Missile Strike", blurb: "Call in a missile from off the map onto any tile: everything within 5 tiles is annihilated and the trees burn.", target: "ground", cooldownSec: 45, range: 90 },
+    ability: { id: "missileStrike", name: "Missile Strike", blurb: "Call in a missile from off the map onto a tile within 18 tiles of him: everything within 5 tiles of it is annihilated and the trees burn. Too short a leash to reach a faraway base.", target: "ground", cooldownSec: 45, range: 18 },
     passive: "Your settlers dig double gold. Your units will not fight: they run from any enemy they see. Dies to one or two arrows.",
   },
   ahmadRaza: {

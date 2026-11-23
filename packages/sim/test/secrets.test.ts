@@ -81,7 +81,7 @@ describe("the Agent", () => {
   });
   it("Missile Strike lands after a delay and flattens everything within 5 tiles", () => {
     const { w, hero } = field("agent");
-    hero.x = 5.5; hero.y = 5.5;
+    hero.x = 30.5; hero.y = 20.5;
     const near = [spawnUnit(w, 1, "infantry", 40.5, 20.5), spawnUnit(w, 1, "cavalry", 43, 22), spawnUnit(w, 1, "infantry", 38, 18)];
     const far = spawnUnit(w, 1, "infantry", 47.5, 20.5);
     const b = addBuilding(w, 1, "barracks", 41, 19, true);
@@ -97,10 +97,20 @@ describe("the Agent", () => {
     expect(b.dead).toBe(true);
     expect(hero.cd).toBeGreaterThan(30);
   });
+  it("Missile Strike cannot reach a faraway base: the target must be within the Agent's leash", () => {
+    const { w, hero } = field("agent");
+    hero.x = 5.5; hero.y = 5.5;
+    run(w, 1, [{ t: "ability", owner: 0, id: hero.id, x: 40.5, y: 20.5 }]); // about 38 tiles away
+    expect(w.strikes).toHaveLength(0);
+    expect(hero.cd).toBe(0);
+    run(w, 1, [{ t: "ability", owner: 0, id: hero.id, x: 5.5 + 17, y: 5.5 }]);
+    expect(w.strikes).toHaveLength(1);
+  });
   it("the missile sets nearby forest alight", () => {
     const w = testWorld(Array.from({ length: 30 }, () => "t".repeat(30)));
     w.ps[0]!.commander = "agent";
     const hero = spawnHero(w, 0)!;
+    hero.x = 12.5; hero.y = 15.5;
     run(w, 1, [{ t: "ability", owner: 0, id: hero.id, x: 15.5, y: 15.5 }]);
     run(w, 25);
     expect(w.ps[0]!.stats.treesBurned).toBeGreaterThan(10);

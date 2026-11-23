@@ -27,6 +27,8 @@ export interface RoomSave {
 }
 
 const MAX_SEATS = 6;
+/** consecutive failed ticks before a match is given up on */
+const MAX_TICK_FAILURES = 100;
 /** how long a dropped player keeps their seat (and the host role) before it is given up */
 export const GRACE_MS = 30000;
 const MAX_CMDS_PER_TICK = 120;
@@ -52,6 +54,7 @@ export class Room {
   private mems = new Map<number, BotMem>();
   private levels: BotLevel[] = [];
   private tokenSeq = 0;
+  private failures = 0;
   /** seats AI filled at start, handed back as open seats on a rematch */
   private filled = new Set<number>();
   /** when each dropped human's socket went away; a seat is held for GRACE_MS so a page refresh gets it (and the host role) back */
@@ -328,10 +331,11 @@ export class Room {
     this.sweep();
     const w = this.world;
     if (!w || this.lobby.phase !== "playing") return;
-    try { this.stepMatch(w); } catch (err) {
-      // a bug must not take the whole room down mid-game: log it and put everyone back in the lobby
-      console.error("tick failed, ending the match", err);
-      this.backToLobby();
+    try { this.stepMatch(w); this.failures = 0; } catch (err) {
+      // a bug must not end the match: log it and carry on with the next tick. Only a tick that fails again and again
+      // (the world is broken for good) sends everyone back to the lobby.
+      console.error(`tick ${w.tick} failed (${this.failures + 1} in a row)`, err);
+      if (++this.failures >= MAX_TICK_FAILURES) { this.failures = 0; this.backToLobby(); }
     }
   }
 

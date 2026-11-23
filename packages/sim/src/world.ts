@@ -145,7 +145,10 @@ function torchStep(w: World, u: Unit): void {
 }
 
 export function step(w: World, cmds: readonly Command[] = []): void {
-  if (w.winnerTeam === null) for (const c of cmds) applyCommand(w, c);
+  if (w.winnerTeam === null) {
+    // one bad command (a stale id, a malformed message) is dropped; it must never take the whole match down
+    for (const c of cmds) { try { applyCommand(w, c); } catch { /* ignore this command */ } }
+  }
 
   w.veinWorkers.fill(0);
   refreshShields(w);

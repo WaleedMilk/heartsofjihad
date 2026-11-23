@@ -15,7 +15,7 @@ export declare class RoomDO {
     /** Write the room to storage. Commands are skipped (too frequent); the periodic save in the tick covers the match itself. */
     private persist;
     fetch(req: Request): Promise<Response>;
-    /** Close sockets that have been silent for 30 s so their seat shows as reconnecting and the player can rejoin; the match goes on. */
+    /** Close sockets that have been silent for 2 min so their seat shows as reconnecting and the player can rejoin; the match goes on. */
     private dropSilent;
     /** The 10 Hz loop runs only while a match is live; an empty room stops it so the object can be evicted. */
     private ensureTimer;
