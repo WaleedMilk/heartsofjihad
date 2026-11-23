@@ -46,6 +46,7 @@ export function startBuilding(w: World, owner: number, kind: BuildingKind, x: nu
   const p = w.ps[owner]!;
   if (!d.buildable || !p.alive || p.gold < d.costGold || p.wood < d.costWood) return null;
   const existing = w.buildings.filter((b) => !b.dead);
+  if (d.maxPerPlayer !== undefined && existing.filter((b) => b.owner === owner && b.kind === kind).length >= d.maxPerPlayer) return null;
   if (!canPlace(w.map, existing, kind, x, y)) return null;
   p.gold -= d.costGold;
   p.wood -= d.costWood;

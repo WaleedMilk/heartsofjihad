@@ -75,29 +75,40 @@ export function granada(seed: number, players: number): GameMap {
   return pickStarts(b.build(), players);
 }
 
-/** Baghdad: the Round City ringed by a wall with four gates, the Tigris cutting through it; built for burning bridges. 2 players. */
+/** The bigger hand-made maps (Baghdad, Constantinople): room for four players, two on each bank. */
+const BIG = 120;
+/** With 180° symmetry `start()` adds a start and its opposite; reorder so slots 0 and 2 face each other across the water (2 players), and 1 and 3 do too. */
+const faceOff = (m: GameMap): GameMap => ({ ...m, starts: [m.starts[0]!, m.starts[2]!, m.starts[1]!, m.starts[3]!] });
+
+/** Baghdad: the Round City ringed by a wall with four gates, the Tigris cutting through it with just two fords; built for burning bridges. 2-4 players, two to a bank. */
 export function baghdad(seed: number, players: number): GameMap {
-  const b = new MapBuilder(SIZE, T.STEPPE, seed, 2);
+  const b = new MapBuilder(BIG, T.STEPPE, seed, 2);
   b.scatter(T.DUNES, (c) => c === T.STEPPE, 0.56, 0.08, 1);
   b.scatter(T.FOREST, (c) => c === T.STEPPE, 0.62, 0.2, 2);
-  b.ring(48, 48, 12.5, 15.5, T.ROCK, [0, pi / 2, pi, -pi / 2], 2.8);
-  b.plateau(57, 57, 2.5, 2.5, [5 * pi / 4], 8); // four bastions on the wall's corners, each climbable from inside
-  b.plateau(39, 57, 2.5, 2.5, [-pi / 4], 9);
-  b.path([[0, 36], [18, 38], [32, 44], [48, 48]], 5, T.WATER);
-  b.disc(12, 37, 3, T.FORD);
-  b.disc(30, 43, 3, T.FORD);
-  b.start(16, 14);
-  b.clear(16, 14, 7);
-  b.goldAt(8, 24);
-  b.goldAt(24, 7);
-  b.goldAt(40, 30);
-  b.blob(27, 22, 5, 4, T.FOREST, 0.2, 5);
-  b.blob(8, 8, 3, 3, T.FOREST, 0.2, 6);
-  b.point("mosque", 42, 42);
-  b.point("ruins", 20, 32);
-  b.point("ruinTower", 38, 22);
-  b.point("oasis", 60, 24);
-  return pickStarts(b.build(), players);
+  b.ring(60, 60, 15, 18.5, T.ROCK, [0, pi / 2, pi, -pi / 2], 3);
+  b.plateau(71, 71, 2.5, 2.5, [5 * pi / 4], 8); // four bastions on the wall's corners, each climbable from inside
+  b.plateau(49, 71, 2.5, 2.5, [-pi / 4], 9);
+  b.path([[0, 46], [22, 48], [40, 55], [60, 60]], 6, T.WATER); // the Tigris runs the whole width of the map...
+  b.disc(16, 47, 3.2, T.FORD); // ...and there are only two ways across on foot: this ford and its opposite number
+  b.start(20, 16);
+  b.clear(20, 16, 7);
+  b.start(100, 30);
+  b.clear(100, 30, 7);
+  b.goldAt(12, 22); // two veins about ten tiles from every base, a third out toward the middle
+  b.goldAt(28, 10);
+  b.goldAt(44, 34);
+  b.goldAt(108, 24);
+  b.goldAt(92, 22);
+  b.goldAt(80, 42);
+  b.blob(27, 22, 4, 3, T.FOREST, 0.2, 5); // and a grove at the same distance, so wood is close too
+  b.blob(12, 8, 3, 3, T.FOREST, 0.2, 7);
+  b.blob(94, 38, 4, 3, T.FOREST, 0.2, 6);
+  b.blob(110, 36, 3, 3, T.FOREST, 0.2, 8);
+  b.point("mosque", 51, 51);
+  b.point("ruins", 26, 40);
+  b.point("ruinTower", 46, 24);
+  b.point("oasis", 72, 26);
+  return pickStarts(faceOff(b.build()), players);
 }
 
 /** Cairo: dunes, palm oases and the Great Pyramid in the middle, a neutral fortress worth fighting over. 2-4 players. */
@@ -125,26 +136,33 @@ export function cairo(seed: number, players: number): GameMap {
   return pickStarts(b.build(), players);
 }
 
-/** Constantinople: ruined Byzantine quarters on both shores of a wide strait. Land units cannot cross; docks and boats can. 2 players. */
+/** Constantinople: ruined Byzantine quarters on both shores of a wide strait. Land units cannot cross; docks and boats can. 2-4 players, two to a shore. */
 export function constantinople(seed: number, players: number): GameMap {
-  const b = new MapBuilder(SIZE, T.STEPPE, seed, 2);
+  const b = new MapBuilder(BIG, T.STEPPE, seed, 2);
   b.scatter(T.DUNES, (c) => c === T.STEPPE, 0.6, 0.08, 1);
   b.scatter(T.FOREST, (c) => c === T.STEPPE, 0.64, 0.2, 2);
   b.plateau(24, 12, 6, 5, [pi / 2], 3);
-  b.path([[42, 0], [50, 18], [44, 34], [48, 47]], 8, T.WATER);
-  b.start(18, 42);
-  b.clear(18, 42, 7);
-  b.goldAt(10, 30);
-  b.goldAt(28, 34);
-  b.goldAt(30, 58);
-  b.blob(28, 48, 5, 4, T.FOREST, 0.2, 5);
-  b.blob(8, 52, 3, 4, T.FOREST, 0.2, 6);
-  b.blob(47, 26, 1.8, 1.8, T.STEPPE, 0.1, 7); // an islet mid-strait with open water on both sides: only boats reach its loot
-  b.point("ruins", 47, 26, false);
-  b.point("ruins", 34, 24);
-  b.point("ruins", 12, 70);
-  b.point("mosque", 30, 40);
+  b.path([[52, 0], [62, 22], [54, 42], [59, 58]], 9, T.WATER);
+  b.disc(59.5, 59.5, 4.5, T.WATER);
+  b.start(32, 46);
+  b.clear(32, 46, 7);
+  b.start(82, 18);
+  b.clear(82, 18, 7);
+  b.goldAt(24, 40); // two veins about ten tiles from every base, a third further out
+  b.goldAt(40, 52);
+  b.goldAt(74, 12);
+  b.goldAt(90, 24);
+  b.goldAt(36, 76);
+  b.blob(24, 52, 4, 3, T.FOREST, 0.2, 5); // and a grove at the same distance, so wood is close too
+  b.blob(38, 38, 3, 3, T.FOREST, 0.2, 7);
+  b.blob(86, 28, 4, 3, T.FOREST, 0.2, 6);
+  b.blob(72, 22, 3, 3, T.FOREST, 0.2, 9);
+  b.blob(58, 31, 1.8, 1.8, T.STEPPE, 0.1, 8); // an islet mid-strait with open water on both sides: only boats reach its loot
+  b.point("ruins", 58, 31, false);
+  b.point("ruins", 40, 30);
+  b.point("ruins", 14, 84);
+  b.point("mosque", 44, 46);
   b.point("ruinTower", 24, 12, false);
-  b.point("oasis", 36, 8);
-  return pickStarts(b.build(), players);
+  b.point("oasis", 44, 8);
+  return pickStarts(faceOff(b.build()), players);
 }

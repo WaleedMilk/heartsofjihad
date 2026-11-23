@@ -26,8 +26,13 @@ function targetOf(w: World, t: Target): { x: number; y: number; unit?: Unit; bui
   return { x: c.x, y: c.y, building: b };
 }
 
+/** score offsets that keep target classes strictly ordered: armed units, then unarmed units, then buildings */
+const TIER_UNARMED = 1000;
+const TIER_BUILDING = 100000;
+
 /**
- * Pick a target the way an RTS does: armed enemies first (nearest), then unarmed ones, then buildings.
+ * Pick a target the way an RTS does: armed enemies first (nearest), then unarmed ones, then buildings. Units always
+ * come before buildings, however close the building is; among buildings, towers (which shoot back) go first.
  * The look-around radius is generous (weapon range plus a margin, never below `minAcquire`).
  */
 export function acquire(w: World, u: Unit, maxR?: number): Target | null {
@@ -42,7 +47,7 @@ export function acquire(w: World, u: Unit, maxR?: number): Target | null {
     const d = Math.hypot(e.x - u.x, e.y - u.y);
     if (d > r) continue;
     const armed = e.kind !== "settler" && e.kind !== "boat";
-    const score = d + (armed ? 0 : 5);
+    const score = d + (armed ? 0 : TIER_UNARMED);
     if (score < bs) { bs = score; best = { k: "u", id: e.id }; }
   }
   for (const b of w.buildings) {
@@ -50,7 +55,7 @@ export function acquire(w: World, u: Unit, maxR?: number): Target | null {
     if (!buildingVisibleTo(w, team, b.id, teamOf(w, b.owner))) continue;
     const d = distToBuilding(u.x, u.y, b);
     if (d > r) continue;
-    const score = d + (BUILDINGS[b.kind].arrow ? 4 : 9); // towers shoot back, so they come before walls and sheds
+    const score = d + TIER_BUILDING + (BUILDINGS[b.kind].arrow ? 0 : 9); // towers shoot back, so they come before walls and sheds
     if (score < bs) { bs = score; best = { k: "b", id: b.id }; }
   }
   return best;
@@ -82,6 +87,11 @@ export function attackStep(w: World, u: Unit): void {
     if (next) { u.order = { t: "attack", target: next, auto: true }; u.repath = 0; if (!u.guard && !u.amove) u.guard = { x: u.x, y: u.y }; return; }
     disengage(w, u);
     return;
+  }
+  // soldiers auto-hitting a building turn on any enemy unit that comes within reach: units before buildings
+  if (order.auto && tgt.building && isMilitary(u) && (w.tick + u.id) % 3 === 0) {
+    const next = acquire(w, u);
+    if (next && next.k === "u") { u.order = { t: "attack", target: next, auto: true }; u.repath = 0; return; }
   }
   // auto-targets that slip out of sight (fled into forest) or drag us too far from our post are dropped
   if (order.auto && ((tgt.unit && !unitVisibleTo(w, team, tgt.unit)) || (u.guard && Math.hypot(u.x - u.guard.x, u.y - u.guard.y) > COMBAT.leash))) {
@@ -171,7 +181,21 @@ export function stepBuildingArrows(w: World): void {
       const d = Math.hypot(e.x - c.x, e.y - c.y);
       if (d <= range && d < bd) { bd = d; best = e; }
     }
-    if (!best) continue;
+    if (!best) {
+      // no enemy unit in reach: towers and citadels shoot enemy buildings too (units always come first)
+      let eb: Building | null = null;
+      let ed = Infinity;
+      for (const t of w.buildings) {
+        if (t.dead || t.kind === "bridge" || teamOf(w, t.owner) === team || !buildingVisibleTo(w, team, t.id, teamOf(w, t.owner))) continue;
+        const d = distToBuilding(c.x, c.y, t);
+        if (d <= range && d < ed) { ed = d; eb = t; }
+      }
+      if (!eb) continue;
+      const tc = bCenter(eb);
+      b.aimX = tc.x; b.aimY = tc.y; b.atkT = 0.35;
+      damageBuilding(w, eb, a.dps * DT, b.owner);
+      continue;
+    }
     b.aimX = best.x;
     b.aimY = best.y;
     b.atkT = 0.35;

@@ -18,6 +18,21 @@ export type WireMap = Omit<MapData, "tiles"> & { tiles: number[] };
 export const toWireMap = (m: MapData): WireMap => ({ ...m, tiles: Array.from(m.tiles) });
 export const fromWireMap = (m: WireMap): MapData => ({ ...m, tiles: Uint8Array.from(m.tiles) });
 
+/** Pack a 0/1 byte-per-tile mask into base64 bits (and back), for sending the explored map. */
+export function packMask(m: Uint8Array): string {
+  const out = new Uint8Array(Math.ceil(m.length / 8));
+  for (let i = 0; i < m.length; i++) if (m[i]) out[i >> 3]! |= 1 << (i & 7);
+  let s = "";
+  for (let i = 0; i < out.length; i += 0x8000) s += String.fromCharCode(...out.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+export function unpackMask(b64: string, n: number): Uint8Array {
+  const raw = atob(b64);
+  const m = new Uint8Array(n);
+  for (let i = 0; i < n; i++) m[i] = (raw.charCodeAt(i >> 3) >> (i & 7)) & 1;
+  return m;
+}
+
 /** One state update, filtered to what the viewer's team can see. */
 export interface SnapMsg {
   t: "snap";
@@ -107,7 +122,9 @@ export type ServerMsg =
   /** `spectator`: no seat (seat is the player whose view you follow); you can watch but not command */
   | { t: "welcome"; seat: number; token: string; spectator?: boolean }
   | { t: "lobby"; lobby: LobbyState }
-  | { t: "ready"; map: WireMap; players: number; teams: number[]; seat: number; /** built road tile indices, so a reconnecting or late client matches the world */ roads?: number[] }
+  | { t: "ready"; map: WireMap; players: number; teams: number[]; seat: number; /** built road tile indices, so a reconnecting or late client matches the world */ roads?: number[]; /** tiles the team has already explored (packMask), so a rejoin keeps its map memory */ explored?: string }
+  /** the explored map of the team that `seat` belongs to, sent when a watcher switches to that view */
+  | { t: "explored"; seat: number; bits: string }
   | { t: "pong"; ts: number }
   | { t: "error"; message: string };
 // snapshots travel as binary frames (encodeSnap / decodeSnap), not as ServerMsg

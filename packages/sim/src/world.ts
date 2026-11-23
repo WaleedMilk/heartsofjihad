@@ -65,6 +65,7 @@ export function worldFromMap(map: GameMap, seed: number, players: number, opts: 
     wind: { x: 1, y: 0 }, windT: FIRE.windChangeSec, dirty: new Set(), roadDirty: new Set(), events: [],
     nextId: 1, rng,
     fog: Array.from({ length: teamCount }, () => new Uint8Array(n)),
+    explored: Array.from({ length: teamCount }, () => new Uint8Array(n)),
     seenUnits: Array.from({ length: teamCount }, () => new Set<number>()),
     seenBuildings: Array.from({ length: teamCount }, () => new Set<number>()),
     winnerTeam: null,

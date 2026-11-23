@@ -244,3 +244,4 @@
   .mn-head { grid-template-columns: auto 1fr; } .mn-head > :last-child:empty { display: none; }
 }
 .mn-set.in { animation: mn-in .22s var(--mn-ease) both; }
+.mn-seat.over { opacity: .7; }

@@ -1,5 +1,5 @@
 import { POINT_KINDS, type BuildingKind, type UnitKind } from "@hoj/sim";
-import type { MapData, SnapMsg } from "@hoj/protocol";
+import { type MapData, type SnapMsg } from "@hoj/protocol";
 import { Application, Container, Graphics, Sprite, Text } from "pixi.js";
 import { Camera } from "./camera";
 import { Effects } from "./fx";
@@ -90,6 +90,10 @@ export declare class Game {
     pop: Int32Array;
     /** players whose Citadel we have seen fall (their start marker leaves the minimap) */
     fallen: Set<number>;
+    /** player names by seat (set by the lobby online, "You"/"AI n" offline); falls back to the colour name */
+    names: string[];
+    /** HTML-safe display name of a player seat */
+    nameOf(p: number): string;
     tick: number;
     winner: number;
     /** post-match summary (arrives with the winning snapshot) and the flood / sandstorm state */
@@ -170,6 +174,8 @@ export declare class Game {
     };
     goHome(): void;
     /** After a reconnect the server sends the current map: apply any terrain changes we missed. */
+    /** Fold the server's explored map for a viewer into ours: a rejoining player keeps the terrain they had already scouted. */
+    mergeExplored(seat: number, bits: string): void;
     /** Catch up after a reconnect or a late join: terrain and roads changed while we were not listening. */
     resync(tiles: Uint8Array, roads?: number[]): void;
     setViewer(p: number): void;

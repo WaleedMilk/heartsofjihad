@@ -25,17 +25,51 @@ describe("room lobby", () => {
     expect(room.lobby.hostSeat).toBe(0);
     expect(b.last("lobby")!.lobby.seats.map((s) => s.name)).toEqual(["Amina", "Bilal"]);
   });
-  it("a full room lets newcomers watch instead of turning them away", () => {
+  it("a full lobby grows a seat for newcomers, and only a lobby at the six-seat ceiling sends them to watch", () => {
     const { room, a } = mk();
+    const extra = [2, 3, 4, 5].map((i) => { const f = new Fake(); room.join(f, { t: "join", name: `P${i}` }); return f; });
+    expect(extra.every((f, k) => f.last("welcome")!.seat === k + 2 && !f.last("welcome")!.spectator)).toBe(true);
+    expect(room.lobby.seats).toHaveLength(6);
     const c = new Fake();
     room.join(c, { t: "join", name: "Cara" });
     expect(c.last("error")).toBeUndefined();
     expect(c.last("welcome")).toMatchObject({ spectator: true, token: "" });
-    expect(room.lobby.seats.map((s) => s.name)).toEqual(["Amina", "Bilal"]);
     room.message(c, { t: "start" });
     expect(room.playing).toBe(false);
     room.message(a, { t: "start" });
     expect(c.last("ready")).toBeDefined();
+  });
+  it("picking a smaller map never kicks anyone; the extra players watch when the game starts", () => {
+    const { room, a, b } = mk();
+    const c = new Fake(), d = new Fake();
+    room.join(c, { t: "join", name: "Cara" });
+    room.join(d, { t: "join", name: "Dina" });
+    room.message(a, { t: "config", map: "alamut" }); // a 2-player map
+    expect(room.lobby.seats.map((x) => x.name)).toEqual(["Amina", "Bilal", "Cara", "Dina"]);
+    room.message(a, { t: "start" });
+    expect(room.playing).toBe(true);
+    expect(room.world!.players).toBe(2);
+    expect(room.lobby.seats.map((x) => x.name)).toEqual(["Amina", "Bilal"]);
+    expect(c.last("welcome")).toMatchObject({ spectator: true });
+    expect(d.last("ready")).toBeDefined();
+    room.tick();
+    expect(c.snaps.length).toBe(1);
+    expect(b.snaps.length).toBe(1);
+    expect(room.spectators).toBe(2);
+  });
+  it("if the host sits past the map's limit they still play", () => {
+    const { room, a, b } = mk();
+    const c = new Fake();
+    room.join(c, { t: "join", name: "Cara" });
+    room.disconnect(a); // host passes on once the grace runs out; force it
+    room.lobby.hostSeat = 2;
+    room.message(c, { t: "config", map: "alamut" });
+    room.message(c, { t: "start" });
+    expect(room.playing).toBe(true);
+    expect(room.lobby.seats.map((x) => x.name)).toContain("Cara");
+    expect(room.lobby.seats[room.lobby.hostSeat]!.name).toBe("Cara");
+    expect(c.last("ready")!.seat).toBe(room.lobby.hostSeat);
+    void b;
   });
   it("spectators joining mid-match get the map and live snapshots, and cannot command", () => {
     const { room, a } = mk();
@@ -368,5 +402,26 @@ describe("eliminated players", () => {
     room.tick();
     expect(b.snaps.at(-1)!.viewer).toBe(0);
     expect(a.snaps.at(-1)!.viewer).toBe(0);
+  });
+});
+
+describe("rejoining keeps the map you had explored", () => {
+  it("the ready message carries the team's explored tiles, and watchers get the new team's when they switch", async () => {
+    const { unpackMask } = await import("@hoj/protocol");
+    const { room, a, b } = mk();
+    room.message(a, { t: "start" });
+    for (let i = 0; i < 30; i++) room.tick();
+    const token = a.last("welcome")!.token;
+    room.disconnect(a);
+    const a2 = new Fake();
+    room.join(a2, { t: "join", name: "Amina", token });
+    const ready = a2.last("ready")!;
+    const n = room.world!.map.w * room.world!.map.h;
+    const mask = unpackMask(ready.explored!, n);
+    expect(mask.reduce((s, v) => s + v, 0)).toBeGreaterThan(50);
+    expect(Array.from(mask)).toEqual(Array.from(room.world!.explored[0]!));
+    room.world!.ps[1]!.alive = false;
+    room.message(b, { t: "watch", seat: 0 });
+    expect(b.last("explored")).toMatchObject({ seat: 0 });
   });
 });

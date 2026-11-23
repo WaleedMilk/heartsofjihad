@@ -217,6 +217,8 @@ export interface World {
   rng: Rng;
   /** per team: visible-tile mask and sets of visible enemy ids */
   fog: Uint8Array[];
+  /** per team: every tile that team has ever seen (the explored memory the client shades) */
+  explored: Uint8Array[];
   seenUnits: Array<Set<number>>;
   seenBuildings: Array<Set<number>>;
   winnerTeam: number | null;

@@ -25,7 +25,8 @@ export function renderLobby(el: HTMLElement, lobby: LobbyState, mySeat: number, 
     else head = `<div class="mn-sname"><b>Open seat</b><small>Waiting for a player...</small></div>`;
     const toggleKind = host && (s.kind !== "human" || !s.connected) ? `<button type="button" class="mn-btn mini" data-seat="${i}" data-kind="${s.kind === "ai" || s.kind === "human" ? "open" : "ai"}">${s.kind === "ai" || s.kind === "human" ? "Make open" : "Make AI"}</button>` : "";
     const body = s.kind !== "open" ? `${teamBtn(i, s.team, can)}${commanderChip(s.commander, `data-seat="${i}" data-f="commander"`, can)}` : "";
-    return `<div class="mn-seat lob${s.kind === "open" ? " open" : ""}"><i class="mn-dot" style="background:${teamHex(TEAM_COLORS[i % 6]!)}"></i>${head}<span class="mn-sgrow"></span>${body}${toggleKind}</div>`;
+    const over = i >= map.maxPlayers;
+    return `<div class="mn-seat lob${s.kind === "open" ? " open" : ""}${over ? " over" : ""}" ${over ? `title="${esc(map.name)} fits ${map.maxPlayers} players: this seat will watch"` : ""}><i class="mn-dot" style="background:${teamHex(TEAM_COLORS[i % 6]!)}"></i>${head}<span class="mn-sgrow"></span>${over ? `<span class="mn-tag" title="${esc(map.name)} fits ${map.maxPlayers} players">Spectates</span>` : body}${toggleKind}</div>`;
   }).join("");
   const counts = Array.from({ length: map.maxPlayers - map.minPlayers + 1 }, (_, k) => map.minPlayers + k).filter((n) => n <= 6);
   el.style.display = "flex";

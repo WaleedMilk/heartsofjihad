@@ -89,6 +89,11 @@ export function updateVision(w: World): void {
     }
   }
 
+  for (let t = 0; t < teams; t++) {
+    const fog = w.fog[t]!, ex = w.explored[t]!;
+    for (let i = 0; i < fog.length; i++) if (fog[i]) ex[i] = 1;
+  }
+
   const byTeam: Unit[][] = Array.from({ length: teams }, () => []);
   for (const u of w.units) if (!u.dead) byTeam[w.ps[u.owner]!.team]!.push(u);
   for (let t = 0; t < teams; t++) {

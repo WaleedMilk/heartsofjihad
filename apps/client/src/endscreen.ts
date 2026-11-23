@@ -1,6 +1,6 @@
 import { ALL_COMMANDER_IDS, COMMANDERS } from "@hoj/sim";
 import { audio } from "./audio";
-import { TEAM_COLORS, TEAM_NAMES, TILE } from "./config";
+import { TEAM_COLORS, TILE } from "./config";
 import type { Game } from "./game";
 import { emblem, esc, teamHex } from "./menus/parts";
 
@@ -67,9 +67,9 @@ export function createEndScreen(game: Game): EndScreen {
         const rows = r.players.map((p, i) => {
           const cid = ALL_COMMANDER_IDS[(g.heroes[i * 3] ?? 0) - 1];
           const won = g.teamOf(i) === g.winner;
-          return `<tr class="${won ? "win" : ""}" style="--c:${teamHex(TEAM_COLORS[i % 6]!)}"><td class="who"><b>${TEAM_NAMES[i % 6]}</b>${i === g.viewer ? ` <span class="mn-tag">You</span>` : ""}${won ? ` <span class="mn-tag gold">Winner</span>` : ""}${cid ? `<span class="cmd">${emblem(cid, 24)}<span class="dim">${esc(COMMANDERS[cid].name)}</span></span>` : ""}</td><td>${p.kills}</td><td>${p.lost}</td><td>${Math.round(p.goldMined)}</td><td>${Math.round(p.woodChopped)}</td><td>${p.treesBurned}</td><td>${p.commanderKills}</td></tr>`;
+          return `<tr class="${won ? "win" : ""}" style="--c:${teamHex(TEAM_COLORS[i % 6]!)}"><td class="who"><b>${g.nameOf(i)}</b>${i === g.viewer ? ` <span class="mn-tag">You</span>` : ""}${won ? ` <span class="mn-tag gold">Winner</span>` : ""}${cid ? `<span class="cmd">${emblem(cid, 24)}<span class="dim">${esc(COMMANDERS[cid].name)}</span></span>` : ""}</td><td>${p.kills}</td><td>${p.lost}</td><td>${Math.round(p.goldMined)}</td><td>${Math.round(p.woodChopped)}</td><td>${p.treesBurned}</td><td>${p.commanderKills}</td></tr>`;
         }).join("");
-        const awards = r.awards.map((a) => `<li class="mn-chipaward" style="--c:${teamHex(TEAM_COLORS[a.player % 6]!)}"><i></i><b>${esc(a.title)}</b><span>${TEAM_NAMES[a.player % 6]} (${a.value})</span></li>`).join("");
+        const awards = r.awards.map((a) => `<li class="mn-chipaward" style="--c:${teamHex(TEAM_COLORS[a.player % 6]!)}"><i></i><b>${esc(a.title)}</b><span>${g.nameOf(a.player)} (${a.value})</span></li>`).join("");
         const f = r.biggestFight;
         body = `<div ${st()}><table class="stats"><thead><tr><th></th><th>Kills</th><th>Lost</th><th>Gold</th><th>Wood</th><th title="Forest burned">Burned</th><th title="Commanders felled">Cmdr kills</th></tr></thead><tbody>${rows}</tbody></table></div>
           ${awards ? `<ul ${st().replace('class="mn-st"', 'class="awards mn-st"')}>${awards}</ul>` : ""}

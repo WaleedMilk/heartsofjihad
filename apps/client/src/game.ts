@@ -3,13 +3,14 @@ import {
   BUILDING_FLOATS, BUILDING_KINDS, BUILDINGS, canPlace, FLAG, BFLAG, isForest, stormCovers, T, UNIT_FLOATS, UNIT_KINDS, UNITS,
   type BuildingKind, type UnitKind,
 } from "@hoj/sim";
-import type { MapData, SnapMsg } from "@hoj/protocol";
+import { unpackMask, type MapData, type SnapMsg } from "@hoj/protocol";
 import { Application, Container, Graphics, Sprite, Text, Texture } from "pixi.js";
 import { hash01, makeTreeArt, placeTrees, type TreeArt, type TreeSpot } from "./art";
 import { audio } from "./audio";
 import { Camera } from "./camera";
 import { Effects } from "./fx";
-import { SPRITE_SCALE, TEAM_COLORS, TILE } from "./config";
+import { SPRITE_SCALE, TEAM_COLORS, TEAM_NAMES, TILE } from "./config";
+import { esc } from "./menus/parts";
 import { dirFor, loadToon, type Anim, type Dir, type Toon, type ToonUnit } from "./toon";
 import { drawPointArt, drawPointGround } from "./pointsRender";
 import { bakeTerrain, type MapTheme, ELEV_PX, elevationAt, PX, raisedGrid } from "./terrainRender";
@@ -80,6 +81,10 @@ export class Game {
   pop: Int32Array = new Int32Array(2);
   /** players whose Citadel we have seen fall (their start marker leaves the minimap) */
   fallen = new Set<number>();
+  /** player names by seat (set by the lobby online, "You"/"AI n" offline); falls back to the colour name */
+  names: string[] = [];
+  /** HTML-safe display name of a player seat */
+  nameOf(p: number): string { return esc(this.names[p] || TEAM_NAMES[p % 6]!); }
   tick = 0;
   winner = -2;
   /** post-match summary (arrives with the winning snapshot) and the flood / sandstorm state */
@@ -252,6 +257,14 @@ export class Game {
   }
 
   /** After a reconnect the server sends the current map: apply any terrain changes we missed. */
+  /** Fold the server's explored map for a viewer into ours: a rejoining player keeps the terrain they had already scouted. */
+  mergeExplored(seat: number, bits: string): void {
+    const ex = this.explored[seat];
+    if (!ex) return;
+    const m = unpackMask(bits, ex.length);
+    for (let i = 0; i < ex.length; i++) if (m[i]) ex[i] = 1;
+  }
+
   /** Catch up after a reconnect or a late join: terrain and roads changed while we were not listening. */
   resync(tiles: Uint8Array, roads: number[] = []): void {
     let changed = false;

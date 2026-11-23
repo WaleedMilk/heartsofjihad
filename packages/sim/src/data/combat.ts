@@ -14,7 +14,7 @@ export const ECONOMY = {
   /** gold in each vein at the start; it runs dry (about 14 minutes with a full crew) */
   veinGold: 3500,
   /** most units one player may have (alive plus in training queues) */
-  unitCap: 120,
+  unitCap: 40,
   /** builders scale almost linearly: progress per second = workers ^ this */
   buildScalePow: 0.9,
   /** speed bonus on road tiles */

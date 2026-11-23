@@ -1,6 +1,6 @@
 import { ALL_COMMANDER_IDS, BUILDING_KINDS, BUILDINGS, COMMANDERS, ECONOMY, FORMATIONS, MAX_QUEUE, POINTS, UNITS, type BuildingKind, type UnitKind } from "@hoj/sim";
 import { audio } from "./audio";
-import { BUILDING_LABEL, hexColor, KIND_LABEL, TEAM_COLORS, TEAM_NAMES, TILE } from "./config";
+import { BUILDING_LABEL, hexColor, KIND_LABEL, TEAM_COLORS, TILE } from "./config";
 import type { Game, UView } from "./game";
 import { icon } from "./icons";
 import type { UI } from "./ui";
@@ -187,7 +187,7 @@ export class Hud {
     const pop = (g.pop[g.viewer * 2] ?? 0) + (g.pop[g.viewer * 2 + 1] ?? 0);
     const ang = Math.round((Math.atan2(g.wind[1], g.wind[0]) * 180) / Math.PI);
     const rate = this.lastRes.gold >= 0 && g.tick > 80 ? `<small>+${this.lastRes.rate.toFixed(1)}/s</small>` : "";
-    const html = `<span class="team" style="color:${hexColor(TEAM_COLORS[g.viewer % 6]!)}">${TEAM_NAMES[g.viewer % 6]}</span>
+    const html = `<span class="team" style="color:${hexColor(TEAM_COLORS[g.viewer % 6]!)}">${g.nameOf(g.viewer)}</span>
       <span class="res" title="Gold">${icon("coin")}<b>${Math.floor(gold)}</b>${rate}</span>
       <span class="res" title="Wood">${icon("wood")}<b>${Math.floor(wood)}</b></span>
       <span class="res${pop >= ECONOMY.unitCap - 4 ? " warn" : ""}" title="Units (limit ${ECONOMY.unitCap})">${icon("people")}<b>${pop}</b><small>/${ECONOMY.unitCap}</small></span>
@@ -200,7 +200,7 @@ export class Hud {
       const st = g.pop[p * 2] ?? 0, ml = g.pop[p * 2 + 1] ?? 0;
       const ally = g.teamOf(p) === g.teamOf(g.viewer);
       const out = g.tick > 30 && st + ml === 0;
-      rows.push(`<div class="p${out ? " out" : ""}" style="--tc:${hexColor(TEAM_COLORS[p % 6]!)}"><b>${TEAM_NAMES[p % 6]}${p === g.viewer ? " (you)" : ally ? " ally" : ""}</b>${out ? icon("skull") : `<span title="Soldiers">${icon("sword")}${ml}</span><span title="Settlers">${icon("pick")}${st}</span>`}</div>`);
+      rows.push(`<div class="p${out ? " out" : ""}" style="--tc:${hexColor(TEAM_COLORS[p % 6]!)}"><b>${g.nameOf(p)}${p === g.viewer ? " (you)" : ally ? " ally" : ""}</b>${out ? icon("skull") : `<span title="Soldiers">${icon("sword")}${ml}</span><span title="Settlers">${icon("pick")}${st}</span>`}</div>`);
     }
     const pl = $("players");
     const ph = rows.join("");
@@ -250,7 +250,9 @@ export class Hud {
       for (const k of BUILDING_KINDS.filter((x) => BUILDINGS[x].buildable)) {
         const d = BUILDINGS[k];
         const lack = wood < d.costWood;
-        out.push({ a: "build", v: k, ic: k, label: BUILDING_LABEL[k] ?? k, cost: `${d.costWood}w`, lack, dis: lack, on: ui.mode.t === "build" && ui.mode.kind === k, title: `${BUILDING_LABEL[k] ?? k}: ${d.costWood} wood, ${d.buildSec}s to build, ${d.hp} HP${d.arrow ? `, shoots arrows (range ${d.arrow.range})` : d.vision >= 12 ? `, sees ${d.vision} tiles, does not shoot` : ""}` });
+        const owned = d.maxPerPlayer === undefined ? 0 : [...this.game.buildings.values()].filter((x) => x.kind === k && x.owner === this.game.viewer).length;
+        const capped = d.maxPerPlayer !== undefined && owned >= d.maxPerPlayer;
+        out.push({ a: "build", v: k, ic: k, label: BUILDING_LABEL[k] ?? k, cost: capped ? `${owned}/${d.maxPerPlayer}` : `${d.costWood}w`, lack: lack || capped, dis: lack || capped, on: ui.mode.t === "build" && ui.mode.kind === k, title: `${BUILDING_LABEL[k] ?? k}: ${d.costWood} wood, ${d.buildSec}s to build, ${d.hp} HP${d.maxPerPlayer ? `, max ${d.maxPerPlayer}` : ""}${d.arrow ? `, shoots arrows (range ${d.arrow.range})` : d.vision >= 12 ? `, sees ${d.vision} tiles, does not shoot` : ""}` });
       }
       out.push({ a: "road", ic: "road", label: "Road", cost: "1w/tile", on: ui.mode.t === "road", title: "Drag to paint a road: units move faster on roads" });
     }
@@ -350,17 +352,17 @@ export class Hud {
       const mine = g.isMine(u.owner);
       const f = u.hp / maxHp(u);
       const name = u.hero ? COMMANDERS[ALL_COMMANDER_IDS[u.hero - 1]!].name : KIND_LABEL[u.kind];
-      html = `<b style="color:${hexColor(TEAM_COLORS[u.owner % 6]!)}">${name}</b> <span class="dim">${TEAM_NAMES[u.owner % 6]}</span><div class="hp"><i style="width:${(f * 100).toFixed(0)}%"></i></div>${Math.ceil(u.hp)}/${maxHp(u)} HP<br><span class="dim">${mine ? "Click to select" : sel.length ? "Right-click or Shift+click to attack" : "Enemy unit"}</span>`;
+      html = `<b style="color:${hexColor(TEAM_COLORS[u.owner % 6]!)}">${name}</b> <span class="dim">${g.nameOf(u.owner)}</span><div class="hp"><i style="width:${(f * 100).toFixed(0)}%"></i></div>${Math.ceil(u.hp)}/${maxHp(u)} HP<br><span class="dim">${mine ? "Click to select" : sel.length ? "Right-click or Shift+click to attack" : "Enemy unit"}</span>`;
     } else if (h.k === "b") {
       const b = g.buildings.get(h.id);
       if (!b) { el.style.display = "none"; return; }
       const mine = g.isMine(b.owner);
-      html = `<b style="color:${hexColor(TEAM_COLORS[b.owner % 6]!)}">${BUILDING_LABEL[b.kind] ?? b.kind}</b> <span class="dim">${TEAM_NAMES[b.owner % 6]}</span><div class="hp"><i style="width:${((b.hp / b.maxHp) * 100).toFixed(0)}%"></i></div>${Math.ceil(b.hp)}/${b.maxHp} HP<br><span class="dim">${mine ? "Click to select" : sel.length ? "Right-click to attack (soldiers), C for attack-move" : "Enemy building"}</span>`;
+      html = `<b style="color:${hexColor(TEAM_COLORS[b.owner % 6]!)}">${BUILDING_LABEL[b.kind] ?? b.kind}</b> <span class="dim">${g.nameOf(b.owner)}</span><div class="hp"><i style="width:${((b.hp / b.maxHp) * 100).toFixed(0)}%"></i></div>${Math.ceil(b.hp)}/${b.maxHp} HP<br><span class="dim">${mine ? "Click to select" : sel.length ? "Right-click to attack (soldiers), C for attack-move" : "Enemy building"}</span>`;
     } else if (h.k === "p") {
       const pt = g.pointById(h.id);
       if (!pt) { el.style.display = "none"; return; }
       const d = pointInfo(pt.kind);
-      const holder = pt.team >= 0 ? `Held by <b style="color:${hexColor(TEAM_COLORS[pt.team % 6]!)}">${TEAM_NAMES[pt.team % 6]}</b>` : "Unclaimed";
+      const holder = pt.team >= 0 ? `Held by <b style="color:${hexColor(TEAM_COLORS[pt.team % 6]!)}">${g.nameOf(pt.team)}</b>` : "Unclaimed";
       html = `<b>${d.name}</b> <span class="dim">${holder}</span><br>${d.text}<br><span class="dim">Stand a unit beside it, alone, for ${POINTS.captureSec}s to claim it</span>`;
     } else {
       const left = g.veins[h.id * 2] ?? 0, w = g.veins[h.id * 2 + 1] ?? 0;

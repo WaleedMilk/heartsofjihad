@@ -27,8 +27,8 @@ export const MAPS: readonly MapDef[] = [
   { id: "alamut", name: "Alamut", blurb: "Two mountain fortresses with single ramps. Cavalry is cramped here.", minPlayers: 2, maxPlayers: 2, build: alamut },
   { id: "granada", name: "Granada", blurb: "Olive groves, terraced plateaus and a hill fort in the middle.", minPlayers: 2, maxPlayers: 4, build: granada },
   { id: "cairo", name: "Cairo", blurb: "Dunes and palm oases around the Great Pyramid: capture it, garrison it, hold the middle.", minPlayers: 2, maxPlayers: 4, build: cairo },
-  { id: "constantinople", name: "Constantinople", blurb: "A wide strait splits the city: land armies cannot cross, so build docks and ferry them.", minPlayers: 2, maxPlayers: 2, naval: true, build: constantinople },
-  { id: "baghdad", name: "Baghdad", blurb: "The Round City on the Tigris: fords, gates and bridges made for burning.", minPlayers: 2, maxPlayers: 2, build: baghdad },
+  { id: "constantinople", name: "Constantinople", blurb: "A wide strait splits the city: land armies cannot cross, so build docks and ferry them. Room for two to a shore.", minPlayers: 2, maxPlayers: 4, naval: true, build: constantinople },
+  { id: "baghdad", name: "Baghdad", blurb: "The Round City on the Tigris: two fords, four gates and bridges made for burning. Two to a bank.", minPlayers: 2, maxPlayers: 4, build: baghdad },
 ];
 
 export const DEFAULT_MAP_ID = "steppe";
