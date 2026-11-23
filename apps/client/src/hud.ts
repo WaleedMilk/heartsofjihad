@@ -1,14 +1,12 @@
 import { ALL_COMMANDER_IDS, BUILDING_KINDS, BUILDINGS, COMMANDERS, ECONOMY, FORMATIONS, MAX_QUEUE, UNITS, type BuildingKind, type UnitKind } from "@hoj/sim";
 import { audio } from "./audio";
-import { BUILDING_LABEL, TEAM_COLORS, TEAM_NAMES, TILE } from "./config";
+import { BUILDING_LABEL, hexColor, KIND_LABEL, TEAM_COLORS, TEAM_NAMES, TILE } from "./config";
 import type { Game, UView } from "./game";
 import { icon } from "./icons";
 import type { UI } from "./ui";
 import { VERSION } from "./version";
 
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
-const hex = (n: number): string => "#" + n.toString(16).padStart(6, "0");
-const KIND_LABEL: Record<UnitKind, string> = { settler: "Settler", infantry: "Infantry", archer: "Archer", cavalry: "Cavalry", boat: "Boat", spearman: "Spearman", knight: "Knight", mangonel: "Mangonel" };
 const HELP = `<h4>Controls</h4>
 <b>Drag</b> select &middot; <b>double-click</b> all of a kind &middot; <b>Ctrl/Cmd+click</b> add<br>
 <b>Right-click</b> or <b>Shift+click</b> move / attack / gather (drag sets facing)<br>
@@ -153,7 +151,6 @@ export class Hud {
 
   // ---------- per frame ----------
   frame(now: number): void {
-    const g = this.game;
     if (this.helpAuto && !this.helpOpen && now - this.t0 > 1500 && now - this.t0 < 22000) { this.helpOpen = true; $("help").style.display = "block"; }
     else if (this.helpAuto && this.helpOpen && now - this.t0 >= 22000) { this.helpOpen = false; $("help").style.display = "none"; }
     if (now - this.slowAt > 200) {
@@ -163,7 +160,6 @@ export class Hud {
     }
     this.panel();
     this.hover(now);
-    void g;
   }
 
   private slow(now: number): void {
@@ -178,7 +174,7 @@ export class Hud {
     const pop = (g.pop[g.viewer * 2] ?? 0) + (g.pop[g.viewer * 2 + 1] ?? 0);
     const ang = Math.round((Math.atan2(g.wind[1], g.wind[0]) * 180) / Math.PI);
     const rate = this.lastRes.gold >= 0 && g.tick > 80 ? `<small>+${this.lastRes.rate.toFixed(1)}/s</small>` : "";
-    const html = `<span class="team" style="color:${hex(TEAM_COLORS[g.viewer % 6]!)}">${TEAM_NAMES[g.viewer % 6]}</span>
+    const html = `<span class="team" style="color:${hexColor(TEAM_COLORS[g.viewer % 6]!)}">${TEAM_NAMES[g.viewer % 6]}</span>
       <span class="res" title="Gold">${icon("coin")}<b>${Math.floor(gold)}</b>${rate}</span>
       <span class="res" title="Wood">${icon("wood")}<b>${Math.floor(wood)}</b></span>
       <span class="res${pop >= ECONOMY.unitCap - 4 ? " warn" : ""}" title="Units (limit ${ECONOMY.unitCap})">${icon("people")}<b>${pop}</b><small>/${ECONOMY.unitCap}</small></span>
@@ -191,7 +187,7 @@ export class Hud {
       const st = g.pop[p * 2] ?? 0, ml = g.pop[p * 2 + 1] ?? 0;
       const ally = g.teamOf(p) === g.teamOf(g.viewer);
       const out = g.tick > 30 && st + ml === 0;
-      rows.push(`<div class="p${out ? " out" : ""}" style="--tc:${hex(TEAM_COLORS[p % 6]!)}"><b>${TEAM_NAMES[p % 6]}${p === g.viewer ? " (you)" : ally ? " ally" : ""}</b>${out ? icon("skull") : `<span title="Soldiers">${icon("sword")}${ml}</span><span title="Settlers">${icon("pick")}${st}</span>`}</div>`);
+      rows.push(`<div class="p${out ? " out" : ""}" style="--tc:${hexColor(TEAM_COLORS[p % 6]!)}"><b>${TEAM_NAMES[p % 6]}${p === g.viewer ? " (you)" : ally ? " ally" : ""}</b>${out ? icon("skull") : `<span title="Soldiers">${icon("sword")}${ml}</span><span title="Settlers">${icon("pick")}${st}</span>`}</div>`);
     }
     const pl = $("players");
     const ph = rows.join("");
@@ -277,10 +273,10 @@ export class Hud {
         let cards: string;
         const card = (u: UView): string => {
           const f = u.hp / maxHp(u);
-          return `<button class="ucard" data-a="ucard" data-id="${u.id}" style="--tc:${hex(TEAM_COLORS[u.owner % 6]!)}" title="${u.hero ? COMMANDERS[ALL_COMMANDER_IDS[u.hero - 1]!].name : KIND_LABEL[u.kind]}: ${Math.ceil(u.hp)}/${maxHp(u)} HP. Click to select only this one, Shift+click to remove">${icon(u.kind)}<i class="hp"><b class="${f < 0.35 ? "low" : f < 0.65 ? "mid" : ""}" style="width:${Math.max(4, f * 100).toFixed(0)}%"></b></i></button>`;
+          return `<button class="ucard" data-a="ucard" data-id="${u.id}" style="--tc:${hexColor(TEAM_COLORS[u.owner % 6]!)}" title="${u.hero ? COMMANDERS[ALL_COMMANDER_IDS[u.hero - 1]!].name : KIND_LABEL[u.kind]}: ${Math.ceil(u.hp)}/${maxHp(u)} HP. Click to select only this one, Shift+click to remove">${icon(u.kind)}<i class="hp"><b class="${f < 0.35 ? "low" : f < 0.65 ? "mid" : ""}" style="width:${Math.max(4, f * 100).toFixed(0)}%"></b></i></button>`;
         };
         if (sel.length <= 16) cards = sel.map(card).join("");
-        else cards = Object.entries(counts).map(([k, n]) => { const us = sel.filter((u) => u.kind === k); const f = us.reduce((s, u) => s + u.hp / maxHp(u), 0) / n; return `<button class="ucard stack" data-a="ustack" data-v="${k}" style="--tc:${hex(TEAM_COLORS[g.viewer % 6]!)}" title="Select only the ${KIND_LABEL[k as UnitKind]}s">${icon(k)}<span class="n">${n}</span><i class="hp"><b class="${f < 0.35 ? "low" : f < 0.65 ? "mid" : ""}" style="width:${Math.max(4, f * 100).toFixed(0)}%"></b></i></button>`; }).join("");
+        else cards = Object.entries(counts).map(([k, n]) => { const us = sel.filter((u) => u.kind === k); const f = us.reduce((s, u) => s + u.hp / maxHp(u), 0) / n; return `<button class="ucard stack" data-a="ustack" data-v="${k}" style="--tc:${hexColor(TEAM_COLORS[g.viewer % 6]!)}" title="Select only the ${KIND_LABEL[k as UnitKind]}s">${icon(k)}<span class="n">${n}</span><i class="hp"><b class="${f < 0.35 ? "low" : f < 0.65 ? "mid" : ""}" style="width:${Math.max(4, f * 100).toFixed(0)}%"></b></i></button>`; }).join("");
         selcol = `<div class="sum">${sum}<small>${Math.round(avg * 100)}% health</small></div><div class="cards">${cards}</div>`;
       }
       if (own) {
@@ -338,12 +334,12 @@ export class Hud {
       const mine = g.isMine(u.owner);
       const f = u.hp / maxHp(u);
       const name = u.hero ? COMMANDERS[ALL_COMMANDER_IDS[u.hero - 1]!].name : KIND_LABEL[u.kind];
-      html = `<b style="color:${hex(TEAM_COLORS[u.owner % 6]!)}">${name}</b> <span class="dim">${TEAM_NAMES[u.owner % 6]}</span><div class="hp"><i style="width:${(f * 100).toFixed(0)}%"></i></div>${Math.ceil(u.hp)}/${maxHp(u)} HP<br><span class="dim">${mine ? "Click to select" : sel.length ? "Right-click or Shift+click to attack" : "Enemy unit"}</span>`;
+      html = `<b style="color:${hexColor(TEAM_COLORS[u.owner % 6]!)}">${name}</b> <span class="dim">${TEAM_NAMES[u.owner % 6]}</span><div class="hp"><i style="width:${(f * 100).toFixed(0)}%"></i></div>${Math.ceil(u.hp)}/${maxHp(u)} HP<br><span class="dim">${mine ? "Click to select" : sel.length ? "Right-click or Shift+click to attack" : "Enemy unit"}</span>`;
     } else if (h.k === "b") {
       const b = g.buildings.get(h.id);
       if (!b) { el.style.display = "none"; return; }
       const mine = g.isMine(b.owner);
-      html = `<b style="color:${hex(TEAM_COLORS[b.owner % 6]!)}">${BUILDING_LABEL[b.kind] ?? b.kind}</b> <span class="dim">${TEAM_NAMES[b.owner % 6]}</span><div class="hp"><i style="width:${((b.hp / b.maxHp) * 100).toFixed(0)}%"></i></div>${Math.ceil(b.hp)}/${b.maxHp} HP<br><span class="dim">${mine ? "Click to select" : sel.length ? "Right-click to attack (soldiers), C for attack-move" : "Enemy building"}</span>`;
+      html = `<b style="color:${hexColor(TEAM_COLORS[b.owner % 6]!)}">${BUILDING_LABEL[b.kind] ?? b.kind}</b> <span class="dim">${TEAM_NAMES[b.owner % 6]}</span><div class="hp"><i style="width:${((b.hp / b.maxHp) * 100).toFixed(0)}%"></i></div>${Math.ceil(b.hp)}/${b.maxHp} HP<br><span class="dim">${mine ? "Click to select" : sel.length ? "Right-click to attack (soldiers), C for attack-move" : "Enemy building"}</span>`;
     } else {
       const left = g.veins[h.id * 2] ?? 0, w = g.veins[h.id * 2 + 1] ?? 0;
       html = `<b>Gold vein</b><br>${Math.round(left)} gold left, ${w}/${ECONOMY.minersPerVein} diggers<br><span class="dim">${left <= 0 ? "Run dry" : sel.some((u) => u.kind === "settler") ? "Right-click to mine" : "Settlers dig gold here"}</span>`;
@@ -353,7 +349,5 @@ export class Hud {
     const c = this.ui.cursorPos;
     el.style.left = `${Math.min(window.innerWidth - 260, c.x + 18)}px`;
     el.style.top = `${Math.max(8, c.y - 8)}px`;
-    void BUILDING_KINDS;
   }
 }
-export type { BuildingKind };

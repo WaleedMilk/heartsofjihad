@@ -2,7 +2,7 @@ import {
   ALL_COMMANDER_IDS, BOT_LEVELS, botStep, COMMANDER_IDS, createWorld, endSnapshots, getMapDef, MAPS, newBotMem, snapshotFor, step,
   type BotLevel, type BotMem, type Command, type CommanderId, type World,
 } from "@hoj/sim";
-import { encodeSnap, type ClientMsg, type LobbyState, type SeatInfo, type ServerMsg } from "@hoj/protocol";
+import { encodeSnap, toWireMap, type ClientMsg, type LobbyState, type SeatInfo, type ServerMsg } from "@hoj/protocol";
 
 /** A connected player's socket, abstracted so the room logic runs (and is tested) without Cloudflare. */
 export interface Conn { send(msg: ServerMsg | ArrayBuffer): void }
@@ -144,7 +144,7 @@ export class Room {
   // ---------- the match ----------
   private mapData() {
     const m = this.world!.map;
-    return { w: m.w, h: m.h, tiles: m.tiles.slice(), starts: m.starts, gold: m.gold, seed: m.seed };
+    return toWireMap({ w: m.w, h: m.h, tiles: m.tiles, starts: m.starts, gold: m.gold, seed: m.seed });
   }
 
   startGame(): void {

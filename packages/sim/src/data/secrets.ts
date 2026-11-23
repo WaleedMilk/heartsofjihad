@@ -8,7 +8,7 @@ import type { CommanderId } from "./commanders";
  * TODO(before ship): choose the Agent's real name. This one string is the only place it is set; the commander
  * card, name tag, tooltips and toasts all read it. (Project memory also has a reminder about this.)
  */
-export const AGENT_NAME = "Agent";
+export const AGENT_NAME = "Benjamin Netanyahu";
 
 export interface SecretDef {
   /** the commander this unlocks */

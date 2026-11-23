@@ -2,7 +2,7 @@ import { COMMANDERS, type CommanderId } from "@hoj/sim";
 import { ICON } from "./icons";
 
 export const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-export const teamHex = (n: number): string => "#" + n.toString(16).padStart(6, "0");
+export { hexColor as teamHex } from "../config";
 
 const BODY: Record<string, string> = { cavalry: "Cavalry", archer: "Archer", infantry: "Infantry" };
 export const kitLine = (id: CommanderId): string => `${BODY[COMMANDERS[id].body] ?? COMMANDERS[id].body} · ${COMMANDERS[id].ability.name}`;

@@ -1,5 +1,5 @@
 import { POINTS } from "../data/points";
-import { MAPGEN as G, MOVE_MULT, T, type Terrain } from "../data/terrain";
+import { MAPGEN as G, MOVE_MULT, N4, N8, T, type Terrain } from "../data/terrain";
 import { fbm } from "./noise";
 import type { GameMap, MapPoint } from "./types";
 
@@ -109,7 +109,6 @@ function build(seed: number, players: number, size: number): GameMap {
 
 /** Ground a unit can stand on that is not part of a plateau (water and fords are natural walls, not entrances). */
 const isLowGround = (t: number): boolean => t !== T.HILL && t !== T.ROCK && t !== T.MOUNTAIN && t !== T.WATER && t !== T.FORD;
-const N8: ReadonlyArray<readonly [number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 /** Ring every plateau with a cliff wall (on the low tiles around it), except lane tiles marked in `ramps`. */
 function wallPlateaus(tiles: Uint8Array, size: number, ramps: Uint8Array): void {
@@ -133,7 +132,7 @@ function sealLeaks(tiles: Uint8Array, size: number, ramps: Uint8Array): void {
   for (let i = 0; i < tiles.length; i++) {
     if (tiles[i] !== T.HILL || ramps[i]) continue;
     const x = i % size, y = (i / size) | 0;
-    for (const [dx, dy] of N8.slice(0, 4)) {
+    for (const [dx, dy] of N4) {
       const nx = x + dx, ny = y + dy;
       if (nx >= 0 && ny >= 0 && nx < size && ny < size && isLowGround(tiles[ny * size + nx]!)) { leaks.push(i); break; }
     }
@@ -152,7 +151,7 @@ function dropIslands(tiles: Uint8Array, size: number): void {
     for (let k = 0; k < list.length; k++) {
       const c = list[k]!;
       const cx = c % size, cy = (c / size) | 0;
-      for (const [dx, dy] of N8.slice(0, 4)) {
+      for (const [dx, dy] of N4) {
         const nx = cx + dx, ny = cy + dy;
         if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
         const ni = ny * size + nx;
@@ -180,7 +179,7 @@ function shapePlateaus(tiles: Uint8Array, size: number, centre: number, starts: 
     for (let k = 0; k < list.length; k++) {
       const cur = list[k]!;
       const cx = cur % size, cy = (cur / size) | 0;
-      for (const [dx, dy] of N8.slice(0, 4)) {
+      for (const [dx, dy] of N4) {
         const nx = cx + dx, ny = cy + dy;
         if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
         const ni = ny * size + nx;

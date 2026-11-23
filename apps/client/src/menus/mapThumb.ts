@@ -1,12 +1,7 @@
-import { MAPS, T, getMapDef } from "@hoj/sim";
-import { TEAM_COLORS } from "../config";
+import { T, getMapDef } from "@hoj/sim";
+import { hexColor, TEAM_COLORS, TILE_COLOR } from "../config";
 import { ICON } from "./icons";
 
-const COLOR: Record<number, string> = {
-  [T.STEPPE]: "#9fae62", [T.DUNES]: "#d8bf84", [T.FOREST]: "#4a6b34", [T.WATER]: "#3f78a8", [T.FORD]: "#7fb4c4", [T.ROCK]: "#8d8577",
-  [T.MOUNTAIN]: "#6d655c", [T.HILL]: "#b9b86e", [T.STUMP]: "#9fae62", [T.SMOLDER]: "#4a6b34", [T.BURNING]: "#e8541a", [T.ASH]: "#3a3432",
-  [T.BRIDGE]: "#9a7040", [T.BURNING_BRIDGE]: "#e8541a", [T.FLOODED]: "#3f78a8",
-};
 const SEED = 11;
 
 export interface Thumb { src: HTMLCanvasElement; starts: Array<{ x: number; y: number }>; w: number; h: number; badges: string[] }
@@ -26,7 +21,7 @@ function build(id: string, players: number): Thumb {
   for (let i = 0; i < m.w * m.h; i++) {
     const t = m.tiles[i]!;
     count.set(t, (count.get(t) ?? 0) + 1);
-    const n = parseInt((COLOR[t] ?? "#000000").slice(1), 16);
+    const n = parseInt((TILE_COLOR[t] ?? "#000000").slice(1), 16);
     // a touch of light from the north-west so plateaus and rock read as raised
     const up = i >= m.w ? m.tiles[i - m.w]! : t;
     const lift = (t === T.ROCK || t === T.MOUNTAIN || t === T.HILL) && up !== t ? 1.18 : 1;
@@ -78,7 +73,7 @@ export function paintThumbs(root: HTMLElement, players: number, firstId?: string
     for (let i = 0; i < n; i++) {
       const s = th.starts[i]!;
       c.beginPath(); c.arc(s.x, s.y, r, 0, Math.PI * 2);
-      c.fillStyle = "#" + TEAM_COLORS[i % 6]!.toString(16).padStart(6, "0");
+      c.fillStyle = hexColor(TEAM_COLORS[i % 6]!);
       c.fill();
       c.lineWidth = r * 0.45; c.strokeStyle = "#f6efd8"; c.stroke();
     }
@@ -87,4 +82,3 @@ export function paintThumbs(root: HTMLElement, players: number, firstId?: string
   }
 }
 
-export const MAP_LIST = MAPS;

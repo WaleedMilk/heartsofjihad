@@ -16,6 +16,9 @@ export const MATCH = {
 };
 
 /** Once-per-match map events. Start times are drawn per match from the seed (never from the shared sim RNG). */
+/** "Biggest fight" stat: deaths within this many ticks and tiles of each other. */
+export const FIGHT = { windowTicks: 150, radius: 12 } as const;
+
 export const EVENTS = {
   flood: {
     earliestSec: 8 * 60,

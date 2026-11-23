@@ -12,4 +12,3 @@ export interface Thumb {
 export declare function thumbFor(id: string, players: number): Thumb | null;
 /** Paint every `canvas[data-thumb]` under root; builds missing thumbnails one per tick, selected map first. */
 export declare function paintThumbs(root: HTMLElement, players: number, firstId?: string): void;
-export declare const MAP_LIST: readonly import("@hoj/sim").MapDef[];

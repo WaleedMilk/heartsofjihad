@@ -44,6 +44,12 @@ export const MOVE_MULT: Record<Terrain, Record<UnitKind, number>> = {
   [T.BURNING_BRIDGE]: { settler: 0.6, infantry: 0.6, archer: 0.6, cavalry: 0.5, boat: 0, spearman: 0.6, knight: 0.5, mangonel: 0.6 },
 };
 
+/** tiles a boat floats on or a unit wades through: water, fords, flood and bridge decks */
+export const isLiquid = (t: number): boolean => t === T.WATER || t === T.FORD || t === T.FLOODED || t === T.BRIDGE || t === T.BURNING_BRIDGE;
+/** 8-neighbour and 4-neighbour (first four) offsets */
+export const N8: ReadonlyArray<readonly [number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+export const N4 = N8.slice(0, 4);
+
 export const isForest = (t: number): boolean => t === T.FOREST || t === T.SMOLDER;
 /** tiles that stop line of sight (units standing beyond them are hidden) */
 export const blocksSight = (t: number): boolean => t === T.FOREST || t === T.SMOLDER || t === T.MOUNTAIN;
@@ -69,8 +75,6 @@ export const MAPGEN = {
   riverWidth: 0.016,
   fordFreq: 0.2,
   fordThreshold: 0.6,
-  rampFreq: 0.12,
-  rampThreshold: 0.55,
   cliffLo: 0.80,
   hillLo: 0.84,
   forestMoist: 0.58,

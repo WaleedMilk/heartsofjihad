@@ -1,6 +1,6 @@
 import { type BuildingKind, type Command, type FormationKind } from "@hoj/sim";
 import type { SimIn } from "@hoj/protocol";
-import type { Application } from "pixi.js";
+import type { Application, Graphics } from "pixi.js";
 import { Hud } from "./hud";
 import type { Game } from "./game";
 type Mode = {
@@ -27,6 +27,8 @@ export declare class UI {
         sandbox: boolean;
         online?: boolean;
     };
+    private uiG;
+    private pingsDrawn;
     mode: Mode;
     formation: FormationKind;
     private lastFacing;
@@ -105,7 +107,7 @@ export declare class UI {
     private alert;
     /** Pulsing red rings on a transparent canvas over the minimap, redrawn every frame so the pulse is smooth. */
     private drawPings;
-    attachScreenLayer(gr: import("pixi.js").Graphics): void;
+    attachScreenLayer(gr: Graphics): void;
     /** panel button clicks */
     onPanelClick(el: HTMLElement): void;
 }

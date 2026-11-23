@@ -43,7 +43,7 @@
 #mmping { position: fixed; right: 10px; bottom: 10px; width: 180px; height: 180px; border: 2px solid transparent; pointer-events: none; }
 #evbar { position: fixed; top: 104px; left: 50%; transform: translateX(-50%); display: none; background: rgba(20,32,31,.95); border: 1px solid #c9a266; padding: 7px 18px; border-radius: 6px; font-size: 13px; pointer-events: none; max-width: 90vw; text-align: center; z-index: 25; }
 #evbar.warn { border-color: #ff5a3c; background: rgba(80,22,14,.94); }
-#tut { position: fixed; left: 10px; top: 50%; transform: translateY(-50%); width: 270px; background: linear-gradient(180deg, rgba(28,43,42,.97), rgba(20,32,31,.97)); border: 1px solid var(--gold); border-radius: 8px; padding: 10px 14px 12px; font-size: 13px; line-height: 1.45; z-index: 5; }
+#tut { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); width: min(420px, calc(100vw - 420px)); background: linear-gradient(180deg, rgba(28,43,42,.97), rgba(20,32,31,.97)); border: 1px solid var(--gold); border-radius: 8px; padding: 10px 14px 12px; font-size: 13px; line-height: 1.45; z-index: 5; }
 #tut .tuthead { display: flex; gap: 8px; align-items: center; opacity: .85; } #tut .tuthead span { opacity: .7; } #tut .tuthead button { margin-left: auto; font-size: 11px; padding: 1px 8px; }
 #tut h4 { margin: 8px 0 4px; color: var(--gold); font: 600 15px var(--display); } #tut p { margin: 0 0 8px; } #tut .tutbar { height: 4px; background: #26393a; border-radius: 2px; } #tut .tutbar i { display: block; height: 100%; background: var(--gold); border-radius: 2px; }
 body.menu .hud, body.menu #minimap, body.menu #mmping, body.menu #evbar, body.menu #tut, body.menu #alerts, body.menu #hovercard, body.menu #pause { display: none !important; }

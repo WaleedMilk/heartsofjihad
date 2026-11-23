@@ -13,6 +13,11 @@ export interface MapData {
   seed: number;
 }
 
+/** MapData as it crosses JSON (a typed array would serialise as an object). */
+export type WireMap = Omit<MapData, "tiles"> & { tiles: number[] };
+export const toWireMap = (m: MapData): WireMap => ({ ...m, tiles: Array.from(m.tiles) });
+export const fromWireMap = (m: WireMap): MapData => ({ ...m, tiles: Uint8Array.from(m.tiles) });
+
 /** One state update, filtered to what the viewer's team can see. */
 export interface SnapMsg {
   t: "snap";
@@ -95,7 +100,7 @@ export type ClientMsg =
 export type ServerMsg =
   | { t: "welcome"; seat: number; token: string }
   | { t: "lobby"; lobby: LobbyState }
-  | { t: "ready"; map: MapData; players: number; teams: number[]; seat: number }
+  | { t: "ready"; map: WireMap; players: number; teams: number[]; seat: number }
   | { t: "pong"; ts: number }
   | { t: "error"; message: string };
 // snapshots travel as binary frames (encodeSnap / decodeSnap), not as ServerMsg

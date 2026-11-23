@@ -22,6 +22,10 @@ import { stepVictory } from "./systems/victory";
 import { updateVision } from "./systems/vision";
 import { planEvents, stepEvents } from "./systems/events";
 import { buildReport, type MatchReport } from "./systems/report";
+
+/** The final report never changes once someone has won, so build it once per world. */
+const reports = new WeakMap<World, MatchReport>();
+const reportOf = (w: World): MatchReport => { let r = reports.get(w); if (!r) reports.set(w, (r = buildReport(w))); return r; };
 import type { GameMap } from "./mapgen/types";
 import type { Command, Unit, World } from "./types";
 
@@ -324,7 +328,7 @@ export function snapshotFor(w: World, viewer: number, clear = true): Snapshot {
   if (clear) w.events = [];
   return { tick: w.tick, viewer, units: ua, buildings: ba, tiles, roads, res, pop, points: pa, veins, heroes, vis, winner: w.winnerTeam ?? -2, wind: [w.wind.x, w.wind.y], events,
     env: { flood: [w.flood.phase, Math.max(0, w.flood.t)], storm: [w.storm.phase, w.storm.x, w.storm.y, w.storm.r, w.storm.dx, w.storm.dy] },
-    ...(w.winnerTeam !== null ? { report: buildReport(w) } : {}) };
+    ...(w.winnerTeam !== null ? { report: reportOf(w) } : {}) };
 }
 
 /** After building every viewer's snapshot with `clear = false`, drop the diffs they all shared. */

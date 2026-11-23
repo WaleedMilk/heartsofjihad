@@ -13,7 +13,7 @@ const STEPS: Step[] = [
   { title: "Dig gold", text: "Settlers also dig the glittering gold veins near your base (4 per vein, and veins run dry). Right-click a vein. Gold pays for units.", done: (g) => mineUnits(g).some((u) => (u.flags & FLAG.carryGold) !== 0) },
   { title: "Build a Barracks", text: "Select settlers, open <b>Build</b> in the panel below, choose <b>Barracks</b> and click open ground to place it. More settlers on one building build it faster.", done: (g) => [...g.buildings.values()].some((b) => g.isMine(b.owner) && b.kind === "barracks") },
   { title: "Train soldiers", text: "When the Barracks is finished, click it and train <b>Infantry</b> or <b>Archers</b>. You start with 2 soldiers; get to 5.", done: (g) => military(g) >= 5 },
-  { title: "Raise your army", text: "Press <b>E</b> to select all your soldiers. Use <b>1</b> and <b>2</b> to change formation.", done: (g) => g.selectedUnits().length >= 3 && g.selectedUnits().every((u) => u.kind !== "settler") },
+  { title: "Raise your army", text: "Press <b>E</b> to select all your soldiers. Press <b>Z</b> to cycle formation, and <b>Ctrl+1</b> to save them as a group.", done: (g) => g.selectedUnits().length >= 3 && g.selectedUnits().every((u) => u.kind !== "settler") },
   { title: "Attack", text: "Press <b>C</b>, then click toward the enemy base: your army attack-moves, fighting whatever it meets. The enemy Citadel is marked on the minimap. Destroy it to win!", done: () => false },
 ];
 

@@ -30,11 +30,12 @@ export async function loadToon(unitKinds: readonly string[], buildingKinds: read
   const manifest = (await (await fetch(`${BASE}assets/toon/manifest.json`)).json()) as Manifest;
   const nTeams = Math.min(teams, TEAM_NAMES_ASSET.length);
   const toon: Toon = { scale: manifest.scale, units: {}, buildings: {}, points: {}, overlays: {} };
-  await Promise.all(unitKinds.map(async (k) => {
+  const teamIdx = Array.from({ length: nTeams }, (_, t) => t);
+  // every request is issued up front, so the load takes one round trip instead of one per team and stage
+  const units = Promise.all(unitKinds.map(async (k) => {
     const m = manifest.units[k];
     if (!m) return;
-    const frames: ToonUnit["frames"] = [];
-    for (let t = 0; t < nTeams; t++) {
+    const frames = await Promise.all(teamIdx.map(async (t) => {
       const byDir = {} as Record<Dir, Record<Anim, Texture[]>>;
       await Promise.all(DIRS.map(async (d) => {
         const strip = await Assets.load<Texture>(`${BASE}assets/toon/${k}_${d}_${TEAM_NAMES_ASSET[t]}.png`);
@@ -45,25 +46,25 @@ export async function loadToon(unitKinds: readonly string[], buildingKinds: read
         }
         byDir[d] = byAnim;
       }));
-      frames.push(byDir);
-    }
+      return byDir;
+    }));
     toon.units[k] = { ax: m.ax / m.w, ay: m.ay / m.h, fps: { idle: m.anims.idle.fps, walk: m.anims.walk.fps, attack: m.anims.attack.fps, die: m.anims.die.fps }, frames };
   }));
-  await Promise.all(buildingKinds.map(async (k) => {
+  const buildings = Promise.all(buildingKinds.map(async (k) => {
     const m = manifest.buildings[k];
     if (!m) return;
-    const tex: Array<Texture | null> = [];
-    for (let t = 0; t < nTeams; t++) tex.push(await Assets.load<Texture>(`${BASE}assets/toon/${k}_${m.team ? TEAM_NAMES_ASSET[t] : "red"}.png`).catch(() => null));
+    const tex = await Promise.all(teamIdx.map((t) => Assets.load<Texture>(`${BASE}assets/toon/${k}_${m.team ? TEAM_NAMES_ASSET[t] : "red"}.png`).catch(() => null)));
     toon.buildings[k] = { ax: m.ax / m.w, ay: m.ay / m.h, tex };
   }));
-  await Promise.all(Object.entries(manifest.points ?? {}).map(async ([k, m]) => {
+  const points = Promise.all(Object.entries(manifest.points ?? {}).map(async ([k, m]) => {
     const tex = await Assets.load<Texture>(`${BASE}assets/toon/point_${k}.png`).catch(() => null);
     if (tex) toon.points[k] = { ax: m.ax / m.w, ay: m.ay / m.h, tex };
   }));
-  await Promise.all(Object.entries((manifest as unknown as { overlays?: Record<string, PointMeta> }).overlays ?? {}).map(async ([k, m]) => {
+  const overlays = Promise.all(Object.entries((manifest as unknown as { overlays?: Record<string, PointMeta> }).overlays ?? {}).map(async ([k, m]) => {
     const tex = await Assets.load<Texture>(`${BASE}assets/toon/${k}.png`).catch(() => null);
     if (tex) toon.overlays[k] = { ax: m.ax / m.w, ay: m.ay / m.h, tex };
   }));
+  await Promise.all([units, buildings, points, overlays]);
   return toon;
 }
 

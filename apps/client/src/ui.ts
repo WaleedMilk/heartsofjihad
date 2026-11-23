@@ -1,9 +1,9 @@
 import {
-  ALL_COMMANDER_IDS, COMMANDERS, ECONOMY, UNIT_KINDS, POINT_FLOATS, POINT_KINDS, POINTS, anchorFor, BUILDING_KINDS, BUILDINGS, FORMATIONS, T, UNITS, type BuildingKind, type Command, type FormationKind, type UnitKind,
+  ALL_COMMANDER_IDS, COMMANDERS, POINT_FLOATS, anchorFor, FORMATIONS, T, type BuildingKind, type Command, type FormationKind, type UnitKind,
 } from "@hoj/sim";
 import type { SimIn } from "@hoj/protocol";
-import type { Application } from "pixi.js";
-import { BUILDING_LABEL, TEAM_COLORS, TEAM_NAMES, TILE } from "./config";
+import type { Application, Graphics } from "pixi.js";
+import { hexColor, TEAM_COLORS, TILE, TILE_COLOR } from "./config";
 import { audio } from "./audio";
 import { Hud } from "./hud";
 import { createEndScreen, type EndScreen } from "./endscreen";
@@ -11,15 +11,11 @@ import type { Game } from "./game";
 
 type Mode = { t: "none" } | { t: "build"; kind: BuildingKind } | { t: "road"; tiles: Set<number>; painting: boolean } | { t: "torch" } | { t: "ability" } | { t: "attack" };
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
-const KIND_LABEL: Record<UnitKind, string> = { settler: "Settler", infantry: "Infantry", archer: "Archer", cavalry: "Cavalry", boat: "Boat", spearman: "Spearman", knight: "Knight", mangonel: "Mangonel" };
-const TILE_COLOR: Record<number, string> = {
-  [T.STEPPE]: "#9fae62", [T.DUNES]: "#d8bf84", [T.FOREST]: "#4a6b34", [T.WATER]: "#3f78a8", [T.FORD]: "#7fb4c4", [T.ROCK]: "#8d8577",
-  [T.MOUNTAIN]: "#6d655c", [T.HILL]: "#b9b86e", [T.STUMP]: "#9fae62", [T.SMOLDER]: "#4a6b34", [T.BURNING]: "#e8541a", [T.ASH]: "#3a3432",
-  [T.BRIDGE]: "#9a7040", [T.BURNING_BRIDGE]: "#e8541a", [T.FLOODED]: "#3f78a8",
-};
 const MM = 180;
 
 export class UI {
+  private uiG: Graphics | undefined;
+  private pingsDrawn = false;
   mode: Mode = { t: "none" };
   formation: FormationKind = "line";
   private lastFacing = { x: 0, y: 1 };
@@ -495,12 +491,12 @@ export class UI {
     c.imageSmoothingEnabled = false;
     c.drawImage(this.mmBase, 0, 0, MM, MM);
     const k = MM / w;
-    for (const b of g.buildings.values()) { c.fillStyle = "#" + TEAM_COLORS[b.owner % 6]!.toString(16).padStart(6, "0"); c.fillRect(b.x * k, b.y * k, Math.max(3, b.w * k), Math.max(3, b.h * k)); }
+    for (const b of g.buildings.values()) { c.fillStyle = hexColor(TEAM_COLORS[b.owner % 6]!); c.fillRect(b.x * k, b.y * k, Math.max(3, b.w * k), Math.max(3, b.h * k)); }
     // enemy bases are always known: their Citadels stay marked on the minimap, fog or not, until seen to fall
     g.map.starts.forEach((st, p) => {
       if (g.isMine(p) || g.fallen.has(p) || (g.tick > 30 && (g.pop[p * 2] ?? 0) + (g.pop[p * 2 + 1] ?? 0) === 0)) return;
       const bx = st.x * k, by = st.y * k;
-      c.fillStyle = "#" + TEAM_COLORS[p % 6]!.toString(16).padStart(6, "0");
+      c.fillStyle = hexColor(TEAM_COLORS[p % 6]!);
       c.fillRect(bx - 4, by - 4, 8, 8);
       c.strokeStyle = "#fff"; c.lineWidth = 1.5; c.strokeRect(bx - 4.5, by - 4.5, 9, 9);
     });
@@ -509,12 +505,11 @@ export class UI {
       const px = g.points[i + 2]!, py = g.points[i + 3]!, team = g.points[i + 4]!;
       if (!ex2[py * w + px]) continue;
       const cx = (px + 0.5) * k, cy = (py + 0.5) * k;
-      c.fillStyle = team < 0 ? "#e8e0c8" : "#" + TEAM_COLORS[Math.max(0, g.teams.indexOf(team)) % 6]!.toString(16).padStart(6, "0");
+      c.fillStyle = team < 0 ? "#e8e0c8" : hexColor(TEAM_COLORS[Math.max(0, g.teams.indexOf(team)) % 6]!);
       c.beginPath(); c.moveTo(cx, cy - 4); c.lineTo(cx + 3.5, cy); c.lineTo(cx, cy + 4); c.lineTo(cx - 3.5, cy); c.closePath(); c.fill();
       c.strokeStyle = "#1b1712"; c.lineWidth = 1; c.stroke();
     }
-    void POINT_KINDS; void POINTS;
-    for (const u of g.units.values()) { if (u.ghostUntil) continue; c.fillStyle = "#" + TEAM_COLORS[u.owner % 6]!.toString(16).padStart(6, "0"); c.fillRect(u.cx * k - 1, u.cy * k - 1, 2, 2); }
+    for (const u of g.units.values()) { if (u.ghostUntil) continue; c.fillStyle = hexColor(TEAM_COLORS[u.owner % 6]!); c.fillRect(u.cx * k - 1, u.cy * k - 1, 2, 2); }
     const [sp, sx, sy, sr] = g.env.storm;
     if (sp === 2) { c.fillStyle = "rgba(205,165,95,0.5)"; c.beginPath(); c.arc(sx * k, sy * k, sr * k, 0, Math.PI * 2); c.fill(); }
     const a = g.camera.toWorld(0, 0), z = g.camera.toWorld(this.app.screen.width, this.app.screen.height);
@@ -533,7 +528,7 @@ export class UI {
     g.camera.apply(this.app.screen.width, this.app.screen.height);
 
     // selection box and facing arrow (screen space)
-    const ui = (this as unknown as { uiG?: import("pixi.js").Graphics }).uiG;
+    const ui = this.uiG;
     if (ui) {
       ui.clear();
       if (this.drag && Math.hypot(this.drag.cx - this.drag.sx, this.drag.cy - this.drag.sy) > 5) {
@@ -556,7 +551,6 @@ export class UI {
     this.eventBar();
     this.selectionSound();
     this.end.frame();
-    void this.opts;
   }
 
   private selSig = 0;
@@ -642,10 +636,12 @@ export class UI {
     const g = this.game;
     const cv = $("mmping") as HTMLCanvasElement;
     if (cv.width !== MM) { cv.width = MM; cv.height = MM; }
-    const c = cv.getContext("2d")!;
-    c.clearRect(0, 0, MM, MM);
     const now = performance.now();
     g.pings = g.pings.filter((p) => now - p.at < 5000);
+    if (!g.pings.length && !this.pingsDrawn) return; // nothing to draw or clear
+    this.pingsDrawn = g.pings.length > 0;
+    const c = cv.getContext("2d")!;
+    c.clearRect(0, 0, MM, MM);
     const k = MM / g.map.w;
     for (const p of g.pings) {
       const age = (now - p.at) / 1000;
@@ -659,7 +655,7 @@ export class UI {
     }
   }
 
-  attachScreenLayer(gr: import("pixi.js").Graphics): void { (this as unknown as { uiG: typeof gr }).uiG = gr; }
+  attachScreenLayer(gr: Graphics): void { this.uiG = gr; }
 
   /** panel button clicks */
   onPanelClick(el: HTMLElement): void {

@@ -1,4 +1,5 @@
 import { Application, Graphics } from "pixi.js";
+import { fromWireMap } from "@hoj/protocol";
 import type { ClientMsg, MapData, ServerMsg, SimIn, SimOut, SnapMsg } from "@hoj/protocol";
 import { ALL_COMMANDER_IDS, COMMANDER_IDS, MAPS, type BotLevel } from "@hoj/sim";
 import { renderLobby } from "./lobby";
@@ -10,6 +11,7 @@ import { audio } from "./audio";
 import { initTutorial } from "./tutorial";
 import { runSetup } from "./setup";
 import { Game } from "./game";
+import type { MapTheme } from "./terrainRender";
 import { UI } from "./ui";
 import { initSettings } from "./settings";
 
@@ -69,12 +71,11 @@ const screenLayer = new Graphics();
 app.stage.addChild(screenLayer);
 ui.attachScreenLayer(screenLayer);
 for (const id of ["panel", "selbar"]) document.getElementById(id)!.addEventListener("click", (e) => { const el = (e.target as HTMLElement).closest("button"); if (el) ui.hud.onClick(el as HTMLElement, e as MouseEvent); });
-const THEMES = ["steppe", "hattin", "alamut", "granada", "cairo", "baghdad", "constantinople"] as const;
 let themeMap = MAP_ID;
 const startView = (map: MapData, players: number, teams: number[], seat: number): void => {
   if (ready) { game.resync(map.tiles); return; } // reconnect: just catch up on terrain
   document.body.classList.remove("menu");
-  game.init(map, players, teams, (THEMES as readonly string[]).includes(themeMap) ? (themeMap as (typeof THEMES)[number]) : "steppe");
+  game.init(map, players, teams, MAPS.some((m) => m.id === themeMap) ? (themeMap as MapTheme) : "steppe");
   if (seat !== 0) game.setViewer(seat);
   ready = true;
   document.getElementById("selbar")!.style.display = "flex";
@@ -90,7 +91,7 @@ if (online) {
     onMsg: (m: ServerMsg) => {
       if (m.t === "welcome") mySeat = m.seat;
       else if (m.t === "lobby") { themeMap = m.lobby.map; if (m.lobby.phase === "lobby") renderLobby(picker, m.lobby, mySeat, netSend); }
-      else if (m.t === "ready") { picker.style.display = "none"; if (ready) startView(m.map, m.players, m.teams, m.seat); else void game.loadAssets(m.players, "all").then(() => startView(m.map, m.players, m.teams, m.seat)); }
+      else if (m.t === "ready") { picker.style.display = "none"; if (ready) startView(fromWireMap(m.map), m.players, m.teams, m.seat); else void game.loadAssets(m.players, "all").then(() => startView(fromWireMap(m.map), m.players, m.teams, m.seat)); }
       else if (m.t === "error") { picker.style.display = "flex"; picker.innerHTML = `<h2>${m.message}</h2><a href="${location.pathname}" class="card start">Back to menu</a>`; net.close(); }
     },
     onSnap: (s: SnapMsg) => { if (ready) game.applySnap(s); },

@@ -1,6 +1,6 @@
 import { type CommanderId } from "@hoj/sim";
 export declare const esc: (s: string) => string;
-export declare const teamHex: (n: number) => string;
+export { hexColor as teamHex } from "../config";
 export declare const kitLine: (id: CommanderId) => string;
 export declare const emblem: (id: CommanderId, size?: number) => string;
 /** Segmented control; each option becomes a button carrying `attrs` plus data-v. */

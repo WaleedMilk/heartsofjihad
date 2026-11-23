@@ -1,4 +1,3 @@
-import { type BuildingKind } from "@hoj/sim";
 import type { Game } from "./game";
 import type { UI } from "./ui";
 interface Alert {
@@ -48,4 +47,4 @@ export declare class Hud {
     onClick(el: HTMLElement, e: MouseEvent): void;
     private hover;
 }
-export type { BuildingKind };
+export {};

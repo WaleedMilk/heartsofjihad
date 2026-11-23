@@ -2,7 +2,7 @@ import { BUILDINGS } from "../data/buildings";
 import { COMBAT } from "../data/combat";
 import { COMMANDER } from "../data/world";
 import { HERO_FX } from "../data/commanders";
-import { MATCH, SIM_HZ } from "../data/world";
+import { FIGHT, MATCH, SIM_HZ } from "../data/world";
 import { T } from "../data/terrain";
 import type { Building, Unit, World, WorldEvent } from "../types";
 
@@ -23,14 +23,12 @@ export const addEvent = (w: World, k: WorldEvent["k"], x: number, y: number, x2?
   if (w.events.length < 200) w.events.push(x2 === undefined ? { k, x, y } : { k, x, y, x2, y2: y2! });
 };
 
-const FIGHT_WINDOW_TICKS = 150;
-const FIGHT_RADIUS = 12;
 function recordDeath(w: World, x: number, y: number): void {
   const rd = w.recentDeaths;
   rd.push([w.tick, x, y]);
-  while (rd.length && w.tick - rd[0]![0] > FIGHT_WINDOW_TICKS) rd.shift();
+  while (rd.length && w.tick - rd[0]![0] > FIGHT.windowTicks) rd.shift();
   let n = 0;
-  for (const d of rd) if (Math.hypot(d[1] - x, d[2] - y) <= FIGHT_RADIUS) n++;
+  for (const d of rd) if ((d[1] - x) ** 2 + (d[2] - y) ** 2 <= FIGHT.radius ** 2) n++;
   if (!w.bestFight || n > w.bestFight.deaths) w.bestFight = { deaths: n, x, y, tick: w.tick };
 }
 
@@ -122,7 +120,8 @@ export function destroyBuilding(w: World, b: Building, attackerOwner: number | n
 export const collapseHook: { fn: ((w: World, b: Building) => void) | null } = { fn: null };
 
 export const isMilitary = (u: Unit): boolean => u.kind !== "settler" && u.kind !== "boat";
-export const hillRange = (w: World, u: Unit, r: number): number => (r > 1 && tileAt(w, u.x, u.y) === T.HILL ? r * COMBAT.hillRangeMult : r);
+/** Attack range from a point: high ground extends it. */
+export const hillRange = (w: World, p: { x: number; y: number }, r: number): number => (r > 1 && tileAt(w, p.x, p.y) === T.HILL ? r * COMBAT.hillRangeMult : r);
 
 /** Is this player's commander `id` alive on the field right now? */
 export function heroAlive(w: World, owner: number, id: string): boolean {

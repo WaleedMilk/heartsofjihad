@@ -1,13 +1,11 @@
 import { BRIDGE, TREES } from "../data/world";
 import { FIRE } from "../data/combat";
 import { BUILDINGS } from "../data/buildings";
-import { isFlammable, T } from "../data/terrain";
+import { isFlammable, isLiquid, N8, T } from "../data/terrain";
 import { unitDef } from "../data/commanders";
 import { passable, nearestPassable } from "../pathfinding";
 import type { Building, Unit, World } from "../types";
 import { addEvent, collapseHook, damageBuilding, damageUnit, DT, setTile } from "./common";
-
-const N8: ReadonlyArray<readonly [number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 export function activate(w: World, i: number, seconds: number): void {
   w.tileTimer[i] = seconds;
@@ -69,7 +67,7 @@ function ignite(w: World, tx: number, ty: number, fire: number): void {
 export function sweepUnit(w: World, u: Unit, tx: number, ty: number): void {
   const water = (x: number, y: number): boolean => {
     const t = w.map.tiles[y * w.map.w + x];
-    return x >= 0 && y >= 0 && x < w.map.w && y < w.map.h && (t === T.WATER || t === T.FORD || t === T.FLOODED || t === T.BRIDGE || t === T.BURNING_BRIDGE);
+    return x >= 0 && y >= 0 && x < w.map.w && y < w.map.h && isLiquid(t!);
   };
   let nx = 0;
   let ny = 0;
