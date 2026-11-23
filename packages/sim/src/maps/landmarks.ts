@@ -10,8 +10,9 @@ export function hattin(seed: number, players: number): GameMap {
   const b = new MapBuilder(SIZE, T.STEPPE, seed, 4);
   b.scatter(T.DUNES, (c) => c === T.STEPPE, 0.46, 0.08, 1);
   b.scatter(T.FOREST, (c) => c === T.STEPPE || c === T.DUNES, 0.68, 0.22, 2);
-  b.plateau(31, 12, 6, 5, [pi / 2, 0], 3);
-  b.plateau(12, 34, 5, 6, [-pi / 2, 0], 4);
+  b.plateau(31, 11, 8, 4, [pi / 2, 0], 3); // the Horns: two long ridges either side of the lake...
+  b.plateau(11, 33, 4, 8, [-pi / 2, 0], 4);
+  b.plateau(22, 27, 3, 3, [pi], 6); // ...and a small knoll with a single ramp between the bases
   b.disc(48, 48, 6, T.WATER);
   b.disc(48, 48, 8, T.STEPPE); // shore
   b.disc(48, 48, 6, T.WATER);
@@ -58,8 +59,9 @@ export function granada(seed: number, players: number): GameMap {
   const b = new MapBuilder(SIZE, T.STEPPE, seed, 4);
   b.scatter(T.FOREST, (c) => c === T.STEPPE, 0.5, 0.17, 1);
   b.plateau(48, 48, 9, 9, [pi / 4], 2);
-  b.plateau(30, 14, 6, 5, [pi / 2], 3);
-  b.plateau(13, 31, 5, 6, [0], 4);
+  b.plateau(30, 13, 7, 4, [pi / 2], 3); // the palace: two joined terraces form an L
+  b.plateau(36, 19, 3, 5, [pi], 5);
+  b.plateau(12, 32, 4, 7, [0, -pi / 2], 4);
   b.start(14, 14);
   b.clear(14, 14, 7);
   b.goldAt(8, 22);
@@ -68,7 +70,7 @@ export function granada(seed: number, players: number): GameMap {
   b.blob(24, 22, 5, 4, T.FOREST, 0.2, 5);
   b.point("mosque", 48, 48, false);
   b.point("ruinTower", 30, 14, false);
-  b.point("oasis", 38, 24);
+  b.point("oasis", 43, 29);
   b.point("ruins", 24, 40);
   return pickStarts(b.build(), players);
 }
@@ -78,7 +80,9 @@ export function baghdad(seed: number, players: number): GameMap {
   const b = new MapBuilder(SIZE, T.STEPPE, seed, 2);
   b.scatter(T.DUNES, (c) => c === T.STEPPE, 0.56, 0.08, 1);
   b.scatter(T.FOREST, (c) => c === T.STEPPE, 0.62, 0.2, 2);
-  b.ring(48, 48, 13, 15, T.ROCK, [0, pi / 2, pi, -pi / 2], 2.6);
+  b.ring(48, 48, 12.5, 15.5, T.ROCK, [0, pi / 2, pi, -pi / 2], 2.8);
+  b.plateau(57, 57, 2.5, 2.5, [5 * pi / 4], 8); // four bastions on the wall's corners, each climbable from inside
+  b.plateau(39, 57, 2.5, 2.5, [-pi / 4], 9);
   b.path([[0, 36], [18, 38], [32, 44], [48, 48]], 5, T.WATER);
   b.disc(12, 37, 3, T.FORD);
   b.disc(30, 43, 3, T.FORD);
@@ -114,7 +118,8 @@ export function cairo(seed: number, players: number): GameMap {
   b.point("ruins", 24, 44);
   b.point("ruinTower", 30, 14, false);
   // the Great Pyramid: a 4x4 block of cliff with a clear apron, one shared fortress at the centre
-  b.disc(48, 48, 8, T.STEPPE);
+  b.disc(48, 48, 9, T.STEPPE, 0.1);
+  b.plateau(48, 48, 6, 6, [0, pi / 2, pi, -pi / 2], 10); // the pyramid stands on a raised platform with four stairways
   b.rect(46, 46, 49, 49, T.ROCK);
   b.pointOnce("pyramid", 47, 47);
   return pickStarts(b.build(), players);
@@ -134,6 +139,8 @@ export function constantinople(seed: number, players: number): GameMap {
   b.goldAt(30, 58);
   b.blob(28, 48, 5, 4, T.FOREST, 0.2, 5);
   b.blob(8, 52, 3, 4, T.FOREST, 0.2, 6);
+  b.blob(47, 26, 1.8, 1.8, T.STEPPE, 0.1, 7); // an islet mid-strait with open water on both sides: only boats reach its loot
+  b.point("ruins", 47, 26, false);
   b.point("ruins", 34, 24);
   b.point("ruins", 12, 70);
   b.point("mosque", 30, 40);
