@@ -11,6 +11,8 @@
 #players .p { display: flex; gap: 10px; align-items: center; margin: 3px 0; border-left: 3px solid var(--tc, #888); padding-left: 8px; } #players .p b { min-width: 74px; font-weight: 600; }
 #players .p span { display: inline-flex; gap: 3px; align-items: center; opacity: .85; } #players .out { opacity: .45; text-decoration: line-through; }
 #bar { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); display: none; gap: 12px; align-items: stretch; padding: 8px 10px; width: min(820px, calc(100vw - 440px)); box-sizing: border-box; min-height: 128px; }
+#bar.idle { min-height: 0; width: auto; max-width: min(520px, calc(100vw - 440px)); padding: 6px 12px; }
+#bar.idle #hero { min-width: 0; }
 #hero { display: none; align-items: center; gap: 10px; padding-right: 12px; border-right: 1px solid rgba(138,111,58,.5); min-width: 150px; position: relative; }
 #hero .emb { --cd: 0; position: relative; } #hero .cdsweep { position: absolute; inset: -2px; border-radius: 50%; background: conic-gradient(rgba(10,14,13,.72) calc(var(--cd) * 1%), transparent 0); pointer-events: none; }
 #hero b { font-family: var(--display); font-size: 14px; }

@@ -174,6 +174,10 @@ export class UI {
       const v = g.veinAt(p.x / TILE, p.y / TILE);
       if (b) { g.hover = { k: "b", id: b.id }; cursor = !g.isMine(b.owner) && sel.length ? "crosshair" : "pointer"; }
       else if (v >= 0) { g.hover = { k: "v", id: v }; cursor = sel.some((u) => u.kind === "settler") ? "copy" : "pointer"; }
+      else {
+        const pt = g.pointNear(p.x / TILE, p.y / TILE, 1.6);
+        if (pt && g.explored[g.viewer]?.[Math.floor(pt.y) * g.map.w + Math.floor(pt.x)] === 1) g.hover = { k: "p", id: pt.id };
+      }
     }
     if (this.mode.t === "attack") cursor = "crosshair";
     canvas.style.cursor = cursor;

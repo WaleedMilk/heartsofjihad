@@ -61,3 +61,12 @@ describe("canPlace", () => {
     expect(anchorFor("palisade", 10, 10)).toEqual({ x: 10, y: 10 });
   });
 });
+
+describe("watchtower", () => {
+  it("is a lookout only: long sight, no arrows (unlike the archer tower)", async () => {
+    const { BUILDINGS } = await import("../src/data/buildings");
+    expect(BUILDINGS.watchtower.arrow).toBeUndefined();
+    expect(BUILDINGS.archerTower.arrow).toBeDefined();
+    expect(BUILDINGS.watchtower.vision).toBeGreaterThan(BUILDINGS.archerTower.vision);
+  });
+});

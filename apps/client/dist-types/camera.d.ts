@@ -10,6 +10,13 @@ export declare class Camera {
     readonly minZoom = 0.3;
     readonly maxZoom = 2.5;
     constructor(world: Container, worldW: number, worldH: number);
+    /** Screen px the map edge may be dragged inward, so the map's corners can clear the HUD (minimap, bottom bar, resource bar). */
+    static readonly OVERSCROLL: {
+        l: number;
+        r: number;
+        t: number;
+        b: number;
+    };
     apply(sw: number, sh: number): void;
     toWorld(sx: number, sy: number): {
         x: number;

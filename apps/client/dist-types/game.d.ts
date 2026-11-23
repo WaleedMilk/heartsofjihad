@@ -83,7 +83,7 @@ export declare class Game {
     veins: Float32Array;
     /** what the cursor is over (for the hover box) */
     hover: {
-        k: "u" | "b" | "v";
+        k: "u" | "b" | "v" | "p";
         id: number;
     } | null;
     /** settlers, military per player (public) */
@@ -209,6 +209,9 @@ export declare class Game {
     maxHp(v: UView): number;
     /** my commander, if on the field */
     myHero(): UView | null;
+    /** Paper-coloured gradient strips just inside the map border, over fog and terrain, so the edge fades into the paper background. */
+    private addPaperEdge;
+    pointById(id: number): ReturnType<Game["pointNear"]>;
     /** nearest neutral capture point within `r` tiles of (x, y) */
     pointNear(x: number, y: number, r: number): {
         id: number;

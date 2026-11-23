@@ -1,4 +1,4 @@
-import { ALL_COMMANDER_IDS, BUILDING_KINDS, BUILDINGS, COMMANDERS, ECONOMY, FORMATIONS, MAX_QUEUE, UNITS, type BuildingKind, type UnitKind } from "@hoj/sim";
+import { ALL_COMMANDER_IDS, BUILDING_KINDS, BUILDINGS, COMMANDERS, ECONOMY, FORMATIONS, MAX_QUEUE, POINTS, UNITS, type BuildingKind, type UnitKind } from "@hoj/sim";
 import { audio } from "./audio";
 import { BUILDING_LABEL, hexColor, KIND_LABEL, TEAM_COLORS, TEAM_NAMES, TILE } from "./config";
 import type { Game, UView } from "./game";
@@ -22,6 +22,18 @@ interface Alert { id: number; kind: string; text: string; tone: "bad" | "good" |
 
 const maxHp = (u: UView): number => (u.hero ? COMMANDERS[ALL_COMMANDER_IDS[u.hero - 1]!]?.hp ?? UNITS[u.kind].hp : UNITS[u.kind].hp);
 const stats = (k: UnitKind): string => { const d = UNITS[k]; return `HP ${d.hp}, damage ${d.dps}/s, ${d.range > 1 ? `range ${d.range}` : "melee"}, speed ${d.speed}${Object.keys(d.bonusVs).length ? `. Strong vs ${Object.entries(d.bonusVs).map(([t, m]) => `${t} x${m}`).join(", ")}` : ""}`; };
+
+/** Name and effect of each neutral capture point, from the numbers in data/points.ts. */
+function pointInfo(kind: string): { name: string; text: string } {
+  const P = POINTS;
+  switch (kind) {
+    case "mosque": return { name: "Ruined mosque", text: `Heals your units within ${P.mosque.healRadius} tiles (${P.mosque.healPerSec} HP/s). Strike it and the Ababil swarm pelts your troops nearby.` };
+    case "ruinTower": return { name: "Ruined watchtower", text: `Gives you vision ${P.ruinTower.vision} tiles around it.` };
+    case "oasis": return { name: "Oasis", text: `Gold mines within ${P.oasis.mineRadius} tiles produce x${P.oasis.mineMult}.` };
+    case "ruins": return { name: "Ancient ruins", text: `First to arrive loots ${P.ruins.gold} gold and ${P.ruins.wood} wood.` };
+    default: return { name: "Great Pyramid", text: `Garrison up to ${P.pyramid.capacity} units inside; they shoot from the top and soak damage.` };
+  }
+}
 
 /** Everything in the in-game HUD except the minimap, event banner and toast: resource bar, controls, scoreboard, selection and command card, queue, groups, alerts, hover card, pause, help. */
 export class Hud {
@@ -238,7 +250,7 @@ export class Hud {
       for (const k of BUILDING_KINDS.filter((x) => BUILDINGS[x].buildable)) {
         const d = BUILDINGS[k];
         const lack = wood < d.costWood;
-        out.push({ a: "build", v: k, ic: k, label: BUILDING_LABEL[k] ?? k, cost: `${d.costWood}w`, lack, dis: lack, on: ui.mode.t === "build" && ui.mode.kind === k, title: `${BUILDING_LABEL[k] ?? k}: ${d.costWood} wood, ${d.buildSec}s to build, ${d.hp} HP${d.arrow ? `, shoots arrows (range ${d.arrow.range})` : ""}` });
+        out.push({ a: "build", v: k, ic: k, label: BUILDING_LABEL[k] ?? k, cost: `${d.costWood}w`, lack, dis: lack, on: ui.mode.t === "build" && ui.mode.kind === k, title: `${BUILDING_LABEL[k] ?? k}: ${d.costWood} wood, ${d.buildSec}s to build, ${d.hp} HP${d.arrow ? `, shoots arrows (range ${d.arrow.range})` : d.vision >= 12 ? `, sees ${d.vision} tiles, does not shoot` : ""}` });
       }
       out.push({ a: "road", ic: "road", label: "Road", cost: "1w/tile", on: ui.mode.t === "road", title: "Drag to paint a road: units move faster on roads" });
     }
@@ -296,6 +308,7 @@ export class Hud {
       } else if (b) selcol += `<div class="sum">${BUILDING_LABEL[b.kind] ?? b.kind}<small>enemy</small></div>`;
       const tiles = this.tiles(sel, b, gold, wood);
       const cmd = tiles.map((t) => `<button class="cmd${t.lack ? " lack" : ""}${t.on ? " on" : ""}${!t.lack && !t.dis ? " afford" : ""}" data-a="${t.a}"${t.v ? ` data-v="${t.v}"` : ""} ${t.dis ? "disabled" : ""} title="${t.title.replace(/"/g, "&quot;")}">${t.hk ? `<span class="hk">${t.hk}</span>` : ""}${icon(t.ic)}<span>${t.label}</span>${t.cost ? `<span class="cost">${t.cost}</span>` : ""}</button>`).join("");
+      $("bar").classList.toggle("idle", !selcol && !tiles.length);
       el.innerHTML = selcol || tiles.length ? `<div class="selcol">${selcol}</div><div class="cmdcol">${cmd}</div>` : `<div class="selcol"><div class="hint">Select units or a building. Drag a box, or press E for all soldiers and V for all settlers.</div></div>`;
     }
     const fill = document.getElementById("qfill");
@@ -343,6 +356,12 @@ export class Hud {
       if (!b) { el.style.display = "none"; return; }
       const mine = g.isMine(b.owner);
       html = `<b style="color:${hexColor(TEAM_COLORS[b.owner % 6]!)}">${BUILDING_LABEL[b.kind] ?? b.kind}</b> <span class="dim">${TEAM_NAMES[b.owner % 6]}</span><div class="hp"><i style="width:${((b.hp / b.maxHp) * 100).toFixed(0)}%"></i></div>${Math.ceil(b.hp)}/${b.maxHp} HP<br><span class="dim">${mine ? "Click to select" : sel.length ? "Right-click to attack (soldiers), C for attack-move" : "Enemy building"}</span>`;
+    } else if (h.k === "p") {
+      const pt = g.pointById(h.id);
+      if (!pt) { el.style.display = "none"; return; }
+      const d = pointInfo(pt.kind);
+      const holder = pt.team >= 0 ? `Held by <b style="color:${hexColor(TEAM_COLORS[pt.team % 6]!)}">${TEAM_NAMES[pt.team % 6]}</b>` : "Unclaimed";
+      html = `<b>${d.name}</b> <span class="dim">${holder}</span><br>${d.text}<br><span class="dim">Stand a unit beside it, alone, for ${POINTS.captureSec}s to claim it</span>`;
     } else {
       const left = g.veins[h.id * 2] ?? 0, w = g.veins[h.id * 2 + 1] ?? 0;
       html = `<b>Gold vein</b><br>${Math.round(left)} gold left, ${w}/${ECONOMY.minersPerVein} diggers<br><span class="dim">${left <= 0 ? "Run dry" : sel.some((u) => u.kind === "settler") ? "Right-click to mine" : "Settlers dig gold here"}</span>`;

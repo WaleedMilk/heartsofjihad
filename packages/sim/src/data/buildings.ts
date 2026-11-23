@@ -31,7 +31,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
   barracks: { w: 2, h: 2, hp: 600, costGold: 0, costWood: 150, buildSec: 25, trains: ["infantry", "archer"], vision: 6, place: "land", flammable: false, blocks: true, buildable: true },
   stable: { w: 2, h: 2, hp: 600, costGold: 0, costWood: 220, buildSec: 30, trains: ["cavalry"], vision: 6, place: "land", flammable: false, blocks: true, buildable: true },
   archerTower: { w: 1, h: 1, hp: 450, costGold: 0, costWood: 120, buildSec: 18, trains: [], vision: 8, arrow: { range: 7, dps: 9 }, place: "land", flammable: false, blocks: true, buildable: true },
-  watchtower: { w: 1, h: 1, hp: 250, costGold: 0, costWood: 80, buildSec: 14, trains: [], vision: 14, arrow: { range: 9, dps: 6 }, place: "hill", flammable: true, blocks: true, buildable: true },
+  watchtower: { w: 1, h: 1, hp: 250, costGold: 0, costWood: 80, buildSec: 14, trains: [], vision: 14, place: "hill", flammable: true, blocks: true, buildable: true },
   palisade: { w: 1, h: 1, hp: 300, costGold: 0, costWood: 15, buildSec: 3, trains: [], vision: 1, place: "land", flammable: true, blocks: true, buildable: true },
   workshop: { w: 2, h: 2, hp: 550, costGold: 0, costWood: 260, buildSec: 30, trains: ["mangonel"], vision: 6, place: "land", flammable: true, blocks: true, buildable: true },
   dock: { w: 2, h: 2, hp: 500, costGold: 0, costWood: 150, buildSec: 20, trains: ["boat"], vision: 7, place: "shore", flammable: true, blocks: true, buildable: true },

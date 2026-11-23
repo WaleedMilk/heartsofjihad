@@ -75,7 +75,7 @@ export class Game {
   /** per gold vein: gold left, settlers assigned */
   veins: Float32Array = new Float32Array(0);
   /** what the cursor is over (for the hover box) */
-  hover: { k: "u" | "b" | "v"; id: number } | null = null;
+  hover: { k: "u" | "b" | "v" | "p"; id: number } | null = null;
   /** settlers, military per player (public) */
   pop: Int32Array = new Int32Array(2);
   /** players whose Citadel we have seen fall (their start marker leaves the minimap) */
@@ -228,6 +228,7 @@ export class Game {
     this.fogSprite.zIndex = 1e9;
     this.fogSprite.visible = new URLSearchParams(location.search).get("fog") !== "0";
     this.world.addChild(this.fogSprite);
+    this.addPaperEdge(map.w * TILE, map.h * TILE);
 
     this.camera = new Camera(this.world, map.w * TILE, map.h * TILE);
     this.camera.zoom = 0.8;
@@ -648,6 +649,47 @@ export class Game {
   /** my commander, if on the field */
   myHero(): UView | null {
     for (const v of this.units.values()) if (v.hero && this.isMine(v.owner) && !v.ghostUntil) return v;
+    return null;
+  }
+  /** Paper-coloured gradient strips just inside the map border, over fog and terrain, so the edge fades into the paper background. */
+  private addPaperEdge(w: number, h: number): void {
+    const F = TILE * 3;
+    const mk = (horizontal: boolean): Texture => {
+      const c = document.createElement("canvas");
+      c.width = horizontal ? 64 : 1;
+      c.height = horizontal ? 1 : 64;
+      const x = c.getContext("2d")!;
+      const gr = horizontal ? x.createLinearGradient(0, 0, 64, 0) : x.createLinearGradient(0, 0, 0, 64);
+      gr.addColorStop(0, "rgba(216,201,164,1)");
+      gr.addColorStop(1, "rgba(216,201,164,0)");
+      x.fillStyle = gr;
+      x.fillRect(0, 0, c.width, c.height);
+      const t = Texture.from(c);
+      t.source.scaleMode = "linear";
+      return t;
+    };
+    const v = mk(false), hz = mk(true);
+    const strip = (t: Texture, x: number, y: number, sx: number, sy: number, bw: number, bh: number): void => {
+      const s = new Sprite(t);
+      s.position.set(x, y);
+      s.width = bw * Math.abs(sx);
+      s.height = bh * Math.abs(sy);
+      if (sx < 0) { s.scale.x *= -1; }
+      if (sy < 0) { s.scale.y *= -1; }
+      s.zIndex = 1e9 + 1;
+      this.world.addChild(s);
+    };
+    strip(v, 0, 0, 1, 1, w, F);
+    strip(v, 0, h, 1, -1, w, F);
+    strip(hz, 0, 0, 1, 1, F, h);
+    strip(hz, w, 0, -1, 1, F, h);
+  }
+  pointById(id: number): ReturnType<Game["pointNear"]> {
+    for (let i = 0; i < this.points.length; i += POINT_FLOATS) {
+      if (this.points[i] !== id) continue;
+      const isP = POINT_KINDS[this.points[i + 1]!] === "pyramid";
+      return { id, kind: POINT_KINDS[this.points[i + 1]!]!, x: this.points[i + 2]! + (isP ? 1 : 0.5), y: this.points[i + 3]! + (isP ? 1 : 0.5), team: this.points[i + 4]! };
+    }
     return null;
   }
   /** nearest neutral capture point within `r` tiles of (x, y) */

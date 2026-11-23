@@ -196,6 +196,27 @@ export function defaultTheme(): MapTheme {
   return "steppe";
 }
 
+/** Fade the canvas to transparent over the last few tiles on every side, so the map edge is soft and the paper behind shows through. */
+function feather(cv: HTMLCanvasElement): void {
+  const c = cv.getContext("2d")!;
+  const f = PX * 3;
+  const { width: W, height: H } = cv;
+  c.save();
+  c.globalCompositeOperation = "destination-out";
+  const edge = (x0: number, y0: number, x1: number, y1: number, rx: number, ry: number, rw: number, rh: number): void => {
+    const g = c.createLinearGradient(x0, y0, x1, y1);
+    g.addColorStop(0, "rgba(0,0,0,1)");
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    c.fillStyle = g;
+    c.fillRect(rx, ry, rw, rh);
+  };
+  edge(0, 0, f, 0, 0, 0, f, H);
+  edge(W, 0, W - f, 0, W - f, 0, f, H);
+  edge(0, 0, 0, f, 0, 0, W, f);
+  edge(0, H, 0, H - f, 0, H - f, W, f);
+  c.restore();
+}
+
 export function bakeTerrain(map: MapData, theme: MapTheme = defaultTheme()): { ground: HTMLCanvasElement; top: HTMLCanvasElement } {
   const bio = BIOMES[theme];
   const GRASS = bio.grass;
@@ -587,6 +608,8 @@ export function bakeTerrain(map: MapData, theme: MapTheme = defaultTheme()): { g
   top.height = H;
   top.getContext("2d")!.putImageData(new ImageData(dt, W, H), 0, 0);
 
+  feather(cv);
+  feather(top);
   (globalThis as { __bakeMs?: number }).__bakeMs = performance.now() - t0;
   return { ground: cv, top };
 }

@@ -26,7 +26,7 @@ const SPEED = Number(params.get("speed") ?? 1);
 
 initSettings();
 const app = new Application();
-await app.init({ resizeTo: window, background: "#1b1712", antialias: true, resolution: window.devicePixelRatio || 1, autoDensity: true });
+await app.init({ resizeTo: window, background: "#d8c9a4", antialias: true, resolution: window.devicePixelRatio || 1, autoDensity: true });
 document.getElementById("app")!.replaceChildren(app.canvas);
 
 const game = new Game(app);

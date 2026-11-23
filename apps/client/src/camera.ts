@@ -9,12 +9,18 @@ export class Camera {
   readonly maxZoom = 2.5;
   constructor(private world: Container, private worldW: number, private worldH: number) {}
 
+  /** Screen px the map edge may be dragged inward, so the map's corners can clear the HUD (minimap, bottom bar, resource bar). */
+  static readonly OVERSCROLL = { l: 60, r: 210, t: 70, b: 180 };
+
   apply(sw: number, sh: number): void {
-    // keep the view inside the map (centre it when the map is smaller than the screen)
+    // keep the view near the map: it may drift past each edge by the HUD margin (centre it when the map is smaller than the screen)
     const hw = sw / 2 / this.zoom;
     const hh = sh / 2 / this.zoom;
-    this.x = this.worldW > hw * 2 ? Math.min(this.worldW - hw, Math.max(hw, this.x)) : this.worldW / 2;
-    this.y = this.worldH > hh * 2 ? Math.min(this.worldH - hh, Math.max(hh, this.y)) : this.worldH / 2;
+    const o = Camera.OVERSCROLL;
+    const minX = hw - o.l / this.zoom, maxX = this.worldW - hw + o.r / this.zoom;
+    const minY = hh - o.t / this.zoom, maxY = this.worldH - hh + o.b / this.zoom;
+    this.x = minX < maxX ? Math.min(maxX, Math.max(minX, this.x)) : this.worldW / 2;
+    this.y = minY < maxY ? Math.min(maxY, Math.max(minY, this.y)) : this.worldH / 2;
     this.world.scale.set(this.zoom);
     this.world.position.set(sw / 2 - this.x * this.zoom, sh / 2 - this.y * this.zoom);
   }
