@@ -37,6 +37,8 @@ export class UI {
   private lastAlertAt = 0;
   private end: EndScreen;
 
+  /** watching an online match: Tab cycles whose view the server sends */
+  spectator = false;
   constructor(private game: Game, readonly send: (m: SimIn) => void, private app: Application, readonly opts: { sandbox: boolean; online?: boolean }) {
     this.hud = new Hud(game, this, opts.online === true);
     this.bindInput();
@@ -500,7 +502,7 @@ export class UI {
     if (b && g.isMine(b.owner) && b.kind !== "citadel") { this.cmd({ t: "demolish", owner: this.me(), building: b.id }); g.selectedBuilding = null; this.panelSig = ""; }
   }
   private switchViewer(): void {
-    if (this.opts.online) return; // online you only ever see your own side
+    if (this.opts.online && !this.spectator) return; // online you only ever see your own side
     const g = this.game;
     const n = (g.viewer + 1) % g.players;
     g.setViewer(n);

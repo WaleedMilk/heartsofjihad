@@ -49,6 +49,8 @@ export declare class UI {
     private zoomGoal;
     private lastAlertAt;
     private end;
+    /** watching an online match: Tab cycles whose view the server sends */
+    spectator: boolean;
     constructor(game: Game, send: (m: SimIn) => void, app: Application, opts: {
         sandbox: boolean;
         online?: boolean;

@@ -23,6 +23,8 @@ export class Room {
   private tokens = new Map<string, number>();
   private conns = new Map<Conn, number>();
   private seatConn = new Map<number, Conn>();
+  /** people watching: no seat, no commands; each follows one player's view */
+  private specs = new Map<Conn, number>();
   private queue: Command[][] = [];
   private mems = new Map<number, BotMem>();
   private levels: BotLevel[] = [];
@@ -35,6 +37,7 @@ export class Room {
 
   get playing(): boolean { return this.lobby.phase === "playing"; }
   get connected(): number { return this.conns.size; }
+  get spectators(): number { return this.specs.size; }
 
   // ---------- connections ----------
   join(conn: Conn, msg: Extract<ClientMsg, { t: "join" }>): void {
@@ -45,7 +48,7 @@ export class Room {
       if (old && old !== conn) this.conns.delete(old); // a reconnect replaces the stale socket
     } else {
       seat = this.lobby.phase === "lobby" ? this.lobby.seats.findIndex((s) => s.kind === "open") : -1;
-      if (seat < 0) { conn.send({ t: "error", message: this.lobby.phase === "lobby" ? "Room is full" : "Game already started" }); return; }
+      if (seat < 0) { this.addSpectator(conn); return; }
       const s = this.lobby.seats[seat]!;
       s.kind = "human";
       s.name = name;
@@ -65,7 +68,18 @@ export class Room {
   }
   private tokenOf = new Map<number, string>();
 
+  /** A room that is full or already playing lets newcomers watch through a player's eyes. */
+  private addSpectator(conn: Conn): void {
+    const host = this.lobby.hostSeat;
+    const follow = this.lobby.seats[host]?.kind === "human" ? host : 0;
+    this.specs.set(conn, follow);
+    conn.send({ t: "welcome", seat: follow, token: "", spectator: true });
+    if (this.playing && this.world) conn.send({ t: "ready", map: this.mapData(), players: this.world.players, teams: this.world.ps.map((p) => p.team), seat: follow });
+    conn.send({ t: "lobby", lobby: this.lobby });
+  }
+
   disconnect(conn: Conn): void {
+    if (this.specs.delete(conn)) return;
     const seat = this.conns.get(conn);
     if (seat === undefined) return;
     this.conns.delete(conn);
@@ -89,6 +103,11 @@ export class Room {
 
   // ---------- messages ----------
   message(conn: Conn, msg: ClientMsg): void {
+    if (this.specs.has(conn)) {
+      if (msg.t === "ping") conn.send({ t: "pong", ts: msg.ts });
+      else if (msg.t === "watch" && Number.isInteger(msg.seat) && msg.seat >= 0 && msg.seat < this.lobby.seats.length) this.specs.set(conn, msg.seat);
+      return; // watchers cannot command, configure or start
+    }
     const seat = this.conns.get(conn);
     if (seat === undefined) return;
     const host = seat === this.lobby.hostSeat;
@@ -167,6 +186,7 @@ export class Room {
     this.queue = [];
     this.lobby.phase = "playing";
     for (const [conn, seat] of this.conns) conn.send({ t: "ready", map: this.mapData(), players: seats.length, teams, seat });
+    for (const [conn, seat] of this.specs) conn.send({ t: "ready", map: this.mapData(), players: seats.length, teams, seat });
     this.broadcastLobby();
   }
 
@@ -188,6 +208,7 @@ export class Room {
       if (this.seatConn.get(seat) !== conn) continue;
       conn.send(encodeSnap({ t: "snap", ...snapshotFor(w, seat, false) }));
     }
+    for (const [conn, seat] of this.specs) conn.send(encodeSnap({ t: "snap", ...snapshotFor(w, seat, false) }));
     endSnapshots(w);
     if (w.winnerTeam !== null) {
       this.lobby.phase = "ended";
@@ -198,6 +219,7 @@ export class Room {
   private broadcastLobby(): void {
     const msg: ServerMsg = { t: "lobby", lobby: this.lobby };
     for (const c of this.conns.keys()) c.send(msg);
+    for (const c of this.specs.keys()) c.send(msg);
   }
 }
 

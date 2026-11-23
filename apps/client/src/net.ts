@@ -36,7 +36,7 @@ export class OnlineNet {
     ws.onmessage = (ev) => {
       if (typeof ev.data !== "string") { this.h.onSnap(decodeSnap(ev.data as ArrayBuffer)); return; }
       const m = JSON.parse(ev.data) as ServerMsg;
-      if (m.t === "welcome") { try { localStorage.setItem(this.tokenKey, m.token); } catch { /* ignore */ } }
+      if (m.t === "welcome" && m.token) { try { localStorage.setItem(this.tokenKey, m.token); } catch { /* ignore */ } }
       else if (m.t === "pong") this.rtt = performance.now() - m.ts;
       this.h.onMsg(m);
     };

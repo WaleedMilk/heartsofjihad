@@ -25,11 +25,32 @@ describe("room lobby", () => {
     expect(room.lobby.hostSeat).toBe(0);
     expect(b.last("lobby")!.lobby.seats.map((s) => s.name)).toEqual(["Amina", "Bilal"]);
   });
-  it("a full room turns people away", () => {
-    const { room } = mk();
+  it("a full room lets newcomers watch instead of turning them away", () => {
+    const { room, a } = mk();
     const c = new Fake();
     room.join(c, { t: "join", name: "Cara" });
-    expect(c.last("error")!.message).toMatch(/full/i);
+    expect(c.last("error")).toBeUndefined();
+    expect(c.last("welcome")).toMatchObject({ spectator: true, token: "" });
+    expect(room.lobby.seats.map((s) => s.name)).toEqual(["Amina", "Bilal"]);
+    room.message(c, { t: "start" });
+    expect(room.playing).toBe(false);
+    room.message(a, { t: "start" });
+    expect(c.last("ready")).toBeDefined();
+  });
+  it("spectators joining mid-match get the map and live snapshots, and cannot command", () => {
+    const { room, a } = mk();
+    room.message(a, { t: "start" });
+    const c = new Fake();
+    room.join(c, { t: "join", name: "Cara" });
+    expect(c.last("ready")).toBeDefined();
+    room.message(c, { t: "cmd", cmd: { t: "stop", owner: 0, ids: [1] } as never });
+    room.message(c, { t: "watch", seat: 1 });
+    room.tick();
+    expect(c.snaps.length).toBe(1);
+    expect(c.snaps[0]!.viewer).toBe(1);
+    expect(room.connected).toBe(2); // watchers are not players
+    room.disconnect(c);
+    expect(room.spectators).toBe(0);
   });
   it("the host chooses whether the flood and the sandstorm happen, and the match honours it", () => {
     const { room, a, b } = mk();
@@ -137,10 +158,10 @@ describe("room match", () => {
     expect(b2.last("ready")).toBeDefined();
     room.tick();
     expect(b2.snaps.length).toBe(1);
-    // a stranger cannot join a running match
+    // a stranger can only watch a running match
     const c = new Fake();
     room.join(c, { t: "join", name: "Cara" });
-    expect(c.last("error")).toBeDefined();
+    expect(c.last("welcome")).toMatchObject({ spectator: true });
   });
   it("AI seats play on their own and the match is deterministic for a seed", () => {
     const run = (): string => {

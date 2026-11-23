@@ -16,6 +16,8 @@ export declare class Room {
     private tokens;
     private conns;
     private seatConn;
+    /** people watching: no seat, no commands; each follows one player's view */
+    private specs;
     private queue;
     private mems;
     private levels;
@@ -23,10 +25,13 @@ export declare class Room {
     constructor(id: string, rand?: () => number);
     get playing(): boolean;
     get connected(): number;
+    get spectators(): number;
     join(conn: Conn, msg: Extract<ClientMsg, {
         t: "join";
     }>): void;
     private tokenOf;
+    /** A room that is full or already playing lets newcomers watch through a player's eyes. */
+    private addSpectator;
     disconnect(conn: Conn): void;
     message(conn: Conn, msg: ClientMsg): void;
     private mapData;

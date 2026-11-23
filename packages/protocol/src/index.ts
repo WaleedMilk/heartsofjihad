@@ -95,10 +95,13 @@ export type ClientMsg =
   | { t: "seat"; seat: number; set: Partial<Pick<SeatInfo, "kind" | "team" | "commander" | "level" | "name">> }
   | { t: "start" }
   | { t: "cmd"; cmd: Command }
+  /** spectators only: whose view to follow (a seat index) */
+  | { t: "watch"; seat: number }
   | { t: "ping"; ts: number };
 
 export type ServerMsg =
-  | { t: "welcome"; seat: number; token: string }
+  /** `spectator`: no seat (seat is the player whose view you follow); you can watch but not command */
+  | { t: "welcome"; seat: number; token: string; spectator?: boolean }
   | { t: "lobby"; lobby: LobbyState }
   | { t: "ready"; map: WireMap; players: number; teams: number[]; seat: number }
   | { t: "pong"; ts: number }
