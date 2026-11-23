@@ -246,8 +246,11 @@ export class UI {
     canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
       const p = this.local(e);
+      // trackpad: two-finger scroll pans, pinch (sent as ctrl+wheel) zooms; a mouse wheel zooms
+      const pad = e.deltaMode === 0 && (e.deltaX !== 0 || !Number.isInteger(e.deltaY) || Math.abs(e.deltaY) < 50);
+      if (pad && !e.ctrlKey) { this.game.camera.pan(-e.deltaX, -e.deltaY); return; }
       this.zoomAnchor = p;
-      this.zoomGoal = Math.max(-1.2, Math.min(1.2, this.zoomGoal - e.deltaY * 0.0015));
+      this.zoomGoal = Math.max(-1.2, Math.min(1.2, this.zoomGoal - e.deltaY * (e.ctrlKey ? 0.012 : 0.0015)));
     }, { passive: false });
 
     window.addEventListener("keydown", (e) => {
@@ -310,6 +313,8 @@ export class UI {
     if (this.fingers.size >= 2) {
       const other = [...this.fingers.entries()].find(([id]) => id !== e.pointerId)![1];
       this.zoomAnchor = { x: (p.x + other.x) / 2, y: (p.y + other.y) / 2 };
+      // two fingers moving together pan the map (the midpoint's travel), spreading or pinching zooms
+      this.game.camera.pan(this.zoomAnchor.x - (prev.x + other.x) / 2, this.zoomAnchor.y - (prev.y + other.y) / 2);
       const delta = Math.hypot(p.x - other.x, p.y - other.y) - Math.hypot(prev.x - other.x, prev.y - other.y);
       this.zoomGoal = Math.max(-1.2, Math.min(1.2, this.zoomGoal + delta * 0.006));
       return;
