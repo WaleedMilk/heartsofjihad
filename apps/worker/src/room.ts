@@ -11,7 +11,7 @@ export interface Conn { send(msg: ServerMsg | ArrayBuffer): void }
  * Bump when the saved shape (lobby, world, bot memory) changes incompatibly. A save from another version is dropped
  * instead of loaded, so a deploy can never crash a room on state it no longer understands.
  */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 /** Everything a Durable Object needs to bring a room back after a restart or deploy (sockets are not part of it). */
 export interface RoomSave {
@@ -21,13 +21,14 @@ export interface RoomSave {
   tokenOf: Array<[number, string]>;
   tokenSeq: number;
   filled: number[];
-  keepSeats: boolean;
   levels: BotLevel[];
   mems: Array<[number, BotMem]>;
   world: WorldSave | null;
 }
 
 const MAX_SEATS = 6;
+/** how long a dropped player keeps their seat (and the host role) before it is given up */
+export const GRACE_MS = 30000;
 const MAX_CMDS_PER_TICK = 120;
 const MAX_IDS = 400;
 
@@ -45,16 +46,18 @@ export class Room {
   private seatConn = new Map<number, Conn>();
   /** people watching: no seat, no commands; each follows one player's view */
   private specs = new Map<Conn, number>();
+  /** eliminated players can follow anyone's view: seat -> followed seat */
+  private watching = new Map<number, number>();
   private queue: Command[][] = [];
   private mems = new Map<number, BotMem>();
   private levels: BotLevel[] = [];
   private tokenSeq = 0;
   /** seats AI filled at start, handed back as open seats on a rematch */
   private filled = new Set<number>();
-  /** after a rematch, clients reload and rejoin, so a dropped human keeps the seat (the host can free it) */
-  private keepSeats = false;
+  /** when each dropped human's socket went away; a seat is held for GRACE_MS so a page refresh gets it (and the host role) back */
+  private leftAt = new Map<number, number>();
 
-  constructor(readonly id: string, private rand: () => number = Math.random) {
+  constructor(readonly id: string, private rand: () => number = Math.random, private now: () => number = Date.now) {
     this.lobby = { room: id, map: "steppe", ...EVENT_DEFAULTS, hostSeat: 0, seats: [openSeat(), openSeat()], phase: "lobby" };
     this.lobby.seats.forEach((s, i) => (s.team = i));
   }
@@ -67,7 +70,7 @@ export class Room {
   save(): RoomSave {
     return {
       v: SAVE_VERSION, lobby: this.lobby, tokens: [...this.tokens], tokenOf: [...this.tokenOf], tokenSeq: this.tokenSeq, filled: [...this.filled],
-      keepSeats: this.keepSeats, levels: this.levels, mems: [...this.mems], world: this.world ? exportWorld(this.world) : null,
+      levels: this.levels, mems: [...this.mems], world: this.world ? exportWorld(this.world) : null,
     };
   }
 
@@ -83,7 +86,7 @@ export class Room {
       this.tokenOf = new Map(s.tokenOf);
       this.tokenSeq = s.tokenSeq;
       this.filled = new Set(s.filled);
-      this.keepSeats = s.keepSeats;
+      this.lobby.seats.forEach((st, i) => { if (st.kind === "human") this.leftAt.set(i, this.now()); }); // everyone gets the grace window to reconnect
       this.levels = s.levels;
       this.mems = new Map(s.mems);
       this.world = world;
@@ -94,8 +97,39 @@ export class Room {
     }
   }
 
+  /** Hand a seat back: open it and forget its reconnect token. */
+  private freeSeat(i: number): void {
+    const st = this.lobby.seats[i];
+    if (!st) return;
+    st.kind = "open"; st.name = ""; st.connected = false;
+    this.tokens.forEach((v, k) => { if (v === i) this.tokens.delete(k); });
+    this.tokenOf.delete(i);
+    this.leftAt.delete(i);
+  }
+
+  /** Give up seats whose player has been gone longer than the grace window, and pass the host role on if the host is one of them. */
+  sweep(): void {
+    const now = this.now();
+    let changed = false;
+    for (const [i, t] of [...this.leftAt]) {
+      const st = this.lobby.seats[i];
+      if (!st || st.kind !== "human" || st.connected) { this.leftAt.delete(i); continue; }
+      if (now - t < GRACE_MS) continue;
+      this.leftAt.delete(i);
+      if (this.lobby.phase === "lobby") this.freeSeat(i); // in a match the seat stays theirs; only the host role moves
+      changed = true;
+    }
+    const h = this.lobby.seats[this.lobby.hostSeat];
+    if (!h || h.kind !== "human" || (!h.connected && !this.leftAt.has(this.lobby.hostSeat))) {
+      const next = this.lobby.seats.findIndex((st) => st.kind === "human" && st.connected);
+      if (next >= 0 && next !== this.lobby.hostSeat) { this.lobby.hostSeat = next; changed = true; }
+    }
+    if (changed) this.broadcastLobby();
+  }
+
   // ---------- connections ----------
   join(conn: Conn, msg: Extract<ClientMsg, { t: "join" }>): void {
+    this.sweep();
     const name = (msg.name || "Player").slice(0, 16);
     // a finished match nobody is looking at any more becomes a fresh lobby, so the room can be reused
     if (this.lobby.phase === "ended" && this.conns.size === 0) {
@@ -104,9 +138,7 @@ export class Room {
       const mine = msg.token ? this.tokens.get(msg.token) ?? -1 : -1;
       this.lobby.seats.forEach((st, i) => {
         if (st.kind !== "human" || st.connected || i === mine) return;
-        st.kind = "open"; st.name = "";
-        this.tokens.forEach((v, k) => { if (v === i) this.tokens.delete(k); });
-        this.tokenOf.delete(i);
+        this.freeSeat(i);
       });
     }
     let seat = msg.token ? this.tokens.get(msg.token) ?? -1 : -1;
@@ -128,9 +160,11 @@ export class Room {
     if (msg.token === undefined || this.tokens.get(msg.token) !== seat) s.name = name;
     this.conns.set(conn, seat);
     this.seatConn.set(seat, conn);
-    if (this.lobby.seats[this.lobby.hostSeat]?.kind !== "human" || !this.lobby.seats[this.lobby.hostSeat]!.connected) this.lobby.hostSeat = seat;
+    this.leftAt.delete(seat);
+    // a returning host keeps the role; it only passes to a newcomer when there is no host seat left to wait for
+    if (this.lobby.seats[this.lobby.hostSeat]?.kind !== "human") this.lobby.hostSeat = seat;
     conn.send({ t: "welcome", seat, token: this.tokenOf.get(seat)! });
-    if (this.playing && this.world) conn.send({ t: "ready", map: this.mapData(), players: this.world.players, teams: this.world.ps.map((p) => p.team), seat, roads: this.roadTiles() });
+    if (this.playing && this.world) conn.send({ t: "ready", map: this.mapData(), players: this.world.players, teams: this.world.ps.map((p) => p.team), seat: this.watching.get(seat) ?? seat, roads: this.roadTiles() });
     this.broadcastLobby();
   }
   private tokenOf = new Map<number, string>();
@@ -153,23 +187,14 @@ export class Room {
     if (this.seatConn.get(seat) === conn) {
       this.seatConn.delete(seat);
       this.lobby.seats[seat]!.connected = false;
-      if (this.lobby.phase === "lobby" && !this.keepSeats) {
-        // leaving the lobby frees the seat
-        const s = this.lobby.seats[seat]!;
-        s.kind = "open"; s.name = "";
-        this.tokens.forEach((v, k) => { if (v === seat) this.tokens.delete(k); });
-        this.tokenOf.delete(seat);
-      }
-      if (this.lobby.hostSeat === seat) {
-        const next = this.lobby.seats.findIndex((s) => s.kind === "human" && s.connected);
-        if (next >= 0) this.lobby.hostSeat = next;
-      }
+      this.leftAt.set(seat, this.now());
     }
     this.broadcastLobby();
   }
 
   // ---------- messages ----------
   message(conn: Conn, msg: ClientMsg): void {
+    this.sweep();
     if (this.specs.has(conn)) {
       if (msg.t === "ping") conn.send({ t: "pong", ts: msg.ts });
       else if (msg.t === "watch" && Number.isInteger(msg.seat) && msg.seat >= 0 && msg.seat < this.lobby.seats.length) this.specs.set(conn, msg.seat);
@@ -212,10 +237,9 @@ export class Room {
         if (set.level !== undefined && BOT_LEVELS.includes(set.level)) s.level = set.level;
         if (set.name !== undefined && s.kind === "human" && mine) s.name = String(set.name).slice(0, 16);
         if (host && set.kind !== undefined && (s.kind !== "human" || !s.connected) && (set.kind === "open" || set.kind === "ai")) {
+          this.freeSeat(msg.seat);
           s.kind = set.kind;
           s.name = set.kind === "ai" ? "AI" : "";
-          this.tokens.forEach((v, k) => { if (v === msg.seat) this.tokens.delete(k); });
-          this.tokenOf.delete(msg.seat);
         }
         this.broadcastLobby();
         return;
@@ -224,12 +248,17 @@ export class Room {
         const target = this.lobby.seats[msg.seat];
         if (!host || this.lobby.phase !== "lobby" || !target || target.kind !== "human" || msg.seat === seat) return;
         const gone = this.seatConn.get(msg.seat);
-        target.kind = "open"; target.name = ""; target.connected = false;
-        this.tokens.forEach((v, k) => { if (v === msg.seat) this.tokens.delete(k); });
-        this.tokenOf.delete(msg.seat);
+        this.freeSeat(msg.seat);
         this.seatConn.delete(msg.seat);
         if (gone) { this.conns.delete(gone); gone.send({ t: "error", message: "The host removed you from the room." }); }
         this.broadcastLobby();
+        return;
+      }
+      case "watch": {
+        // a player whose Citadel has fallen becomes a spectator: they may follow any player's view
+        const w = this.world;
+        if (!this.playing || !w || w.ps[seat]?.alive !== false || !Number.isInteger(msg.seat) || !w.ps[msg.seat]) return;
+        this.watching.set(seat, msg.seat);
         return;
       }
       case "rematch": {
@@ -259,7 +288,6 @@ export class Room {
   startGame(): void {
     const seats = this.lobby.seats;
     // empty seats are filled by AI so the match is always the size the host set up
-    this.keepSeats = false;
     this.filled.clear();
     seats.forEach((s, i) => { if (s.kind === "open") { s.kind = "ai"; s.name = "AI"; this.filled.add(i); } });
     const taken = new Set(seats.map((s) => s.commander).filter((c) => c && c !== "random"));
@@ -272,6 +300,7 @@ export class Room {
     const ids = [...new Set(seats.map((s) => s.team))].sort((a, b) => a - b);
     const teams = seats.map((s) => ids.indexOf(s.team));
     const seed = Math.floor(this.rand() * 2 ** 31);
+    this.watching.clear();
     this.world = createWorld(seed, seats.length, this.lobby.map, { teams, commanders, flood: this.lobby.flood, storm: this.lobby.storm });
     this.levels = seats.map((s) => s.level);
     this.mems.clear();
@@ -287,15 +316,16 @@ export class Room {
     for (const i of this.filled) { const s = this.lobby.seats[i]; if (s && s.kind === "ai") { s.kind = "open"; s.name = ""; } }
     this.filled.clear();
     this.world = null;
+    this.watching.clear();
     this.queue = [];
     this.mems.clear();
-    this.keepSeats = true;
     this.lobby.phase = "lobby";
     this.broadcastLobby();
   }
 
   /** One 10 Hz step: AI thinks, queued commands apply, everyone gets their own filtered snapshot. */
   tick(): void {
+    this.sweep();
     const w = this.world;
     if (!w || this.lobby.phase !== "playing") return;
     try { this.stepMatch(w); } catch (err) {
@@ -318,7 +348,7 @@ export class Room {
     step(w, cmds);
     for (const [conn, seat] of this.conns) {
       if (this.seatConn.get(seat) !== conn) continue;
-      conn.send(encodeSnap({ t: "snap", ...snapshotFor(w, seat, false) }));
+      conn.send(encodeSnap({ t: "snap", ...snapshotFor(w, this.watching.get(seat) ?? seat, false) }));
     }
     for (const [conn, seat] of this.specs) conn.send(encodeSnap({ t: "snap", ...snapshotFor(w, seat, false) }));
     endSnapshots(w);

@@ -39,6 +39,10 @@ export class UI {
 
   /** watching an online match: Tab cycles whose view the server sends */
   spectator = false;
+  /** my own seat online (the viewer changes when I follow someone else) */
+  ownSeat = 0;
+  /** spectating, or knocked out online: Tab follows other players */
+  watching(): boolean { return this.spectator || (this.opts.online === true && this.game.fallen.has(this.ownSeat)); }
   constructor(private game: Game, readonly send: (m: SimIn) => void, private app: Application, readonly opts: { sandbox: boolean; online?: boolean }) {
     this.hud = new Hud(game, this, opts.online === true);
     this.bindInput();
@@ -246,8 +250,10 @@ export class UI {
     canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
       const p = this.local(e);
-      // trackpad: two-finger scroll pans, pinch (sent as ctrl+wheel) zooms; a mouse wheel zooms
-      const pad = e.deltaMode === 0 && (e.deltaX !== 0 || !Number.isInteger(e.deltaY) || Math.abs(e.deltaY) < 50);
+      // the wheel zooms, and a trackpad pinch (sent as ctrl+wheel) zooms. Two-finger scroll panning is opt-in (Settings > Graphics),
+      // because a mouse wheel and a trackpad scroll cannot be told apart reliably.
+      let pad = false;
+      try { pad = localStorage.getItem("hoj-trackpad") === "1"; } catch { /* storage unavailable */ }
       if (pad && !e.ctrlKey) { this.game.camera.pan(-e.deltaX, -e.deltaY); return; }
       this.zoomAnchor = p;
       this.zoomGoal = Math.max(-1.2, Math.min(1.2, this.zoomGoal - e.deltaY * (e.ctrlKey ? 0.012 : 0.0015)));
@@ -507,7 +513,7 @@ export class UI {
     if (b && g.isMine(b.owner) && b.kind !== "citadel") { this.cmd({ t: "demolish", owner: this.me(), building: b.id }); g.selectedBuilding = null; this.panelSig = ""; }
   }
   private switchViewer(): void {
-    if (this.opts.online && !this.spectator) return; // online you only ever see your own side
+    if (this.opts.online && !this.watching()) return; // online you only ever see your own side
     const g = this.game;
     const n = (g.viewer + 1) % g.players;
     g.setViewer(n);

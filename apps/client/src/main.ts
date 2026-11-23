@@ -90,7 +90,7 @@ if (online) {
   let netSend: (m: ClientMsg) => void = () => {};
   const net = new OnlineNet(online.room, online.name, {
     onMsg: (m: ServerMsg) => {
-      if (m.t === "welcome") { mySeat = m.spectator ? -1 : m.seat; // a spectator owns no seat (the welcome seat is the view they follow)
+      if (m.t === "welcome") { mySeat = m.spectator ? -1 : m.seat; ui.ownSeat = m.seat; // a spectator owns no seat (the welcome seat is the view they follow)
         ui.spectator = m.spectator === true; badge.style.display = ui.spectator ? "block" : "none"; }
       else if (m.t === "lobby") {
         themeMap = m.lobby.map;
@@ -108,7 +108,7 @@ if (online) {
   const badge = document.getElementById("specbadge")!;
   send = (m) => {
     if (m.t === "cmd") { if (!ui.spectator) net.send({ t: "cmd", cmd: m.cmd }); }
-    else if (m.t === "viewer" && ui.spectator) net.send({ t: "watch", seat: m.player });
+    else if (m.t === "viewer" && ui.watching()) net.send({ t: "watch", seat: m.player });
   };
   picker.style.display = "flex";
   picker.innerHTML = `<h2>Connecting to room ${online.room}…</h2>`;
@@ -133,6 +133,7 @@ app.ticker.add((tk) => {
   if (!ready) return;
   // one bad frame (say a snapshot that raced a reconnect) must not freeze the game: log it and draw the next one
   try {
+    if (isOnline) { const w = ui.watching(); const bd = document.getElementById("specbadge")!; if ((bd.style.display === "block") !== w) bd.style.display = w ? "block" : "none"; }
     ui.frame(tk.deltaMS);
     tut?.frame();
     game.frame();

@@ -13,7 +13,7 @@ const KEYS: Array<[string, string]> = [
   ["Control groups", "Ctrl+1..9 sets a group, 1..9 recalls it (double-tap centres on it)"],
   ["Commands", "C attack-move, X stop, F torch, Q commander ability, U unload / leave pyramid, Z cycle formation"],
   ["Game", "P pause (offline), Space jump to last alert, . centre on selection, Tab switch view (offline)"],
-  ["Camera", "WASD, screen edge or middle-mouse to pan; wheel zooms; H goes home"],
+  ["Camera", "WASD, screen edge or middle-mouse to pan; wheel zooms (trackpad: turn on Trackpad scrolling in Graphics for two-finger pan); H goes home"],
 ];
 
 const get = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -44,7 +44,7 @@ export function initSettings(): void {
     if (tab === "graphics") {
       const sc = scaleNow();
       return `<div class="mn-sliders">${slider("UI scale", 'data-gfx="scale"', sc, 0.8, 1.4, 0.05, `${Math.round(sc * 100)}%`)}</div>
-        <div class="mn-togs">${toggle('data-gfx="help"', get("hoj-help") !== "0", "Show help", "Control hints on the map while you play")}${toggle('data-gfx="edge"', get("hoj-edge") !== "0", "Edge scrolling", "Move the mouse to the screen edge to pan")}</div>`;
+        <div class="mn-togs">${toggle('data-gfx="help"', get("hoj-help") !== "0", "Show help", "Control hints on the map while you play")}${toggle('data-gfx="edge"', get("hoj-edge") !== "0", "Edge scrolling", "Move the mouse to the screen edge to pan")}${toggle('data-gfx="trackpad"', get("hoj-trackpad") === "1", "Trackpad scrolling", "Two-finger scroll pans the map and pinch zooms. Leave off if you use a mouse wheel")}</div>`;
     }
     return `<p class="mn-lead">A terminal for cheat codes. Type help for commands.</p><pre class="mn-term">${log.map(esc).join("\n")}</pre>
       <form class="mn-termform"><span>&gt;</span><input id="termin" autocomplete="off" spellcheck="false" placeholder="type a command or cheat code"></form>`;
@@ -86,6 +86,7 @@ export function initSettings(): void {
     } else if (g === "scale") { put("hoj-ui-scale", String(Number(t.value))); applyScale(Number(t.value)); }
     else if (g === "help") put("hoj-help", t.checked ? "1" : "0");
     else if (g === "edge") put("hoj-edge", t.checked ? "1" : "0");
+    else if (g === "trackpad") put("hoj-trackpad", t.checked ? "1" : "0");
     if (g) window.dispatchEvent(new CustomEvent("hoj-prefs"));
   });
   panel.addEventListener("submit", (e) => {

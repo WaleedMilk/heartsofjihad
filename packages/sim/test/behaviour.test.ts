@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { COMBAT, ECONOMY } from "../src/data/combat";
+import { COMBAT, ECONOMY, VISION } from "../src/data/combat";
+import { BUILDINGS } from "../src/data/buildings";
 import { UNITS } from "../src/data/units";
 import { findPath } from "../src/pathfinding";
 import { FLAG, snapshotFor, step, UNIT_FLOATS } from "../src/world";
@@ -114,6 +115,9 @@ describe("units and economy rules", () => {
     expect(UNITS.spearman.bonusVs.cavalry).toBeGreaterThan(2);
     expect(UNITS.knight.bonusVs.archer).toBeGreaterThan(1);
     expect(UNITS.mangonel.range).toBeGreaterThan(UNITS.archer.range);
+    // a mangonel out-ranges and out-sees an archer tower, so it can spot and hit it before the tower answers
+    expect(UNITS.mangonel.range).toBeGreaterThan(BUILDINGS.archerTower.arrow!.range);
+    expect(VISION.unit.mangonel).toBeGreaterThan(BUILDINGS.archerTower.vision);
     const w = field();
     const b = addBuilding(w, 1, "barracks", 30, 15, true);
     const m = spawnUnit(w, 0, "mangonel", 22.5, 16);

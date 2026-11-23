@@ -59,7 +59,7 @@ export function createEndScreen(game: Game): EndScreen {
       const r = g.report;
       let step = 0;
       const st = (): string => `class="mn-st" style="--i:${step++}"`;
-      let sub = out ? "Your Citadel has fallen. You can keep watching the match." : "";
+      let sub = out ? "Your Citadel has fallen. Keep watching, and press Tab to follow other players." : "";
       let body = "";
       if (over && r) {
         const mm = Math.floor(r.ticks / 600), ss = Math.floor((r.ticks / 10) % 60);

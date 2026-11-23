@@ -8,7 +8,7 @@ export interface Conn {
  * Bump when the saved shape (lobby, world, bot memory) changes incompatibly. A save from another version is dropped
  * instead of loaded, so a deploy can never crash a room on state it no longer understands.
  */
-export declare const SAVE_VERSION = 1;
+export declare const SAVE_VERSION = 2;
 /** Everything a Durable Object needs to bring a room back after a restart or deploy (sockets are not part of it). */
 export interface RoomSave {
     v: number;
@@ -17,11 +17,12 @@ export interface RoomSave {
     tokenOf: Array<[number, string]>;
     tokenSeq: number;
     filled: number[];
-    keepSeats: boolean;
     levels: BotLevel[];
     mems: Array<[number, BotMem]>;
     world: WorldSave | null;
 }
+/** how long a dropped player keeps their seat (and the host role) before it is given up */
+export declare const GRACE_MS = 30000;
 /**
  * One match room: lobby (seats, teams, commanders, AI difficulty), then the authoritative simulation.
  * The Durable Object feeds it sockets and a 10 Hz tick; nothing here touches Cloudflare APIs.
@@ -29,6 +30,7 @@ export interface RoomSave {
 export declare class Room {
     readonly id: string;
     private rand;
+    private now;
     lobby: LobbyState;
     world: World | null;
     private tokens;
@@ -36,21 +38,27 @@ export declare class Room {
     private seatConn;
     /** people watching: no seat, no commands; each follows one player's view */
     private specs;
+    /** eliminated players can follow anyone's view: seat -> followed seat */
+    private watching;
     private queue;
     private mems;
     private levels;
     private tokenSeq;
     /** seats AI filled at start, handed back as open seats on a rematch */
     private filled;
-    /** after a rematch, clients reload and rejoin, so a dropped human keeps the seat (the host can free it) */
-    private keepSeats;
-    constructor(id: string, rand?: () => number);
+    /** when each dropped human's socket went away; a seat is held for GRACE_MS so a page refresh gets it (and the host role) back */
+    private leftAt;
+    constructor(id: string, rand?: () => number, now?: () => number);
     get playing(): boolean;
     get connected(): number;
     get spectators(): number;
     save(): RoomSave;
     /** Load a save into an empty room. Returns false (and leaves the room fresh) when it is from another version or unusable. */
     restore(s: RoomSave | undefined): boolean;
+    /** Hand a seat back: open it and forget its reconnect token. */
+    private freeSeat;
+    /** Give up seats whose player has been gone longer than the grace window, and pass the host role on if the host is one of them. */
+    sweep(): void;
     join(conn: Conn, msg: Extract<ClientMsg, {
         t: "join";
     }>): void;

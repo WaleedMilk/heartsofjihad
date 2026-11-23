@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decodeSnap, type ServerMsg } from "@hoj/protocol";
-import { Room, type Conn } from "../src/room";
+import { GRACE_MS, Room, type Conn } from "../src/room";
 
 class Fake implements Conn {
   msgs: ServerMsg[] = [];
@@ -84,15 +84,54 @@ describe("room lobby", () => {
     room.message(a, { t: "config", map: "alamut", players: 6 });
     expect(room.lobby.seats).toHaveLength(2);
   });
-  it("leaving the lobby frees the seat and passes the host along", () => {
-    const { room, a, b } = mk();
+  it("a player who stays gone loses the seat after the grace window, and the host role moves on", () => {
+    let t = 0;
+    const room = new Room("ABCD", seq(), () => t);
+    const a = new Fake(), b = new Fake();
+    room.join(a, { t: "join", name: "Amina" });
+    room.join(b, { t: "join", name: "Bilal" });
     room.disconnect(a);
-    expect(room.lobby.seats[0]!.kind).toBe("open");
-    expect(room.lobby.hostSeat).toBe(1);
+    expect(room.lobby.seats[0]!.kind).toBe("human"); // held for a refresh
+    expect(room.lobby.hostSeat).toBe(0);
+    t = GRACE_MS + 1;
     const c = new Fake();
     room.join(c, { t: "join", name: "Cara" });
+    expect(room.lobby.hostSeat).toBe(1);
     expect(c.last("welcome")!.seat).toBe(0);
-    void b;
+  });
+  it("a host who refreshes is still the host", () => {
+    let t = 0;
+    const room = new Room("ABCD", seq(), () => t);
+    const a = new Fake(), b = new Fake();
+    room.join(a, { t: "join", name: "Amina" });
+    room.join(b, { t: "join", name: "Bilal" });
+    const token = a.last("welcome")!.token;
+    room.message(a, { t: "seat", seat: 0, set: { team: 3 } });
+    room.disconnect(a);
+    t = 4000;
+    const a2 = new Fake();
+    room.join(a2, { t: "join", name: "Amina", token });
+    expect(a2.last("welcome")!.seat).toBe(0);
+    expect(room.lobby.hostSeat).toBe(0);
+    expect(room.lobby.seats[0]!.team).toBe(3);
+    room.message(a2, { t: "start" });
+    expect(room.playing).toBe(true);
+  });
+  it("a host who refreshes mid-match is still the host and nobody else took over", () => {
+    let t = 0;
+    const room = new Room("ABCD", seq(), () => t);
+    const a = new Fake(), b = new Fake();
+    room.join(a, { t: "join", name: "Amina" });
+    room.join(b, { t: "join", name: "Bilal" });
+    room.message(a, { t: "start" });
+    const token = a.last("welcome")!.token;
+    room.disconnect(a);
+    t = 5000; room.tick();
+    expect(room.lobby.hostSeat).toBe(0);
+    const a2 = new Fake();
+    room.join(a2, { t: "join", name: "Amina", token });
+    expect(a2.last("welcome")!.seat).toBe(0);
+    expect(room.lobby.hostSeat).toBe(0);
   });
 });
 
@@ -306,5 +345,20 @@ describe("reconnecting mid-match", () => {
     const b2 = new Fake();
     room.join(b2, { t: "join", name: "Bilal", token: tokenB });
     expect(b2.last("ready")!.roads).toContain(100);
+  });
+});
+
+describe("eliminated players", () => {
+  it("a player whose Citadel fell can follow other views, one still alive cannot", () => {
+    const { room, a, b } = mk();
+    room.message(a, { t: "start" });
+    room.message(b, { t: "watch", seat: 0 }); // alive: ignored
+    room.tick();
+    expect(b.snaps.at(-1)!.viewer).toBe(1);
+    room.world!.ps[1]!.alive = false;
+    room.message(b, { t: "watch", seat: 0 });
+    room.tick();
+    expect(b.snaps.at(-1)!.viewer).toBe(0);
+    expect(a.snaps.at(-1)!.viewer).toBe(0);
   });
 });

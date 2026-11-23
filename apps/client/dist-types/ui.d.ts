@@ -51,6 +51,10 @@ export declare class UI {
     private end;
     /** watching an online match: Tab cycles whose view the server sends */
     spectator: boolean;
+    /** my own seat online (the viewer changes when I follow someone else) */
+    ownSeat: number;
+    /** spectating, or knocked out online: Tab follows other players */
+    watching(): boolean;
     constructor(game: Game, send: (m: SimIn) => void, app: Application, opts: {
         sandbox: boolean;
         online?: boolean;

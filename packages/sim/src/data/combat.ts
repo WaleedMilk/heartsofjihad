@@ -87,7 +87,7 @@ export const FIRE = {
 };
 
 export const VISION = {
-  unit: { settler: 6, infantry: 7, archer: 8, cavalry: 9, boat: 8, spearman: 7, knight: 9, mangonel: 6 } as Record<UnitKind, number>,
+  unit: { settler: 6, infantry: 7, archer: 8, cavalry: 9, boat: 8, spearman: 7, knight: 9, mangonel: 9 } as Record<UnitKind, number>,
   hillBonus: 4,
   /** a viewer standing inside forest sees only this far */
   forestViewer: 2,
