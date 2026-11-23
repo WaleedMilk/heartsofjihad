@@ -45,15 +45,14 @@ export class RoomDO {
 }
 
 export default {
+  /**
+   * Static files under /war/ never get here (the asset store answers them first). This handles room WebSockets at
+   * /war/ws/<code>, plus the fallbacks: bare /war redirects, anything else is looked up as a file or 404s.
+   */
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
-    // Served at cordobatech.ca/war/*: the visitor-facing prefix is dropped so the rest of the Worker sees root paths.
     if (url.pathname === "/war") return Response.redirect(`${url.origin}/war/${url.search}`, 301);
-    if (url.pathname.startsWith("/war/")) {
-      url.pathname = url.pathname.slice("/war".length);
-      req = new Request(url, req);
-    }
-    const m = url.pathname.match(/^\/ws\/([A-Za-z0-9]{4,8})$/);
+    const m = url.pathname.match(/^(?:\/war)?\/ws\/([A-Za-z0-9]{4,8})$/);
     if (m && m[1]) return env.ROOM.get(env.ROOM.idFromName(m[1].toUpperCase())).fetch(req);
     if (env.ASSETS) {
       const res = await env.ASSETS.fetch(req);

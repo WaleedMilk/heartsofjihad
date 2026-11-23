@@ -12,6 +12,10 @@ export declare class RoomDO {
     private ensureTimer;
 }
 declare const _default: {
+    /**
+     * Static files under /war/ never get here (the asset store answers them first). This handles room WebSockets at
+     * /war/ws/<code>, plus the fallbacks: bare /war redirects, anything else is looked up as a file or 404s.
+     */
     fetch(req: Request, env: Env): Promise<Response>;
 };
 export default _default;

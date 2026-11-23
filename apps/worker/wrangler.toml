@@ -12,8 +12,8 @@ routes = [
 [assets]
 directory = "../client/dist"
 binding = "ASSETS"
-# The Worker runs first so it can strip the /war prefix before static files are looked up.
-run_worker_first = true
+# Static files are served straight from the asset store (the build lays them out under /war/), so loading the game
+# does not invoke the Worker or count against its request limit. Only room WebSockets reach the Worker.
 
 [[durable_objects.bindings]]
 name = "ROOM"
