@@ -1,16 +1,18 @@
 import {
   ALL_COMMANDER_IDS, COMMANDERS, HERO_FX, POINT_FLOATS, POINT_KINDS, POINTS, unitDef,
-  BUILDING_FLOATS, BUILDING_KINDS, BUILDINGS, canPlace, FLAG, BFLAG, isForest, T, UNIT_FLOATS, UNIT_KINDS, UNITS,
+  BUILDING_FLOATS, BUILDING_KINDS, BUILDINGS, canPlace, FLAG, BFLAG, isForest, stormCovers, T, UNIT_FLOATS, UNIT_KINDS, UNITS,
   type BuildingKind, type UnitKind,
 } from "@hoj/sim";
 import type { MapData, SnapMsg } from "@hoj/protocol";
 import { Application, Container, Graphics, Sprite, Text, Texture } from "pixi.js";
 import { hash01, makeTreeArt, placeTrees, type TreeArt, type TreeSpot } from "./art";
+import { audio } from "./audio";
 import { Camera } from "./camera";
+import { Effects } from "./fx";
 import { SPRITE_SCALE, TEAM_COLORS, TILE } from "./config";
 import { dirFor, loadToon, type Anim, type Dir, type Toon, type ToonUnit } from "./toon";
 import { drawPointArt, drawPointGround } from "./pointsRender";
-import { bakeTerrain, ELEV_PX, elevationAt, PX, raisedGrid } from "./terrainRender";
+import { bakeTerrain, type MapTheme, ELEV_PX, elevationAt, PX, raisedGrid } from "./terrainRender";
 
 export interface UView {
   id: number; owner: number; kind: UnitKind;
@@ -24,10 +26,19 @@ export interface UView {
   hero: number; cd: number;
   /** commander name tag */
   label: Text | null;
+  /** hero name plate behind the label, and the end of the white hit flash */
+  plate: Graphics | null;
+  flashUntil: number;
 }
 export interface BView {
   id: number; owner: number; kind: BuildingKind; x: number; y: number; w: number; h: number;
   hp: number; maxHp: number; progress: number; qLen: number; qProg: number; flags: number; aimX: number; aimY: number;
+  /** queued unit kinds, head first */
+  queue: UnitKind[];
+  /** damage overlay sprite (swapped by health) and the footprint class used to pick it */
+  dmg: Sprite | null; dmgStage: number;
+  /** wooden scaffold shown while under construction */
+  scaf: Sprite | null;
   node: Container; stale: boolean;
   /** reveals the sprite from the ground up while under construction */
   mask: Graphics | null; lastDust: number;
@@ -35,7 +46,10 @@ export interface BView {
 interface Fx { k: "puff" | "splash" | "boom" | "spark"; x: number; y: number; t0: number }
 
 /** commanders with their own sprite set (the easter eggs); everyone else uses their body kind */
-const HERO_SPRITE: Record<string, string> = { agent: "hero_agent", ahmadRaza: "hero_ahmad" };
+const HERO_SPRITE: Record<string, string> = {
+  agent: "hero_agent", ahmadRaza: "hero_ahmad", salahuddin: "hero_salahuddin", ertugrul: "hero_ertugrul", suleiman: "hero_suleiman", harun: "hero_harun",
+  ibnTaymiyyah: "hero_ibnTaymiyyah", nizam: "hero_nizam", baybars: "hero_baybars", alpArslan: "hero_alpArslan", umarMukhtar: "hero_umarMukhtar",
+};
 
 const SNAP_MS = 100;
 const GHOST_MS = 20000;
@@ -68,6 +82,13 @@ export class Game {
   fallen = new Set<number>();
   tick = 0;
   winner = -2;
+  /** post-match summary (arrives with the winning snapshot) and the flood / sandstorm state */
+  report: SnapMsg["report"] | undefined;
+  env: SnapMsg["env"] = { flood: [3, 0], storm: [3, 0, 0, 0, 0, 0] };
+  /** recent attacks on our units/buildings, for the minimap ping and the "jump to the fight" key */
+  pings: Array<{ x: number; y: number; at: number }> = [];
+  lastPing: { x: number; y: number } | null = null;
+  onAlert: ((x: number, y: number) => void) | null = null;
   wind: [number, number] = [1, 0];
   selected = new Set<number>();
   selectedBuilding: number | null = null;
@@ -79,6 +100,11 @@ export class Game {
   private decals = new Graphics();
   private entities = new Container();
   private fire = new Graphics();
+  /** additive glow for flames and embers */
+  private fireAdd = new Graphics();
+  readonly effects = new Effects();
+  /** where each unit we ordered was sent, drawn as a faint line while it travels */
+  orderTargets = new Map<number, { x: number; y: number; kind: "move" | "attack" | "gather" }>();
   private overlay = new Graphics();
   private pointGround = new Graphics();
   private pointNodes = new Map<number, { node: Container; art: Graphics; spr: Sprite | null; team: number; looted: boolean }>();
@@ -86,6 +112,8 @@ export class Game {
   private fogSprite: Sprite | null = null;
   private elevG: Float32Array = new Float32Array(1);
   private raised = new Container();
+  /** flood warning pulses and the sandstorm, redrawn every frame */
+  private eventG = new Graphics();
   private fogCanvas!: HTMLCanvasElement;
   private fogTex!: Texture;
   private treeArt!: TreeArt;
@@ -103,17 +131,20 @@ export class Game {
 
   constructor(private app: Application) {
     this.entities.sortableChildren = true;
-    this.world.addChild(this.ground, this.decals, this.raised, this.pointGround, this.entities, this.fire, this.overlay);
+    this.world.addChild(this.ground, this.decals, this.raised, this.pointGround, this.entities, this.fire, this.fireAdd, this.overlay, this.eventG);
+    this.fireAdd.blendMode = "add";
     app.stage.addChild(this.world);
   }
 
-  async loadAssets(teams: number): Promise<void> {
-    this.toon = await loadToon([...UNIT_KINDS, ...Object.values(HERO_SPRITE)], BUILDING_KINDS, teams);
-    this.treeArt = makeTreeArt();
+  /** Load only what this match needs: the first `teams` colours, and the sprite sets of the commanders in play ("all" for online, where seats pick on the server). */
+  async loadAssets(teams: number, commanders: ReadonlyArray<string | null> | "all"): Promise<void> {
+    const heroes = commanders === "all" ? Object.values(HERO_SPRITE) : commanders.map((c) => (c ? HERO_SPRITE[c] : undefined)).filter((n): n is string => !!n);
+    this.toon = await loadToon([...UNIT_KINDS, ...new Set(heroes)], BUILDING_KINDS, teams);
   }
 
   // ---------- setup ----------
-  init(map: MapData, players: number, teams: number[]): void {
+  init(map: MapData, players: number, teams: number[], theme: MapTheme = "steppe"): void {
+    this.treeArt = makeTreeArt(theme);
     this.map = map;
     this.players = players;
     this.teams = teams;
@@ -125,7 +156,7 @@ export class Game {
     this.explored = Array.from({ length: players }, () => new Uint8Array(n));
     this.res = new Float32Array(players * 2);
 
-    const baked = bakeTerrain(map);
+    const baked = bakeTerrain(map, theme);
     this.elevG = raisedGrid(map);
     const t = Texture.from(baked.ground);
     t.source.scaleMode = "linear";
@@ -168,7 +199,7 @@ export class Game {
     });
 
     // forests: one removable sprite per tree
-    const spots: TreeSpot[] = placeTrees(map);
+    const spots: TreeSpot[] = placeTrees(map, theme);
     for (const sp of spots) {
       const art = this.treeArt.alive[sp.v]!;
       const s = new Sprite(art.tex);
@@ -233,6 +264,40 @@ export class Game {
     this.goHome();
   }
 
+  /** 0..1 loudness of something happening at a tile, by distance from where the camera is looking. */
+  private near(x: number, y: number): number { return Math.max(0, 1 - Math.hypot(x - this.camera.x / TILE, y - this.camera.y / TILE) / 45); }
+
+  private eventSound(k: string, x: number, y: number): void {
+    const n = this.near(x, y);
+    switch (k) {
+      case "death": audio.play("death", n * 0.8); break;
+      case "ignite": audio.play("ignite", n); break;
+      case "sweep": audio.play("sweep", Math.max(n, 0.5)); break;
+      case "bridge": case "fall": audio.play("collapse", Math.max(n, 0.5)); break;
+      case "missile": audio.play("missileLaunch", 1); break;
+      case "strike": audio.play("blast", 1); break;
+      case "laser": audio.play("laser", Math.max(n, 0.6)); break;
+      case "floodWarn": audio.play("floodWarn", 1); break;
+      case "flood": audio.play("flood", 1); break;
+      case "stormWarn": audio.play("stormWarn", 1); break;
+      default:
+    }
+  }
+
+  /** An attack on our stuff: merge into a recent nearby ping, otherwise raise a new one (and the alert). */
+  private ping(x: number, y: number): void {
+    const now = performance.now();
+    const near = this.pings.find((p) => now - p.at < 4000 && Math.hypot(p.x - x, p.y - y) < 10);
+    if (near) return;
+    this.pings.push({ x, y, at: now });
+    this.lastPing = { x, y };
+    this.onAlert?.(x, y);
+  }
+
+  queueOf(buildingId: number): UnitKind[] { return this.buildings.get(buildingId)?.queue ?? []; }
+  /** rally points we set this session (the snapshot does not carry them), drawn as flags */
+  rallies = new Map<number, { x: number; y: number }>();
+
   teamOf(owner: number): number { return this.teams[owner] ?? owner; }
   isMine(owner: number): boolean { return this.teamOf(owner) === this.teamOf(this.viewer); }
   isVisible(tx: number, ty: number): boolean {
@@ -246,8 +311,12 @@ export class Game {
     const now = performance.now();
     this.tick = m.tick;
     this.winner = m.winner;
+    if (m.report) this.report = m.report;
+    this.env = m.env;
     this.wind = m.wind;
+    const goldBefore = this.res[this.viewer * 2] ?? 0;
     this.res = m.res;
+    if ((m.res[this.viewer * 2] ?? 0) > goldBefore + 4) audio.play("coin", 0.5);
     this.pop = m.pop;
     this.points = m.points;
     this.heroes = m.heroes;
@@ -275,16 +344,27 @@ export class Game {
 
     // units
     const seen = new Set<number>();
+    let swordNear = 0, arrowNear = 0;
     for (let i = 0; i < m.units.length; i += UNIT_FLOATS) {
       const id = m.units[i]!;
       seen.add(id);
       const owner = m.units[i + 1]!;
       const kind = UNIT_KINDS[m.units[i + 2]!]!;
       let v = this.units.get(id);
+      const known = v !== undefined;
       if (!v) v = this.makeUnit(id, owner, kind, m.units[i + 3]!, m.units[i + 4]!);
       v.px = v.cx; v.py = v.cy;
       v.cx = m.units[i + 3]!; v.cy = m.units[i + 4]!;
+      if (known && m.units[i + 5]! < v.hp - 0.05) {
+        if (this.isMine(owner)) this.ping(v.cx, v.cy);
+        if (this.isVisible(Math.floor(v.cx), Math.floor(v.cy))) { this.effects.hitSpark(v.cx * TILE, v.cy * TILE - 14); v.flashUntil = now + 110; }
+      }
+      if (!known && this.tick > 20 && this.isMine(owner) && this.isVisible(Math.floor(v.cx), Math.floor(v.cy))) this.effects.dustPuff(v.cx * TILE, v.cy * TILE, false);
       v.hp = m.units[i + 5]!; v.flags = m.units[i + 7]!;
+      if (v.flags & FLAG.attacking) {
+        const nr = this.near(v.cx, v.cy);
+        if (kind === "archer") arrowNear = Math.max(arrowNear, nr); else swordNear = Math.max(swordNear, nr);
+      }
       v.facing = m.units[i + 6]!;
       v.aimX = m.units[i + 8]!; v.aimY = m.units[i + 9]!;
       v.hero = m.units[i + 10]!; v.cd = m.units[i + 11]!;
@@ -292,6 +372,8 @@ export class Game {
         const c = COMMANDERS[ALL_COMMANDER_IDS[v.hero - 1]!];
         v.label = new Text({ text: c.name, style: { fontSize: 11, fontWeight: "700", fill: 0xffffff, stroke: { color: 0x15110c, width: 3 } } });
         v.label.anchor.set(0.5, 0);
+        v.plate = new Graphics();
+        v.node.addChild(v.plate);
         v.node.addChild(v.label);
         v.label.style.fill = TEAM_COLORS[v.owner % TEAM_COLORS.length]!;
       }
@@ -307,6 +389,9 @@ export class Game {
       } else if (!v.ghostUntil) { v.ghostUntil = now + GHOST_MS; v.px = v.cx; v.py = v.cy; v.flags = 0; }
     }
 
+    if (swordNear > 0) audio.play("sword", swordNear * 0.7);
+    if (arrowNear > 0) audio.play("arrow", arrowNear * 0.6);
+
     // buildings
     const seenB = new Set<number>();
     for (let i = 0; i < m.buildings.length; i += BUILDING_FLOATS) {
@@ -315,8 +400,17 @@ export class Game {
       const kind = BUILDING_KINDS[m.buildings[i + 2]!]!;
       let b = this.buildings.get(id);
       if (!b) b = this.makeBuilding(id, m.buildings[i + 1]!, kind, m.buildings[i + 3]!, m.buildings[i + 4]!);
-      b.hp = m.buildings[i + 5]!; b.progress = m.buildings[i + 6]!; b.qLen = m.buildings[i + 7]!; b.qProg = m.buildings[i + 8]!;
+      if (this.isMine(b.owner) && b.progress >= 1 && m.buildings[i + 5]! < b.hp - 0.05) this.ping(b.x + b.w / 2, b.y + b.h / 2);
+      if (this.isMine(b.owner) && m.buildings[i + 7]! < b.qLen) audio.play("trainDone", 0.7);
+      if (m.buildings[i + 5]! < b.hp - 0.5 && b.progress >= 1 && this.isVisible(b.x, b.y)) {
+        this.effects.dustPuff((b.x + Math.random() * b.w) * TILE, (b.y + b.h * 0.6) * TILE, true);
+        if (b.kind === "citadel" && this.isMine(b.owner)) this.shakeUntil = Math.max(this.shakeUntil, now + 140);
+      }
+      b.hp = m.buildings[i + 5]!; b.progress = m.buildings[i + 6]!; b.qLen = m.buildings[i + 7]!;
+      this.updateDamage(b); b.qProg = m.buildings[i + 8]!;
       b.flags = m.buildings[i + 9]!; b.aimX = m.buildings[i + 10]!; b.aimY = m.buildings[i + 11]!;
+      b.queue = [];
+      for (let p = m.buildings[i + 12]!; p >= 1; p = Math.floor(p / 9)) { const k = UNIT_KINDS[(p % 9) - 1]; if (k) b.queue.push(k); }
       b.stale = false;
     }
     for (const [id, b] of [...this.buildings]) {
@@ -329,7 +423,8 @@ export class Game {
     this.recomputeBlocked();
 
     for (const e of m.events) {
-      if (e.k === "death") this.fx.push({ k: "puff", x: e.x, y: e.y, t0: now });
+      this.eventSound(e.k, e.x, e.y);
+      if (e.k === "death") { this.fx.push({ k: "puff", x: e.x, y: e.y, t0: now }); this.effects.dustPuff(e.x * TILE, e.y * TILE, true); }
       else if (e.k === "sweep" || e.k === "bridge") this.fx.push({ k: "splash", x: e.x, y: e.y, t0: now });
       else if (e.k === "ignite") this.fx.push({ k: "boom", x: e.x, y: e.y, t0: now });
       else if (e.k === "missile") this.bigFx.push({ k: "missile", x: e.x, y: e.y, t0: now });
@@ -338,7 +433,44 @@ export class Game {
     }
   }
 
+  /** Cracks and soot overlays at under 66% and under 33% health. */
+  private updateDamage(b: BView): void {
+    if (b.kind === "bridge" || !this.toon) return;
+    const stage = b.progress < 1 ? 0 : b.hp / b.maxHp < 0.33 ? 2 : b.hp / b.maxHp < 0.66 ? 1 : 0;
+    if (stage === b.dmgStage) return;
+    b.dmgStage = stage;
+    b.dmg?.destroy();
+    b.dmg = null;
+    if (!stage) return;
+    const cls = b.w >= 3 ? "3x3" : b.w === 2 ? "2x2" : "1x1";
+    const art = this.toon.overlays[`damage${stage}_${cls}`];
+    if (!art) return;
+    const s = new Sprite(art.tex);
+    s.anchor.set(art.ax, art.ay);
+    s.scale.set(SPRITE_SCALE);
+    b.node.addChild(s);
+    b.dmg = s;
+  }
+
+  /** Rubble where a building stood, fading away after a while. */
+  private leaveRubble(b: BView): void {
+    if (b.kind === "bridge" || b.kind === "palisade" || !this.toon || b.progress < 1) return;
+    const cls = b.w >= 3 ? "3x3" : b.w === 2 ? "2x2" : "1x1";
+    const art = this.toon.overlays[`rubble_${cls}`];
+    if (!art) return;
+    const s = new Sprite(art.tex);
+    s.anchor.set(art.ax, art.ay);
+    s.scale.set(SPRITE_SCALE);
+    s.position.copyFrom(b.node.position);
+    s.zIndex = b.node.zIndex - 1;
+    this.entities.addChild(s);
+    this.rubble.push({ s, t0: performance.now() });
+    this.effects.dustPuff((b.x + b.w / 2) * TILE, (b.y + b.h * 0.6) * TILE, true);
+  }
+  private rubble: Array<{ s: Sprite; t0: number }> = [];
+
   private removeBuilding(id: number, b: BView): void {
+    if (b.hp <= 1 || b.progress >= 1) this.leaveRubble(b);
     if (b.kind === "citadel") this.fallen.add(b.owner);
     b.node.destroy({ children: true });
     this.buildings.delete(id);
@@ -359,7 +491,7 @@ export class Game {
     this.tiles[i] = code;
     const trees = this.treeSprites.get(i);
     this.fireTiles.delete(i);
-    if (code === T.BRIDGE || code === T.BURNING_BRIDGE || code === T.ASH) this.decalTiles.add(i);
+    if (code === T.BRIDGE || code === T.BURNING_BRIDGE || code === T.ASH || code === T.FLOODED) this.decalTiles.add(i);
     else if (!this.road[i]) this.decalTiles.delete(i);
     if (code === T.BURNING || code === T.SMOLDER || code === T.BURNING_BRIDGE) this.fireTiles.add(i);
     if (!trees) return;
@@ -400,7 +532,11 @@ export class Game {
       const tx = i % w, ty = (i / w) | 0;
       const x = tx * TILE, y = ty * TILE;
       const t = this.tiles[i]!;
-      if (t === T.ASH) {
+      if (t === T.FLOODED) {
+        g.roundRect(x - 2, y - 2, TILE + 4, TILE + 4, 9).fill({ color: 0x3f78a8, alpha: 0.9 });
+        g.rect(x + 3, y + 8, TILE - 6, 2).fill({ color: 0x9fd0ea, alpha: 0.5 });
+        g.rect(x + 7, y + 20, TILE - 12, 2).fill({ color: 0x9fd0ea, alpha: 0.4 });
+      } else if (t === T.ASH) {
         g.ellipse(x + 16, y + 17, 17, 13).fill({ color: 0x2a2523, alpha: 0.55 });
         g.ellipse(x + 13, y + 15, 9, 6).fill({ color: 0x3d3633, alpha: 0.5 });
       } else if (t === T.BRIDGE || t === T.BURNING_BRIDGE) {
@@ -444,7 +580,7 @@ export class Game {
     body.scale.set(SPRITE_SCALE);
     node.addChild(body);
     this.entities.addChild(node);
-    const v: UView = { id, owner, kind, px: x, py: y, cx: x, cy: y, hp: UNITS[kind].hp, flags: 0, aimX: 0, aimY: 0, node, body, facing: Math.PI / 2, animT0: performance.now() - id * 37, ghostUntil: 0, hero: 0, cd: 0, label: null };
+    const v: UView = { id, owner, kind, px: x, py: y, cx: x, cy: y, hp: UNITS[kind].hp, flags: 0, aimX: 0, aimY: 0, node, body, facing: Math.PI / 2, animT0: performance.now() - id * 37, ghostUntil: 0, hero: 0, cd: 0, label: null, plate: null, flashUntil: 0 };
     this.units.set(id, v);
     return v;
   }
@@ -485,7 +621,10 @@ export class Game {
     node.zIndex = (y + d.h) * TILE;
     if (kind === "bridge") node.visible = false; // drawn as a ground decal
     this.entities.addChild(node);
-    const b: BView = { id, owner, kind, x, y, w: d.w, h: d.h, hp: d.hp, maxHp: d.hp, progress: 0, qLen: 0, qProg: 0, flags: 0, aimX: 0, aimY: 0, node, stale: false, mask, lastDust: 0 };
+    const scafArt = kind === "bridge" ? undefined : this.toon!.overlays[`scaffold_${d.w >= 3 ? "3x3" : d.w === 2 ? "2x2" : "1x1"}`];
+    let scaf: Sprite | null = null;
+    if (scafArt) { scaf = new Sprite(scafArt.tex); scaf.anchor.set(scafArt.ax, scafArt.ay); scaf.scale.set(SPRITE_SCALE); node.addChild(scaf); }
+    const b: BView = { id, owner, kind, x, y, w: d.w, h: d.h, hp: d.hp, maxHp: d.hp, progress: 0, qLen: 0, qProg: 0, flags: 0, aimX: 0, aimY: 0, queue: [], dmg: null, dmgStage: 0, scaf, node, stale: false, mask, lastDust: 0 };
     this.buildings.set(id, b);
     return b;
   }
@@ -643,15 +782,50 @@ export class Game {
   }
 
   // ---------- per-frame ----------
+  /** Ford warning pulses before the flood, and the sandstorm dust (soft-edged, never over a Citadel). */
+  private frameEvents(now: number): void {
+    const g = this.eventG;
+    g.clear();
+    const [fp] = this.env.flood;
+    const { w } = this.map;
+    if (fp === 1) {
+      const pulse = 0.35 + 0.35 * Math.sin(now / 160);
+      for (let i = 0; i < this.tiles.length; i++) {
+        if (this.tiles[i] !== T.FORD) continue;
+        g.rect((i % w) * TILE, Math.floor(i / w) * TILE, TILE, TILE).fill({ color: 0xff5a3c, alpha: pulse * 0.6 });
+      }
+    }
+    const [sp, sx, sy, sr, dx, dy] = this.env.storm;
+    if (sp !== 2) return;
+    const x0 = Math.max(0, Math.floor(sx - sr - 1)), x1 = Math.min(w - 1, Math.ceil(sx + sr + 1));
+    const y0 = Math.max(0, Math.floor(sy - sr - 1)), y1 = Math.min(this.map.h - 1, Math.ceil(sy + sr + 1));
+    const t = now / 1000;
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        const cx = tx + 0.5, cy = ty + 0.5;
+        if (!stormCovers({ x: sx, y: sy, r: sr }, this.map.starts, cx, cy)) continue;
+        const edge = Math.min(1, (sr - Math.hypot(cx - sx, cy - sy)) / 4);
+        const swirl = 0.78 + 0.22 * Math.sin(t * 2.2 + tx * 0.9 + ty * 0.6 + (tx * dx + ty * dy) * 0.5);
+        g.rect(tx * TILE - 0.5, ty * TILE - 0.5, TILE + 1, TILE + 1).fill({ color: 0xc9a266, alpha: 0.74 * edge * swirl });
+        if (((tx * 7 + ty * 13) & 3) === 0) {
+          const o = ((t * 90 + tx * 31 + ty * 17) % 60) - 30;
+          g.moveTo(tx * TILE + 16 + dx * o - dy * 4, ty * TILE + 16 + dy * o + dx * 4).lineTo(tx * TILE + 16 + dx * (o + 22) - dy * 4, ty * TILE + 16 + dy * (o + 22) + dx * 4).stroke({ width: 2, color: 0xf0dcae, alpha: 0.45 * edge });
+        }
+      }
+    }
+  }
+
   frame(): void {
     const now = performance.now();
     const t = Math.min(1, (now - this.lastSnapAt) / SNAP_MS);
     const fireG = this.fire;
     const ov = this.overlay;
     fireG.clear();
+    this.fireAdd.clear();
     ov.clear();
     this.framePoints(now);
     this.frameVeins(ov);
+    this.frameEvents(now);
 
     for (const v of this.units.values()) {
       v.node.visible = (v.flags & FLAG.inside) === 0;
@@ -671,8 +845,21 @@ export class Game {
       v.body.scale.set(flip ? -big : big, big);
       const stunned = (v.flags & FLAG.stunned) !== 0;
       v.node.alpha = v.ghostUntil ? 0.35 : v.flags & FLAG.ghost ? 0.4 : (v.flags & FLAG.ambush) && !this.isMine(v.owner) ? 0.75 : 1;
-      v.body.tint = stunned ? 0x9fb4ff : v.flags & FLAG.slowed ? 0x8fd0ff : 0xffffff;
-      if (this.selected.has(v.id)) ov.ellipse(x, y + 3, 12, 6).stroke({ width: 2, color: 0xffffff, alpha: 0.9 });
+      v.body.tint = now < v.flashUntil ? 0xffd6c8 : stunned ? 0x9fb4ff : v.flags & FLAG.slowed ? 0x8fd0ff : 0xffffff;
+      if (this.selected.has(v.id)) {
+        const tc = TEAM_COLORS[v.owner % TEAM_COLORS.length]!;
+        ov.ellipse(x, y + 3, 13.5, 7).stroke({ width: 4.5, color: 0x000000, alpha: 0.45 });
+        ov.ellipse(x, y + 3, 13.5, 7).stroke({ width: 2.6, color: tc, alpha: 1 });
+        if (v.hero) ov.ellipse(x, y + 3, 17, 9).stroke({ width: 1.6, color: 0xf2c230, alpha: 0.95 });
+        const ot = this.orderTargets.get(v.id);
+        if (ot && (v.flags & FLAG.moving)) {
+          const tx = ot.x * TILE, ty = ot.y * TILE - this.elev(ot.x, ot.y), len = Math.hypot(tx - x, ty - y);
+          if (len > 24) {
+            for (let d = 0; d < len; d += 14) { const k0 = d / len, k1 = Math.min(1, (d + 6) / len); ov.moveTo(x + (tx - x) * k0, y + (ty - y) * k0).lineTo(x + (tx - x) * k1, y + (ty - y) * k1); }
+            ov.stroke({ width: 1.2, color: ot.kind === "attack" ? 0xff8a7a : 0xcdfcc4, alpha: 0.5 });
+          }
+        }
+      }
       if (this.hover?.k === "u" && this.hover.id === v.id) {
         // hover box: shows exactly where to click, tinted by friend or foe
         const hb = this.isMine(v.owner) ? 0x7dff9a : 0xff6b5a;
@@ -680,9 +867,19 @@ export class Game {
         const rx = (wide ? 20 : 13) * k, ry = (wide ? 19 : 17) * k;
         ov.roundRect(x - rx, y - ry * 1.85, rx * 2, ry * 1.85 + 4, 5).fill({ color: hb, alpha: 0.12 }).stroke({ width: 1.5, color: hb, alpha: 0.95 });
       }
-      if (v.hero && v.label) { v.label.position.set(0, 12); v.label.visible = true; }
+      if (v.hero && v.label) {
+        const show = this.camera.zoom >= 0.55 && !v.ghostUntil;
+        v.label.position.set(0, 14); v.label.visible = show;
+        if (v.plate) {
+          v.plate.visible = show;
+          if (show && v.plate.width < 2) {
+            const w = v.label.width + 14, h = v.label.height + 4;
+            v.plate.roundRect(-w / 2, 12, w, h, 7).fill({ color: 0x0f1816, alpha: 0.82 }).stroke({ width: 1.5, color: TEAM_COLORS[v.owner % TEAM_COLORS.length]!, alpha: 0.95 });
+          }
+        }
+      }
       const max = this.maxHp(v);
-      if (!v.ghostUntil && (v.hp < max || this.selected.has(v.id))) this.hpBar(x - 11, y - 30, 22, v.hp / max, this.isMine(v.owner));
+      if (!v.ghostUntil && (v.hp < max || this.selected.has(v.id) || (this.hover?.k === "u" && this.hover.id === v.id))) { const hs = Math.max(0.9, Math.min(1.9, 1 / Math.pow(this.camera.zoom, 0.6))); this.hpBar(x - 11 * hs, y - 30, 22 * hs, v.hp / max, this.isMine(v.owner)); }
       if (v.flags & FLAG.attacking) this.attackFx(v.kind === "archer", x, y - 10, v.aimX * TILE, v.aimY * TILE, now, v.id);
       if (v.flags & (FLAG.carryGold | FLAG.carryWood)) {
         // load on the back: a gold nugget or a bundle of logs
@@ -720,13 +917,12 @@ export class Game {
           const frac = 0.12 + 0.88 * b.progress;
           b.mask.clear().rect(-sw * spr.anchor.x, bottom - sh * frac, sw, sh * frac).fill(0xffffff);
           const top = by + bottom - sh * frac, fw = b.w * TILE * 0.5, bot = by + bottom;
-          ov.moveTo(bx - fw, bot).lineTo(bx - fw, top - 10).moveTo(bx + fw, bot).lineTo(bx + fw, top - 10).stroke({ width: 2.5, color: 0x6b4a26, alpha: 0.95 });
-          for (let y = bot - 8; y > top - 8; y -= 12) ov.moveTo(bx - fw, y).lineTo(bx + fw, y).stroke({ width: 1.5, color: 0x8a6a3a, alpha: 0.8 });
-          ov.moveTo(bx - fw, bot).lineTo(bx + fw, top - 10).moveTo(bx + fw, bot).lineTo(bx - fw, top - 10).stroke({ width: 1.2, color: 0x6b4a26, alpha: 0.6 });
           if (now - b.lastDust > 260) { b.lastDust = now; this.fx.push({ k: "puff", x: b.x + Math.random() * b.w, y: b.y + b.h - 0.2 - Math.random() * 0.5, t0: now }); }
         }
       }
+      if (b.scaf) b.scaf.visible = !built;
       const sel = this.selectedBuilding === b.id;
+      if (sel && this.isMine(b.owner)) { const r = this.rallies.get(b.id); if (r) this.effects.rally(ov, bx, by, r.x * TILE, r.y * TILE - this.elev(r.x, r.y), now); }
       if (sel) ov.rect(b.x * TILE - 2, b.y * TILE - 2, b.w * TILE + 4, b.h * TILE + 4).stroke({ width: 2, color: 0xffffff, alpha: 0.9 });
       if (!built) ov.rect(bx - 16, by - b.h * TILE - 8, 32, 4).fill({ color: 0x000000, alpha: 0.6 }).rect(bx - 16, by - b.h * TILE - 8, 32 * b.progress, 4).fill(0xf2c230);
       else if (b.hp < b.maxHp || sel) this.hpBar(bx - 16, by - b.h * TILE - 8, 32, b.hp / b.maxHp, this.isMine(b.owner));
@@ -734,8 +930,15 @@ export class Game {
         const sprH = (b.node.children[0] as Sprite | undefined)?.height ?? b.h * TILE, bw = Math.max(32, b.w * TILE * 0.7), bxl = bx - bw / 2, byt = by - sprH * 0.92 - 22;
         ov.rect(bxl - 1, byt - 1, bw + 2, 7).fill({ color: 0x000000, alpha: 0.65 }).rect(bxl, byt, bw * Math.min(1, b.qProg), 5).fill(0x6fc3ff);
       }
+      if (b.dmgStage === 2 && !(b.flags & BFLAG.burning)) this.effects.smoke(this.fire, bx, by - b.h * TILE * 0.6, now, b.id, this.wind, 0.8);
       if (b.flags & BFLAG.burning) { b.node.tint = 0xff9a4a; this.flame(bx, by - 8, now, b.id, 1.2); } else b.node.tint = 0xffffff;
       if (b.flags & BFLAG.attacking) this.attackFx(true, bx, by - b.h * TILE * 0.6, b.aimX * TILE, b.aimY * TILE, now, b.id);
+    }
+
+    for (let i = this.rubble.length - 1; i >= 0; i--) {
+      const r = this.rubble[i]!, age = now - r.t0;
+      r.s.alpha = age < 30000 ? 1 : Math.max(0, 1 - (age - 30000) / 15000);
+      if (age > 45000) { r.s.destroy(); this.rubble.splice(i, 1); }
     }
 
     // felled trees toppling over
@@ -777,13 +980,14 @@ export class Game {
       if (code === T.SMOLDER) {
         for (let k = 0; k < 3; k++) {
           const ph = ((now / 1400 + hash01(i, k)) % 1);
-          fireG.circle(cx + (hash01(i, k + 5) - 0.5) * 16 + Math.sin(ph * 6) * 3, cy - ph * 34, 4 + ph * 6).fill({ color: 0x6a6460, alpha: 0.5 * (1 - ph) });
+          fireG.circle(cx + (hash01(i, k + 5) - 0.5) * 16 + Math.sin(ph * 6) * 3 + this.wind[0] * ph * 22, cy - ph * 34 + this.wind[1] * ph * 8, 4 + ph * 6).fill({ color: 0x6a6460, alpha: 0.5 * (1 - ph) });
         }
       } else {
         for (let k = 0; k < 3; k++) this.flame(cx + (hash01(i, k) - 0.5) * 20, cy - 4 - k * 2, now, i * 3 + k, 1);
-        fireG.circle(cx, cy - 26 - ((now / 900 + hash01(i, 9)) % 1) * 18, 6).fill({ color: 0x3b3633, alpha: 0.3 });
+        this.effects.smoke(fireG, cx, cy - 20, now, i, this.wind);
       }
     }
+    this.effects.draw(fireG, now);
     // one-shot effects
     this.fx = this.fx.filter((f) => now - f.t0 < 700);
     for (const f of this.fx) {
@@ -858,16 +1062,23 @@ export class Game {
     this.overlay.rect(x - 1, y - 1, w + 2, 5).fill({ color: 0x000000, alpha: 0.7 }).rect(x, y, w * Math.max(0, f), 3).fill(friendly ? c : 0xe24b3b);
   }
   private flame(x: number, y: number, now: number, seed: number, s: number): void {
-    const a = Math.sin(now / 110 + seed * 1.7), b = Math.sin(now / 80 + seed * 2.3);
-    const h = (11 + a * 3.5) * s, w = (5.5 + b * 1.2) * s;
-    this.fire.poly([x - w, y, x - w * 0.4, y - h * 0.55, x + a * 1.5, y - h, x + w * 0.4, y - h * 0.5, x + w, y]).fill({ color: 0xe8541a, alpha: 0.95 });
-    this.fire.poly([x - w * 0.5, y, x, y - h * 0.65, x + w * 0.5, y]).fill({ color: 0xffc83d, alpha: 0.95 });
+    this.effects.flame(this.fire, this.fireAdd, x, y, now, seed, s, this.wind);
   }
   private attackFx(ranged: boolean, x: number, y: number, tx: number, ty: number, now: number, id: number): void {
-    if (ranged) {
-      const k = ((now / 260 + id * 0.37) % 1);
-      this.fire.circle(x + (tx - x) * k, y + (ty - y) * k, 2).fill(0xfff2b0);
-    } else if (((now / 130 + id) | 0) % 2 === 0) this.fire.circle(tx + (hash01(id, (now / 130) | 0) - 0.5) * 8, ty - 6, 3).fill({ color: 0xffffff, alpha: 0.85 });
+    this.effects.attack(this.fire, ranged, x, y, tx, ty, now, id);
+  }
+
+  /** burning tiles within r of a tile (for the fire sound bed) */
+  fireNear(tx: number, ty: number, r: number): number {
+    let n = 0;
+    for (const i of this.fireTiles) if (Math.hypot((i % this.map.w) - tx, Math.floor(i / this.map.w) - ty) <= r) n++;
+    return n;
+  }
+  /** water tiles within r of a tile (for the water sound bed) */
+  waterNear(tx: number, ty: number, r: number): number {
+    let n = 0;
+    for (let y = Math.max(0, ty - r); y <= Math.min(this.map.h - 1, ty + r); y++) for (let x = Math.max(0, tx - r); x <= Math.min(this.map.w - 1, tx + r); x++) { const c = this.tiles[y * this.map.w + x]; if (c === T.WATER || c === T.FORD || c === T.FLOODED) n++; }
+    return n;
   }
 
   isForestTile(tx: number, ty: number): boolean { return isForest(this.tileCode(tx, ty)); }

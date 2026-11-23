@@ -1,0 +1,36 @@
+import type { World } from "../types";
+
+export interface Award { id: string; title: string; player: number; value: number }
+export interface MatchReport {
+  ticks: number;
+  players: Array<{ team: number; alive: boolean; kills: number; lost: number; treesBurned: number; bridgesBurned: number; goldMined: number; woodChopped: number; commanderKills: number; ababilHits: number }>;
+  awards: Award[];
+  biggestFight: { deaths: number; x: number; y: number; tick: number } | null;
+}
+
+const AWARDS: Array<{ id: string; title: string; pick: (s: MatchReport["players"][number]) => number }> = [
+  { id: "mvp", title: "Most valuable commander", pick: (s) => s.kills * 2 + s.commanderKills * 10 - s.lost * 0.5 },
+  { id: "slayer", title: "Commander slayer", pick: (s) => s.commanderKills },
+  { id: "arsonist", title: "Burned the most forest", pick: (s) => s.treesBurned },
+  { id: "bridge", title: "Bridge burner", pick: (s) => s.bridgesBurned },
+  { id: "tycoon", title: "Richest vein", pick: (s) => s.goldMined },
+  { id: "lumber", title: "Lumberjack", pick: (s) => s.woodChopped },
+  { id: "ababil", title: "Ababil's victims", pick: (s) => s.ababilHits },
+];
+
+/** Plain-data summary of the match so far; awards go only to the player with the strictly highest positive value. */
+export function buildReport(w: World): MatchReport {
+  const players = w.ps.map((p) => ({ team: p.team, alive: p.alive, ...p.stats }));
+  const awards: Award[] = [];
+  for (const a of AWARDS) {
+    let best = -1;
+    let value = 0;
+    let tie = false;
+    players.forEach((p, i) => {
+      const v = a.pick(p);
+      if (v > value) { best = i; value = v; tie = false; } else if (v === value && v > 0) tie = true;
+    });
+    if (best >= 0 && !tie) awards.push({ id: a.id, title: a.title, player: best, value: Math.round(value) });
+  }
+  return { ticks: w.tick, players, awards, biggestFight: w.bestFight };
+}

@@ -4,6 +4,9 @@ import {
 import type { SimIn } from "@hoj/protocol";
 import type { Application } from "pixi.js";
 import { BUILDING_LABEL, TEAM_COLORS, TEAM_NAMES, TILE } from "./config";
+import { audio } from "./audio";
+import { Hud } from "./hud";
+import { createEndScreen, type EndScreen } from "./endscreen";
 import type { Game } from "./game";
 
 type Mode = { t: "none" } | { t: "build"; kind: BuildingKind } | { t: "road"; tiles: Set<number>; painting: boolean } | { t: "torch" } | { t: "ability" } | { t: "attack" };
@@ -12,7 +15,7 @@ const KIND_LABEL: Record<UnitKind, string> = { settler: "Settler", infantry: "In
 const TILE_COLOR: Record<number, string> = {
   [T.STEPPE]: "#9fae62", [T.DUNES]: "#d8bf84", [T.FOREST]: "#4a6b34", [T.WATER]: "#3f78a8", [T.FORD]: "#7fb4c4", [T.ROCK]: "#8d8577",
   [T.MOUNTAIN]: "#6d655c", [T.HILL]: "#b9b86e", [T.STUMP]: "#9fae62", [T.SMOLDER]: "#4a6b34", [T.BURNING]: "#e8541a", [T.ASH]: "#3a3432",
-  [T.BRIDGE]: "#9a7040", [T.BURNING_BRIDGE]: "#e8541a",
+  [T.BRIDGE]: "#9a7040", [T.BURNING_BRIDGE]: "#e8541a", [T.FLOODED]: "#3f78a8",
 };
 const MM = 180;
 
@@ -25,25 +28,53 @@ export class UI {
   private lastClick = { t: 0, id: 0 };
   private rdrag: { sx: number; sy: number; cx: number; cy: number } | null = null;
   private held = new Set<string>();
-  private panelSig = "";
+  panelSig = "x";
   private mmBase: HTMLCanvasElement | null = null;
   private mmTick = 0;
   private cursor = { x: 0, y: 0 };
-  private lastRes = { t: 0, gold: -1, rate: 0 };
-  private hudAt = 0;
-  private resHtml = "";
+  lastMoveAt = 0;
+  hud!: Hud;
+  private zoomGoal = 0;
+  private lastAlertAt = 0;
+  private end: EndScreen;
 
-  constructor(private game: Game, private send: (m: SimIn) => void, private app: Application, private opts: { sandbox: boolean; online?: boolean }) {
+  constructor(private game: Game, readonly send: (m: SimIn) => void, private app: Application, readonly opts: { sandbox: boolean; online?: boolean }) {
+    this.hud = new Hud(game, this, opts.online === true);
     this.bindInput();
     this.bindMinimap();
-    $("speed").addEventListener("click", (e) => {
-      const s = Number((e.target as HTMLElement).dataset["s"]);
-      if (s) this.send({ t: "speed", speed: s });
-    });
+    this.end = createEndScreen(this.game);
+    this.game.onAlert = (x, y) => { audio.play("alert", 0.8); this.alert(x, y); };
   }
 
-  private cmd(c: Command): void { this.send({ t: "cmd", cmd: c }); }
-  private me(): number { return this.game.viewer; }
+  get cursorPos(): { x: number; y: number } { return this.cursor; }
+  cmd(c: Command): void {
+    this.send({ t: "cmd", cmd: c });
+    const g = this.game;
+    const mark = (x: number, y: number, kind: "move" | "attack" | "gather", ids: number[] = []): void => {
+      g.effects.ripple(x * TILE, y * TILE - g.elev(x, y), kind);
+      for (const id of ids) g.orderTargets.set(id, { x, y, kind });
+    };
+    const lead = g.selectedUnits()[0];
+    const role = (a: "select" | "order", v = 0.8): void => audio.playRole(lead ? lead.kind : "infantry", a, v);
+    switch (c.t) {
+      case "move": mark(c.x, c.y, c.attackMove ? "attack" : "move", c.ids); role("order"); break;
+      case "attack": {
+        const u = c.target.k === "u" ? g.units.get(c.target.id) : undefined;
+        const b = c.target.k === "b" ? g.buildings.get(c.target.id) : undefined;
+        if (u) mark(u.cx, u.cy, "attack", c.ids); else if (b) mark(b.x + b.w / 2, b.y + b.h / 2, "attack", c.ids);
+        role("order"); break;
+      }
+      case "chop": mark(c.tx + 0.5, c.ty + 0.5, "gather", c.ids); role("order"); break;
+      case "mine": { const v = g.map.gold[c.vein]; if (v) mark(v.x + 0.5, v.y + 0.5, "gather", c.ids); role("order"); break; }
+      case "rally": g.effects.ripple(c.x * TILE, c.y * TILE - g.elev(c.x, c.y), "gather"); audio.play("click", 0.6); break;
+      case "torch": case "road": case "garrison": case "ungarrison": case "board": case "unload": case "follow": role("order"); break;
+      case "build": audio.play("build", 0.9); break;
+      case "ability": audio.play("ability", 0.9); break;
+      case "train": case "demolish": case "cancelTrain": audio.play("click", 0.8); break;
+      default:
+    }
+  }
+  me(): number { return this.game.viewer; }
 
   // ---------- orders ----------
   private issueMove(x: number, y: number, facing?: { x: number; y: number }, reform = false, attackMove = false): void {
@@ -76,7 +107,7 @@ export class UI {
     const dragLen = Math.hypot(rd.cx - rd.sx, rd.cy - rd.sy);
     if (sel.length === 0) {
       const b = g.selectedBuilding !== null ? g.buildings.get(g.selectedBuilding) : null;
-      if (b && g.isMine(b.owner)) this.cmd({ t: "rally", owner: this.me(), building: b.id, x: p.x / TILE, y: p.y / TILE });
+      if (b && g.isMine(b.owner)) { this.cmd({ t: "rally", owner: this.me(), building: b.id, x: p.x / TILE, y: p.y / TILE }); g.rallies.set(b.id, { x: p.x / TILE, y: p.y / TILE }); }
       return;
     }
     const ids = sel.map((u) => u.id);
@@ -149,12 +180,13 @@ export class UI {
     canvas.style.cursor = cursor;
   }
 
-  private cancelMode(): void { this.mode = { t: "none" }; this.game.ghost = null; this.game.roadPreview = []; this.panelSig = ""; }
+  cancelMode(): void { this.mode = { t: "none" }; this.game.ghost = null; this.game.roadPreview = []; this.panelSig = ""; }
 
   private bindInput(): void {
     const canvas = this.app.canvas;
     const g = this.game;
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    canvas.addEventListener("pointerleave", () => { this.edgeVec = { x: 0, y: 0 }; });
     canvas.addEventListener("pointerdown", (e) => {
       const p = this.local(e);
       canvas.setPointerCapture(e.pointerId);
@@ -174,7 +206,10 @@ export class UI {
     });
     canvas.addEventListener("pointermove", (e) => {
       const p = this.local(e);
-      this.cursor = p;
+      this.cursor = { x: e.clientX, y: e.clientY };
+      this.lastMoveAt = performance.now();
+      const W = window.innerWidth, H = window.innerHeight, ex = e.clientX, ey = e.clientY;
+      this.edgeVec = { x: ex <= 6 ? -1 : ex >= W - 6 ? 1 : 0, y: ey <= 6 ? -1 : ey >= H - 6 ? 1 : 0 };
       if (this.drag) { this.drag.cx = p.x; this.drag.cy = p.y; }
       if (this.rdrag) { this.rdrag.cx = p.x; this.rdrag.cy = p.y; }
       if (e.buttons & 4) g.camera.pan(e.movementX, e.movementY);
@@ -208,7 +243,8 @@ export class UI {
     canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
       const p = this.local(e);
-      g.camera.zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0015), this.app.screen.width, this.app.screen.height);
+      this.zoomAnchor = p;
+      this.zoomGoal = Math.max(-1.2, Math.min(1.2, this.zoomGoal - e.deltaY * 0.0015));
     }, { passive: false });
 
     window.addEventListener("keydown", (e) => {
@@ -218,9 +254,18 @@ export class UI {
         return;
       }
       const k = e.key.toLowerCase();
-      if (k >= "1" && k <= String(FORMATIONS.length)) this.setFormation(FORMATIONS[Number(k) - 1]!);
+      if (e.code.startsWith("Digit") && e.code !== "Digit0") {
+        // Ctrl/Cmd or Shift + 1..9 sets a control group (browsers keep Ctrl+digit for tabs on some systems), plain 1..9 recalls it
+        e.preventDefault();
+        const n = Number(e.code.slice(5));
+        if (e.ctrlKey || e.metaKey || e.shiftKey) this.hud.setGroup(n); else this.hud.recallGroup(n);
+      }
+      else if (k === "z") this.setFormation(FORMATIONS[(FORMATIONS.indexOf(this.formation) + 1) % FORMATIONS.length]!);
+      else if (k === "p") this.hud.togglePause();
+      else if (k === ".") { const ids = [...g.selected]; if (ids.length) this.hud.centreOn(ids); else if (g.selectedBuilding !== null) { const b = g.buildings.get(g.selectedBuilding); if (b) { g.camera.x = (b.x + b.w / 2) * TILE; g.camera.y = (b.y + b.h / 2) * TILE; } } }
       else if (k === "tab") { e.preventDefault(); this.switchViewer(); }
       else if (k === "h") g.goHome();
+      else if (k === " ") { e.preventDefault(); const p = g.lastPing; if (p) { g.camera.x = p.x * TILE; g.camera.y = p.y * TILE; } }
       else if (k === "escape") { this.cancelMode(); g.selected.clear(); g.selectedBuilding = null; this.panelSig = ""; }
       else if (k === "x") { const ids = g.selectedUnits().map((u) => u.id); if (ids.length) this.cmd({ t: "stop", owner: this.me(), ids }); }
       else if (k === "f") this.startTorch();
@@ -229,7 +274,7 @@ export class UI {
       else if (k === "v") this.selectGroup("settlers");
       else if (k === "i") this.selectGroup("idle");
       else if (k === "u") this.leave();
-      else if (k === "c") { if (g.selectedUnits().length) { this.mode = { t: "attack" }; this.toast("Attack: click an enemy, or the ground to attack-move (Esc cancels)"); } }
+      else if (k === "c") this.toggleAttack();
       else if (k === "delete" || k === "backspace") this.demolish();
       else this.held.add(k);
     });
@@ -291,7 +336,7 @@ export class UI {
     this.game.roadPreview = [...this.mode.tiles].flatMap((i) => [i % this.game.map.w, (i / this.game.map.w) | 0]);
   }
 
-  private startTorch(): void {
+  startTorch(): void {
     if (!this.game.selectedUnits().some((u) => u.kind === "infantry")) { this.toast("Select infantry to torch"); return; }
     this.mode = { t: "torch" };
     this.toast("Click a forest, bridge or palisade to set it alight (Esc cancels)");
@@ -307,11 +352,11 @@ export class UI {
     this.cancelMode();
   }
   /** the commander to command: the selected one, else mine */
-  private heroUnit(): ReturnType<Game["myHero"]> {
+  heroUnit(): ReturnType<Game["myHero"]> {
     const sel = this.game.selectedUnits().find((u) => u.hero);
     return sel ?? this.game.myHero();
   }
-  private startAbility(): void {
+  startAbility(): void {
     const h = this.heroUnit();
     if (!h) { this.toast("Your commander has fallen"); return; }
     const a = COMMANDERS[ALL_COMMANDER_IDS[h.hero - 1]!].ability;
@@ -387,7 +432,7 @@ export class UI {
     if (g.selected.size === 0) this.toast(which === "military" ? "No soldiers" : which === "settlers" ? "No settlers" : "Nothing to select");
   }
 
-  private demolish(): void {
+  demolish(): void {
     const g = this.game;
     const b = g.selectedBuilding !== null ? g.buildings.get(g.selectedBuilding) : null;
     if (b && g.isMine(b.owner) && b.kind !== "citadel") { this.cmd({ t: "demolish", owner: this.me(), building: b.id }); g.selectedBuilding = null; this.panelSig = ""; }
@@ -411,46 +456,6 @@ export class UI {
     (t as unknown as { _h?: number })._h = window.setTimeout(() => (t.style.opacity = "0"), 2400);
   }
 
-  private panel(): void {
-    const g = this.game;
-    const sel = g.selectedUnits();
-    const b = g.selectedBuilding !== null ? g.buildings.get(g.selectedBuilding) : null;
-    const gold = g.res[g.viewer * 2] ?? 0, wood = g.res[g.viewer * 2 + 1] ?? 0;
-    const counts: Record<string, number> = {};
-    sel.forEach((u) => (counts[u.kind] = (counts[u.kind] ?? 0) + 1));
-    const hero = sel.find((u) => u.hero) ?? null;
-    const sig = JSON.stringify([counts, hero ? Math.ceil(hero.cd) : -1, b?.id, b?.qLen, b ? b.flags : 0, this.mode.t, this.formation, BUILDING_KINDS.map((k) => (wood >= BUILDINGS[k].costWood ? 1 : 0)), UNIT_KINDS.map((k) => (gold >= UNITS[k].costGold && wood >= UNITS[k].costWood ? 1 : 0))]);
-    const el = $("panel");
-    if (sig !== this.panelSig) {
-      this.panelSig = sig;
-      const parts: string[] = [];
-      if (sel.length) {
-        parts.push(`<div class="sum">${Object.entries(counts).map(([k, n]) => `${n} ${KIND_LABEL[k as UnitKind]}${n > 1 && k !== "infantry" ? "s" : ""}`).join(" · ")}</div>`);
-        if (sel.some((u) => u.kind !== "settler")) {
-          parts.push(`<div class="row">${FORMATIONS.map((f, i) => `<button data-a="form" data-v="${f}" class="${f === this.formation ? "on" : ""}">${i + 1} ${f}</button>`).join("")}</div>`);
-          parts.push(`<div class="row"><button data-a="stop">Stop (X)</button>${sel.some((u) => u.kind === "infantry") ? `<button data-a="torch" class="${this.mode.t === "torch" ? "on" : ""}">🔥 Torch (F)</button>` : ""}</div>`);
-        }
-        if (hero) {
-          const c = COMMANDERS[ALL_COMMANDER_IDS[hero.hero - 1]!];
-          parts.push(`<div class="row"><button data-a="ability" class="${this.mode.t === "ability" ? "on" : ""}" ${hero.cd > 0.2 ? "disabled" : ""} title="${c.ability.blurb}">Q ${c.ability.name} <i>${hero.cd > 0.2 ? `${Math.ceil(hero.cd)}s` : "ready"}</i></button></div><div class="dim">${c.name}: ${c.passive}</div>`);
-        }
-        if (sel.some((u) => u.kind === "settler")) {
-          parts.push(`<div class="row wrap">${BUILDING_KINDS.filter((k) => BUILDINGS[k].buildable).map((k) => `<button data-a="build" data-v="${k}" ${wood < BUILDINGS[k].costWood ? "disabled" : ""} class="${this.mode.t === "build" && this.mode.kind === k ? "on" : ""}">${BUILDING_LABEL[k]} <i>${BUILDINGS[k].costWood}w</i></button>`).join("")}<button data-a="road" class="${this.mode.t === "road" ? "on" : ""}">Road <i>1w/tile</i></button></div>`);
-        }
-      }
-      if (b && g.isMine(b.owner)) {
-        const d = BUILDINGS[b.kind];
-        parts.push(`<div class="sum">${BUILDING_LABEL[b.kind]}${b.flags & 2 ? "" : " (under construction)"}${b.qLen ? ` · training ${b.qLen}` : ""}</div>`);
-        if (b.flags & 2 && b.qLen) parts.push(`<div class="qbar"><i></i></div>`);
-        if (b.flags & 2 && d.trains.length) parts.push(`<div class="row">${d.trains.map((k) => `<button data-a="train" data-v="${k}" ${gold < UNITS[k].costGold || wood < UNITS[k].costWood ? "disabled" : ""}>${KIND_LABEL[k]} <i>${UNITS[k].costGold}g${UNITS[k].costWood ? ` ${UNITS[k].costWood}w` : ""}</i></button>`).join("")}</div><div class="dim">Right-click ground to set rally point</div>`);
-        if (b.kind !== "citadel") parts.push(`<div class="row"><button data-a="demolish">Demolish (Del)</button></div>`);
-      }
-      el.innerHTML = parts.join("");
-      el.style.display = parts.length ? "block" : "none";
-    }
-    const fill = el.querySelector<HTMLElement>(".qbar i");
-    if (fill && b) fill.style.width = `${Math.round(Math.min(1, b.qProg) * 100)}%`;
-  }
 
   private bindMinimap(): void {
     const mm = $("minimap") as HTMLCanvasElement;
@@ -510,6 +515,8 @@ export class UI {
     }
     void POINT_KINDS; void POINTS;
     for (const u of g.units.values()) { if (u.ghostUntil) continue; c.fillStyle = "#" + TEAM_COLORS[u.owner % 6]!.toString(16).padStart(6, "0"); c.fillRect(u.cx * k - 1, u.cy * k - 1, 2, 2); }
+    const [sp, sx, sy, sr] = g.env.storm;
+    if (sp === 2) { c.fillStyle = "rgba(205,165,95,0.5)"; c.beginPath(); c.arc(sx * k, sy * k, sr * k, 0, Math.PI * 2); c.fill(); }
     const a = g.camera.toWorld(0, 0), z = g.camera.toWorld(this.app.screen.width, this.app.screen.height);
     c.strokeStyle = "#fff"; c.lineWidth = 1;
     c.strokeRect((a.x / TILE) * k, (a.y / TILE) * k, ((z.x - a.x) / TILE) * k, ((z.y - a.y) / TILE) * k);
@@ -539,53 +546,124 @@ export class UI {
     }
 
     const now = performance.now();
-    // HUD text and panel are DOM work: refresh at ~5 Hz and only when the content changed
-    if (now - this.hudAt > 200) {
-      this.hudAt = now;
-      const gold = g.res[g.viewer * 2] ?? 0, wood = g.res[g.viewer * 2 + 1] ?? 0;
-      if (this.lastRes.gold < 0) this.lastRes = { t: now, gold, rate: 0 };
-      else if (now - this.lastRes.t > 2000) this.lastRes = { t: now, gold, rate: Math.max(0, (gold - this.lastRes.gold) / ((now - this.lastRes.t) / 1000)) };
-      const col = "#" + TEAM_COLORS[g.viewer % 6]!.toString(16).padStart(6, "0");
-      const secs = Math.floor(g.tick / 10);
-      const ang = Math.round((Math.atan2(g.wind[1], g.wind[0]) * 180) / Math.PI);
-      const html = `<b style="color:${col}">● ${TEAM_NAMES[g.viewer % 6]}</b> &nbsp; <span class="coin"></span> <b>${Math.floor(gold)}</b> <span class="dim">+${this.lastRes.rate.toFixed(1)}/s</span> &nbsp; 🪵 <b>${Math.floor(wood)}</b> &nbsp; <span title="units (limit ${ECONOMY.unitCap})">👥 <b>${(g.pop[g.viewer * 2] ?? 0) + (g.pop[g.viewer * 2 + 1] ?? 0)}</b>/${ECONOMY.unitCap}</span> &nbsp; ⏱ ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")} &nbsp; <span title="wind">🌬 <span style="display:inline-block;transform:rotate(${ang}deg)">➤</span></span>`;
-      if (html !== this.resHtml) { this.resHtml = html; $("res").innerHTML = html; }
-      const rows: string[] = [];
-      for (let p = 0; p < g.players; p++) {
-        const c = "#" + TEAM_COLORS[p % 6]!.toString(16).padStart(6, "0");
-        const st = g.pop[p * 2] ?? 0, ml = g.pop[p * 2 + 1] ?? 0;
-        const ally = g.teamOf(p) === g.teamOf(g.viewer);
-        rows.push(`<div class="p${st + ml === 0 ? " out" : ""}"><b style="color:${c}">● ${TEAM_NAMES[p % 6]}${p === g.viewer ? " (you)" : ally ? " ally" : ""}</b><span>⚔ ${ml}</span><span>⛏ ${st}</span><span class="dim">${st + ml} units</span></div>`);
-      }
-      const hi = g.heroes[g.viewer * 3] ?? 0;
-      const hv = this.heroUnit();
-      const hc = $("hero");
-      if (hi > 0) {
-        const c = COMMANDERS[ALL_COMMANDER_IDS[hi - 1]!];
-        const state = hv ? (hv.cd > 0.2 ? `${c.ability.name} in ${Math.ceil(hv.cd)}s` : `<b>Q</b> ${c.ability.name} ready`) : `fallen, returns in ${Math.ceil(g.heroes[g.viewer * 3 + 1] ?? 0)}s`;
-        const hh = `<span class="emb">${c.arabic}</span><div><b>${c.name}</b><div class="dim">${state}</div></div>`;
-        if (hc.dataset.h !== hh) { hc.dataset.h = hh; hc.innerHTML = hh; hc.style.display = "flex"; }
-      } else hc.style.display = "none";
-      const pl = $("players");
-      const phtml = rows.join("");
-      if (pl.dataset.h !== phtml) { pl.dataset.h = phtml; pl.innerHTML = phtml; pl.style.display = "block"; }
-      this.panel();
-    }
+    this.edgeScroll(dtMs);
+    this.zoomEase(dtMs);
+    this.hud.frame(now);
+    this.audioTick(now);
     if (g.tick !== this.mmTick && g.tick % 3 === 0) { this.mmTick = g.tick; this.drawMinimap(); }
 
-    const banner = $("banner");
-    if (g.winner !== -2) {
-      const mine = g.teamOf(g.viewer);
-      banner.style.display = "flex";
-      banner.innerHTML = `<div><h1>${g.winner === -1 ? "Draw" : g.winner === mine ? "Victory!" : "Defeat"}</h1><button onclick="location.reload()">Play again</button></div>`;
-    }
+    this.drawPings();
+    this.eventBar();
+    this.selectionSound();
+    this.end.frame();
     void this.opts;
+  }
+
+  private selSig = 0;
+  /** a soft knock whenever the selection changes to something */
+  private selectionSound(): void {
+    const g = this.game;
+    const sig = g.selected.size * 7919 + (g.selectedBuilding ?? 0) * 31 + [...g.selected].reduce((s, id) => s + id, 0);
+    if (sig !== this.selSig) {
+      this.selSig = sig;
+      const lead = g.selectedUnits()[0];
+      if (lead) audio.playRole(lead.kind, "select", 0.7); else if (g.selectedBuilding !== null) audio.play("select", 0.7);
+    }
+  }
+
+  /** Flood / sandstorm notice across the top of the screen. */
+  private eventBar(): void {
+    const { flood: [fp, ft], storm: [sp, , , , dx, dy] } = this.game.env;
+    const names = ["east", "southeast", "south", "southwest", "west", "northwest", "north", "northeast"];
+    const from = names[(((Math.round(Math.atan2(-dy, -dx) / (Math.PI / 4)) % 8) + 8) % 8)]!;
+    let msg = "";
+    if (fp === 1) msg = `\u26A0 The river is about to flood. Get off the fords! (${Math.ceil(ft)}s)`;
+    else if (fp === 2) msg = `The fords are under water for ${Math.ceil(ft)} more seconds`;
+    else if (sp === 1) msg = `A sandstorm is rolling in from the ${from}. Nothing can be seen inside it, but Citadels are spared.`;
+    else if (sp === 2) msg = "Sandstorm: total fog inside the dust. Raid, or hide.";
+    const el = $("evbar");
+    if (el.textContent !== msg) el.textContent = msg;
+    el.style.display = msg ? "block" : "none";
+    el.className = fp === 1 ? "warn" : "";
+  }
+
+  private audioAt = 0;
+  private intensity = 0;
+  /** once a second: how loud the fire, water and wind beds are here, and how hot the fighting is */
+  private audioTick(now: number): void {
+    if (now - this.audioAt < 1000) return;
+    this.audioAt = now;
+    const g = this.game;
+    const cx = Math.floor(g.camera.x / TILE), cy = Math.floor(g.camera.y / TILE);
+    const fire = Math.min(1, g.fireNear(cx, cy, 14) / 8);
+    const water = Math.min(1, g.waterNear(cx, cy, 8) / 60);
+    const wind = 0.22 + (g.env.storm[0] === 2 ? 0.7 : 0);
+    audio.setAmbient({ fire, water: water * 0.8, wind });
+    let fighting = 0;
+    for (const u of g.units.values()) if ((u.flags & 2) && Math.hypot(u.cx - cx, u.cy - cy) < 30) fighting++;
+    const target = Math.min(1, fighting / 14);
+    this.intensity += (target - this.intensity) * 0.5;
+    audio.setIntensity(this.intensity);
+  }
+
+  toggleAttack(): void {
+    if (this.mode.t === "attack") { this.cancelMode(); return; }
+    if (this.game.selectedUnits().length) { this.mode = { t: "attack" }; this.panelSig = ""; this.toast("Attack: click an enemy, or the ground to attack-move (Esc cancels)"); }
+  }
+
+  private edgeVec = { x: 0, y: 0 };
+  /** pan when the pointer rests against the window edge (switch off in Settings > Graphics) */
+  private edgeScroll(dtMs: number): void {
+    let on = true;
+    try { on = localStorage.getItem("hoj-edge") !== "0"; } catch { /* ignore */ }
+    if (!on || this.drag || this.rdrag || (this.edgeVec.x === 0 && this.edgeVec.y === 0)) return;
+    const g = this.game;
+    const sp = (900 * dtMs) / 1000 / g.camera.zoom;
+    g.camera.x += this.edgeVec.x * sp;
+    g.camera.y += this.edgeVec.y * sp;
+  }
+  private zoomAnchor = { x: 0, y: 0 };
+  /** wheel zoom is eased: the wheel adds to a goal that the camera glides toward */
+  private zoomEase(dtMs: number): void {
+    if (Math.abs(this.zoomGoal) < 0.002) { this.zoomGoal = 0; return; }
+    const step = this.zoomGoal * (1 - Math.exp(-dtMs / 85));
+    this.zoomGoal -= step;
+    this.game.camera.zoomAt(this.zoomAnchor.x, this.zoomAnchor.y, Math.exp(step), this.app.screen.width, this.app.screen.height);
+  }
+
+  /** "Under attack" alert, throttled by the HUD; the ping itself is drawn by drawPings. */
+  private alert(x: number, y: number): void {
+    this.hud.push("attack", "Under attack! (Space jumps there)", "bad", x, y, 6000);
+  }
+
+
+  /** Pulsing red rings on a transparent canvas over the minimap, redrawn every frame so the pulse is smooth. */
+  private drawPings(): void {
+    const g = this.game;
+    const cv = $("mmping") as HTMLCanvasElement;
+    if (cv.width !== MM) { cv.width = MM; cv.height = MM; }
+    const c = cv.getContext("2d")!;
+    c.clearRect(0, 0, MM, MM);
+    const now = performance.now();
+    g.pings = g.pings.filter((p) => now - p.at < 5000);
+    const k = MM / g.map.w;
+    for (const p of g.pings) {
+      const age = (now - p.at) / 1000;
+      for (let i = 0; i < 2; i++) {
+        const ph = ((age * 1.2 + i * 0.5) % 1);
+        c.strokeStyle = `rgba(255,60,40,${(1 - ph) * (1 - age / 5)})`;
+        c.lineWidth = 2;
+        c.beginPath(); c.arc(p.x * k, p.y * k, 3 + ph * 14, 0, Math.PI * 2); c.stroke();
+      }
+      c.fillStyle = "#ff3c28"; c.beginPath(); c.arc(p.x * k, p.y * k, 3, 0, Math.PI * 2); c.fill();
+    }
   }
 
   attachScreenLayer(gr: import("pixi.js").Graphics): void { (this as unknown as { uiG: typeof gr }).uiG = gr; }
 
   /** panel button clicks */
   onPanelClick(el: HTMLElement): void {
+    audio.play("click", 0.7);
     const a = el.dataset["a"];
     const v = el.dataset["v"];
     const g = this.game;

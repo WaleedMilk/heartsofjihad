@@ -125,14 +125,10 @@ export function botStep(w: World, owner: number, mem: BotMem): Command[] {
     if (b.kind === "barracks") {
       const inf = army.filter((u) => u.kind === "infantry").length + queued("infantry");
       const arch = army.filter((u) => u.kind === "archer").length + queued("archer");
-      const spear = army.filter((u) => u.kind === "spearman").length + queued("spearman");
-      const foeCav = w.units.filter((e) => !e.dead && areEnemies(w, owner, e.owner) && (e.kind === "cavalry" || e.kind === "knight") && seenBy(w, owner, e)).length;
-      let kind: Unit["kind"] = inf <= arch * 2 ? "infantry" : "archer";
-      if (prof.advancedUnits && spear < Math.max(2, foeCav) && spear <= inf) kind = "spearman";
+      const kind: Unit["kind"] = inf <= arch * 2 ? "infantry" : "archer";
       cmds.push({ t: "train", owner, building: b.id, unit: kind });
     } else if (b.kind === "stable") {
-      const knights = army.filter((u) => u.kind === "knight").length + queued("knight");
-      cmds.push({ t: "train", owner, building: b.id, unit: prof.advancedUnits && me.gold > 400 && knights < 6 ? "knight" : "cavalry" });
+      cmds.push({ t: "train", owner, building: b.id, unit: "cavalry" });
     } else if (b.kind === "workshop") {
       if (army.filter((u) => u.kind === "mangonel").length + queued("mangonel") < 3) cmds.push({ t: "train", owner, building: b.id, unit: "mangonel" });
     } else if (b.kind === "dock" && units.filter((u) => u.kind === "boat").length + queued("boat") < 2) cmds.push({ t: "train", owner, building: b.id, unit: "boat" });

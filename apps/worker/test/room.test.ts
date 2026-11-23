@@ -31,6 +31,17 @@ describe("room lobby", () => {
     room.join(c, { t: "join", name: "Cara" });
     expect(c.last("error")!.message).toMatch(/full/i);
   });
+  it("the host chooses whether the flood and the sandstorm happen, and the match honours it", () => {
+    const { room, a, b } = mk();
+    expect(room.lobby).toMatchObject({ flood: true, storm: true });
+    room.message(b, { t: "config", flood: false });
+    expect(room.lobby.flood).toBe(true);
+    room.message(a, { t: "config", flood: false, storm: false });
+    expect(room.lobby).toMatchObject({ flood: false, storm: false });
+    room.message(a, { t: "start" });
+    expect(room.world!.flood.phase).toBe(3);
+    expect(room.world!.storm.phase).toBe(3);
+  });
   it("only the host configures the room; players edit their own seat", () => {
     const { room, a, b } = mk();
     room.message(b, { t: "config", map: "hattin", players: 4 });

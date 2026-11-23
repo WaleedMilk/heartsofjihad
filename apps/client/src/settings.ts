@@ -1,29 +1,93 @@
+import { audio } from "./audio";
 import { runTerminal } from "./unlocks";
+import { ICON } from "./menus/icons";
+import { esc, toggle } from "./menus/parts";
 
-/** The ⚙ settings menu: controls reference and a terminal for cheat codes. */
+type Tab = "audio" | "controls" | "graphics" | "secrets";
+const TABS: Array<[Tab, string, string]> = [["audio", "Audio", ICON.sound], ["controls", "Controls", ICON.keys], ["graphics", "Graphics", ICON.screen], ["secrets", "Secrets", ICON.lock]];
+
+const KEYS: Array<[string, string]> = [
+  ["Select", "Drag a box; double-click selects all of a kind; Ctrl/Cmd+click adds to the selection"],
+  ["Orders", "Right-click or Shift+click to move, attack or gather"],
+  ["Quick select", "E soldiers, V settlers, I idle settlers, Ctrl+A everything"],
+  ["Control groups", "Ctrl+1..9 sets a group, 1..9 recalls it (double-tap centres on it)"],
+  ["Commands", "C attack-move, X stop, F torch, Q commander ability, U unload / leave pyramid, Z cycle formation"],
+  ["Game", "P pause (offline), Space jump to last alert, . centre on selection, Tab switch view (offline)"],
+  ["Camera", "WASD, screen edge or middle-mouse to pan; wheel zooms; H goes home"],
+];
+
+const get = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
+const put = (k: string, v: string): void => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
+const scaleNow = (): number => { const n = Number(get("hoj-ui-scale")); return Number.isFinite(n) && n >= 0.8 && n <= 1.4 ? n : 1; };
+const applyScale = (n: number): void => { document.documentElement.style.setProperty("--ui-scale", String(n)); };
+const pct = (v: number, min: number, max: number): string => `${Math.round(((v - min) / (max - min)) * 100)}%`;
+
+const slider = (label: string, attrs: string, v: number, min: number, max: number, step: number, show: string): string =>
+  `<label class="mn-slider"><span class="mn-sl">${label}</span><input type="range" min="${min}" max="${max}" step="${step}" value="${v}" ${attrs} style="--v:${pct(v, min, max)}"><output>${show}</output></label>`;
+
+/** The settings menu behind the gear button: Audio / Controls / Graphics / Secrets (cheat terminal). */
 export function initSettings(): void {
   const btn = document.getElementById("gear")!;
   const panel = document.getElementById("settings")!;
-  const log: string[] = ["Hearts of Jihad terminal. Type help."];
-  const render = (): void => {
-    panel.innerHTML = `<div class="box"><button class="x" data-close="1">×</button><h2>Settings</h2>
-      <h3>Controls</h3><ul class="keys">
-        <li><b>Drag</b> select · <b>double-click</b> all of a kind on screen · <b>Ctrl/Cmd+click</b> add to selection</li>
-        <li><b>Right-click</b> or <b>Shift+click</b> move / attack / chop / mine / board / escort the commander</li>
-        <li><b>E</b> all soldiers · <b>V</b> all settlers · <b>I</b> idle settlers · <b>Ctrl+A</b> everything</li>
-        <li><b>C</b> attack (click an enemy, or the ground to attack-move) · <b>X</b> stop · <b>F</b> torch</li>
-        <li><b>Q</b> commander ability · <b>U</b> unload boat / leave pyramid · <b>1-2</b> formations</li>
-        <li><b>WASD</b> pan · <b>wheel</b> zoom · <b>H</b> home · <b>Tab</b> switch view (offline)</li></ul>
-      <h3>Terminal</h3><pre class="term">${log.map(esc).join("\n")}</pre>
-      <form class="termform"><span>&gt;</span><input id="termin" autocomplete="off" spellcheck="false" placeholder="type a command or cheat code"></form></div>`;
-    const pre = panel.querySelector<HTMLElement>(".term")!;
-    pre.scrollTop = pre.scrollHeight;
-    panel.querySelector<HTMLInputElement>("#termin")!.focus();
+  const log: string[] = ["Age of Sultanate terminal. Type help."];
+  let tab: Tab = "audio";
+  let fresh = false;
+  applyScale(scaleNow());
+
+  const pane = (): string => {
+    if (tab === "audio") {
+      const p = audio.prefs;
+      return `<div class="mn-sliders">${slider("Master", 'data-snd="master"', p.master, 0, 1, 0.05, `${Math.round(p.master * 100)}%`)}${slider("Effects", 'data-snd="sfx"', p.sfx, 0, 1, 0.05, `${Math.round(p.sfx * 100)}%`)}${slider("Music", 'data-snd="music"', p.music, 0, 1, 0.05, `${Math.round(p.music * 100)}%`)}</div>
+        <div class="mn-togs">${toggle('data-snd="musicOn"', p.musicOn, "Music on", "Background music while you play")}</div>`;
+    }
+    if (tab === "controls") return `<dl class="mn-keys">${KEYS.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
+    if (tab === "graphics") {
+      const sc = scaleNow();
+      return `<div class="mn-sliders">${slider("UI scale", 'data-gfx="scale"', sc, 0.8, 1.4, 0.05, `${Math.round(sc * 100)}%`)}</div>
+        <div class="mn-togs">${toggle('data-gfx="help"', get("hoj-help") !== "0", "Show help", "Control hints on the map while you play")}${toggle('data-gfx="edge"', get("hoj-edge") !== "0", "Edge scrolling", "Move the mouse to the screen edge to pan")}</div>`;
+    }
+    return `<p class="mn-lead">A terminal for cheat codes. Type help for commands.</p><pre class="mn-term">${log.map(esc).join("\n")}</pre>
+      <form class="mn-termform"><span>&gt;</span><input id="termin" autocomplete="off" spellcheck="false" placeholder="type a command or cheat code"></form>`;
   };
-  const open = (): void => { panel.style.display = "flex"; render(); };
+
+  const render = (): void => {
+    panel.innerHTML = `<div class="mn-set${fresh ? " in" : ""}" role="dialog" aria-label="Settings"><header><h2 class="mn-h2">Settings</h2><button type="button" class="mn-x" data-close="1" aria-label="Close">${ICON.close}</button></header>
+      <nav class="mn-tabs" role="tablist">${TABS.map(([id, label, ic]) => `<button type="button" role="tab" class="${id === tab ? "on" : ""}" aria-selected="${id === tab}" data-tab="${id}">${ic}<span>${label}</span></button>`).join("")}</nav>
+      <div class="mn-tabpane">${pane()}</div></div>`;
+    if (tab === "secrets") {
+      const pre = panel.querySelector<HTMLElement>(".mn-term")!;
+      pre.scrollTop = pre.scrollHeight;
+      panel.querySelector<HTMLInputElement>("#termin")!.focus();
+    } else if (!panel.contains(document.activeElement) || document.activeElement === panel) panel.querySelector<HTMLElement>(".mn-tabs .on")?.focus();
+  };
+  const open = (): void => { panel.style.display = "flex"; fresh = true; render(); fresh = false; };
   const close = (): void => { panel.style.display = "none"; };
   btn.addEventListener("click", () => (panel.style.display === "flex" ? close() : open()));
-  panel.addEventListener("click", (e) => { const t = e.target as HTMLElement; if (t.dataset["close"] || t === panel) close(); });
+  panel.addEventListener("click", (e) => {
+    const t = e.target as HTMLElement;
+    const tb = t.closest<HTMLElement>("[data-tab]")?.dataset["tab"] as Tab | undefined;
+    if (tb) { tab = tb; render(); }
+    else if (t.closest("[data-close]") || t === panel) close();
+  });
+  panel.addEventListener("input", (e) => {
+    const t = e.target as HTMLInputElement;
+    const k = t.dataset["snd"] as "master" | "sfx" | "music" | "musicOn" | undefined;
+    const g = t.dataset["gfx"];
+    if (t.type === "range") {
+      t.style.setProperty("--v", pct(Number(t.value), Number(t.min), Number(t.max)));
+      const out = t.parentElement?.querySelector("output");
+      if (out) out.textContent = `${Math.round(Number(t.value) * 100)}%`;
+    }
+    if (k) {
+      audio.unlock();
+      if (k === "musicOn") audio.prefs.musicOn = t.checked; else audio.prefs[k] = Number(t.value);
+      audio.apply();
+      audio.save();
+    } else if (g === "scale") { put("hoj-ui-scale", String(Number(t.value))); applyScale(Number(t.value)); }
+    else if (g === "help") put("hoj-help", t.checked ? "1" : "0");
+    else if (g === "edge") put("hoj-edge", t.checked ? "1" : "0");
+    if (g) window.dispatchEvent(new CustomEvent("hoj-prefs"));
+  });
   panel.addEventListener("submit", (e) => {
     e.preventDefault();
     const inp = panel.querySelector<HTMLInputElement>("#termin")!;
@@ -36,4 +100,3 @@ export function initSettings(): void {
   panel.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") close(); });
   panel.addEventListener("keyup", (e) => e.stopPropagation());
 }
-const esc = (s: string): string => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);

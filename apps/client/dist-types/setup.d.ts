@@ -12,8 +12,13 @@ export interface GameSetup {
     levels: BotLevel[];
     /** commander per player index; null = none */
     commanders: Array<string | null>;
+    /** map events */
+    flood: boolean;
+    storm: boolean;
+    /** the guided first match */
+    tutorial?: boolean;
 }
-/** The pre-game menu: map, number of players, AI difficulty and commander for every seat. Resolves when Start is pressed. */
+/** The pre-game menus: title screen, then one-screen match setup (map, seats, rules) or the online join form. Resolves when a match is chosen. */
 export declare function runSetup(initial: {
     map: string;
     players: number;

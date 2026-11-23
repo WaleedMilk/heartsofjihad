@@ -1,4 +1,4 @@
-# Hearts of Jihad: Game Design Document (source of truth)
+# Age of Sultanate: Game Design Document (source of truth)
 
 Starting values are tunable; real numbers live in `packages/sim/src/data/`.
 
@@ -142,3 +142,24 @@ Launch list (decided with the user, 7 maps):
 
 ## Easter eggs
 Two unlockable commanders, entered with cheat codes in the terminal in the ⚙ Settings menu (see `packages/sim/src/data/secrets.ts`; unlocks are per device). **The Agent** (modern suit and tie; set the real name in `AGENT_NAME`): about 12 HP, his whole army runs from any enemy it sees and will not fight, his settlers dig double gold, and his ability calls a missile in from off-screen that wipes out everything within 5 tiles and sets forests alight. **Ahmad Raza Khan** (a staff-wielding sage): a force field blocks every arrow fired at him and allies within 3 tiles, and his ability is an instant laser beam along a line.
+
+## M6 (in progress): events, plateaus, feedback
+- **Flood:** once per match, 8-13 min in (drawn from the seed, never from the shared sim RNG), only on maps with fords. 10 s warning (fords pulse red, banner, alarm), then every unit on a ford is swept ashore (about 60% HP lost, stunned, never killed by the water itself) and the fords are impassable for 90 s. Data: `EVENTS.flood` in `data/world.ts`; logic `systems/events.ts`.
+- **Sandstorm:** once per match, 5-12 min in, 12 s warning naming the side it comes from. A 13-tile dust circle crosses the map; inside it nothing sees and nothing is seen (fog is cleared there for every team). Tiles within 14 of any Citadel start are never covered. `stormCovers` is pure and shared by sim and client.
+- **Setup:** both events are checkboxes on the setup screen and in the online lobby (host only); `?flood=0` / `?storm=0` for quick starts.
+- **Plateaus:** every plateau is ringed by a continuous cliff wall with one to four deliberate 3-wide ramps (one toward the map centre, a second on the far side of big plateaus). Tiny hills become rock outcrops; bases, veins and capture points are never walled in. Ramps are drawn as a grassy slope with a worn dirt trail, no markers. Units on high ground see 4 tiles farther and ranged units and towers get +30% range; the watchtower now shoots (range 9).
+- **Post-match screen:** per-player table (kills, lost, gold, wood, forest burned, commanders felled), awards (only for a strictly best, positive stat), biggest fight with a "show me" jump, your local win/loss record, Play again and View battlefield. Also shown, with "Keep watching", when your own Citadel falls mid-match.
+- **Alerts:** attacks on your units or buildings ping the minimap (pulsing red rings), show a toast and sound an alert; **Space** jumps the camera to the latest one.
+- **Audio:** ZzFX effects (`sfxData.ts`, synthesised in `audio.ts`) for orders, selection, combat, fire, flood, storm and abilities, distance-attenuated, plus a procedural Hijaz-mode drone and plucked melody. Master / effects / music sliders in Settings.
+- **Tutorial:** a guided first match (`?tutorial=1` or the button on the setup screen) against an easy bot with no events; each of seven steps waits for you to do the thing.
+- **Not done yet:** per-name rivalry records (a local win/loss tally exists), a surrender vote, chat. See `docs/POLISH_REVIEW.md` for the design review.
+
+## 1.0 polish pass
+- **Name and address:** the game is called Age of Sultanate and lives at cordobatech.ca/war (version 1.0, see `CHANGELOG.md`).
+- **Roster for 1.0:** infantry, archers, cavalry, settlers, plus mangonels (Siege Workshop, range 9, 3.5x damage to buildings) and transport boats. Spearmen and knights stay in the data files but are not trainable (barracks: infantry and archer; stable: cavalry) and the bots never build them.
+- **HUD:** one themed icon set, selection cards with health, a 3-column command grid with hotkey badges and costs (unaffordable costs in red), a production queue with cancel-and-refund and rally flags, a left badge column (soldiers, settlers, idle settlers with a count, control groups), an alert feed (building finished, idle settlers, enemy near base, commander fallen, under attack), hover cards, pause, resign, collapsible help.
+- **Controls:** Shift/Ctrl+1..9 set a control group, 1..9 recall (twice to look), Z cycles formation, P pauses (offline), `.` centres on the selection, Space jumps to the last alert, edge scrolling, middle-mouse pan, eased wheel zoom.
+- **Feel:** order ripples and faint path lines for selected units, hit sparks and flash, arrow arcs, melee swings, dust, layered wind-leaning flames, smoke, damage overlays at 66% and 33% health, rubble where buildings fall, per-commander sprites, hero name plates.
+- **Look:** taller plateau cliffs with strata, per-map tree species and ground palettes, directional dunes, deeper water, boulders. Menus: title screen, one-screen match setup with map previews, themed controls and tabs in Settings, staged end screen.
+- **Sound:** layered variations, per-unit-class acknowledgements (non-verbal), ambient wind, water and fire beds, music that moves between peace, tension and battle with the fighting on screen.
+- **Not done:** cloud shadows and other ambient weather, water animation, diagonal sprite facings, higher-resolution sprites, role pips on health bars, chat and emotes (dropped on request).

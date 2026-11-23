@@ -24,12 +24,12 @@ export interface ToonUnit {
 }
 export interface ToonBuilding { ax: number; ay: number; tex: Array<Texture | null> }
 export interface ToonPoint { ax: number; ay: number; tex: Texture }
-export interface Toon { scale: number; units: Record<string, ToonUnit>; buildings: Record<string, ToonBuilding>; points: Record<string, ToonPoint> }
+export interface Toon { scale: number; units: Record<string, ToonUnit>; buildings: Record<string, ToonBuilding>; points: Record<string, ToonPoint>; /** scaffold / damage / rubble overlays by name, e.g. damage1_2x2 */ overlays: Record<string, ToonPoint> }
 
 export async function loadToon(unitKinds: readonly string[], buildingKinds: readonly string[], teams: number): Promise<Toon> {
   const manifest = (await (await fetch(`${BASE}assets/toon/manifest.json`)).json()) as Manifest;
   const nTeams = Math.min(teams, TEAM_NAMES_ASSET.length);
-  const toon: Toon = { scale: manifest.scale, units: {}, buildings: {}, points: {} };
+  const toon: Toon = { scale: manifest.scale, units: {}, buildings: {}, points: {}, overlays: {} };
   await Promise.all(unitKinds.map(async (k) => {
     const m = manifest.units[k];
     if (!m) return;
@@ -59,6 +59,10 @@ export async function loadToon(unitKinds: readonly string[], buildingKinds: read
   await Promise.all(Object.entries(manifest.points ?? {}).map(async ([k, m]) => {
     const tex = await Assets.load<Texture>(`${BASE}assets/toon/point_${k}.png`).catch(() => null);
     if (tex) toon.points[k] = { ax: m.ax / m.w, ay: m.ay / m.h, tex };
+  }));
+  await Promise.all(Object.entries((manifest as unknown as { overlays?: Record<string, PointMeta> }).overlays ?? {}).map(async ([k, m]) => {
+    const tex = await Assets.load<Texture>(`${BASE}assets/toon/${k}.png`).catch(() => null);
+    if (tex) toon.overlays[k] = { ax: m.ax / m.w, ay: m.ay / m.h, tex };
   }));
   return toon;
 }

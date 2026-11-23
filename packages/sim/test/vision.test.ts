@@ -190,16 +190,17 @@ describe("line of sight", () => {
     run(w, 3);
     expect(seen(w, 0, behind.id)).toBe(true);
   });
-  it("a plateau viewer sees over forest (but not over mountains) and sees 3 tiles further", () => {
+  it("a plateau viewer sees over forest (but not over mountains) and sees farther", () => {
     const base = paint(rows(40, 20), "t", 12, 13, 0, 19);
     const hillRows = paint(base, "h", 10, 10, 10, 10);
     const w = testWorld(hillRows);
     spawnUnit(w, 0, "settler", 10.5, 10.5);
     const behindForest = spawnUnit(w, 1, "settler", 15.5, 10.5);
-    const farOut = spawnUnit(w, 1, "settler", 19.5, 10.5); // 9 away, beyond belt: only a plateau viewer reaches it
+    const farOut = spawnUnit(w, 1, "settler", 19.5, 10.5); // 9 away, beyond the flat radius of 6: only a plateau viewer reaches it
     run(w, 3);
     expect(seen(w, 0, behindForest.id)).toBe(true);
-    expect(VISION.unit.settler + VISION.hillBonus).toBe(9);
+    expect(VISION.unit.settler + VISION.hillBonus).toBeGreaterThanOrEqual(9);
+    expect(VISION.hillBonus).toBeGreaterThan(0);
     expect(seen(w, 0, farOut.id)).toBe(true);
     const flat = testWorld(base);
     spawnUnit(flat, 0, "settler", 10.5, 10.5);

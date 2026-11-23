@@ -88,7 +88,7 @@ export function queueTrain(w: World, owner: number, buildingId: number, kind: Un
   if (p.gold < gold || p.wood < def.costWood) return false;
   p.gold -= gold;
   p.wood -= def.costWood;
-  b.queue.push({ kind, left: TRAIN_SEC[kind] });
+  b.queue.push({ kind, left: TRAIN_SEC[kind], paid: gold });
   return true;
 }
 

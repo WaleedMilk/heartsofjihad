@@ -55,7 +55,7 @@ export function canPlace(map: PlaceMap, existing: ReadonlyArray<PlacedRef>, kind
         const ny = y + dy;
         if (nx < 0 || ny < 0 || nx >= map.w || ny >= map.h) continue;
         const t = tile(nx, ny);
-        if (t === T.BRIDGE || (t !== T.WATER && t !== T.MOUNTAIN && t !== T.FORD)) return true;
+        if (t === T.BRIDGE || (t !== T.WATER && t !== T.MOUNTAIN && t !== T.FORD && t !== T.FLOODED)) return true;
       }
       return false;
     }

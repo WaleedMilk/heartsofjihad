@@ -1,4 +1,4 @@
-# Hearts of Jihad: game plan
+# Age of Sultanate: game plan
 
 ## Context
 This is a browser RTS for the user and their friends, hosted on Cloudflare, with matches of 15–25 minutes (hard cap 30). It is in the spirit of Age of Empires, but with a light economy: gold from mines on deposits buys units, and wood from trees pays for structures. Battles are decided by terrain, formations, fire and historical Muslim commanders who fight as hero units. Claude builds everything, including the assets, so the project is designed for AI authorship. The simulation is pure and testable, all balance values live in data files, assets are drawn in code by cheap Haiku subagents, and the user signs off at a playable checkpoint after every milestone.

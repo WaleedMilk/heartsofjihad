@@ -15,6 +15,32 @@ export const MATCH = {
   hardCapSec: 30 * 60,
 };
 
+/** Once-per-match map events. Start times are drawn per match from the seed (never from the shared sim RNG). */
+export const EVENTS = {
+  flood: {
+    earliestSec: 8 * 60,
+    latestSec: 13 * 60,
+    warnSec: 10,
+    /** fords stay closed this long after the water arrives */
+    fordClosedSec: 90,
+  },
+  storm: {
+    earliestSec: 5 * 60,
+    latestSec: 12 * 60,
+    /** dust on the horizon before the front reaches the map */
+    warnSec: 12,
+    radius: 13,
+    /** tiles per second */
+    speed: 1.5,
+    /** the storm never covers tiles this close to a Citadel start */
+    citadelSafeRadius: 14,
+    /** inside the storm nothing is seen beyond this many tiles */
+    sightInStorm: 2,
+    /** how far off the map centre line the front travels, as a fraction of map size */
+    lateralFraction: 0.22,
+  },
+};
+
 export const COMMANDER = {
   respawnBaseSec: 60,
   respawnPerDeathSec: 20,

@@ -20,6 +20,8 @@ import { boardStep, cargoCount, followBoats, POINT_ID_BASE } from "./systems/nav
 import { garrisonStep, stepPoints } from "./systems/points";
 import { stepVictory } from "./systems/victory";
 import { updateVision } from "./systems/vision";
+import { planEvents, stepEvents } from "./systems/events";
+import { buildReport, type MatchReport } from "./systems/report";
 import type { GameMap } from "./mapgen/types";
 import type { Command, Unit, World } from "./types";
 
@@ -30,6 +32,9 @@ export interface WorldOptions {
   sandbox?: boolean;
   /** per-player commander (null / missing = none) */
   commanders?: Array<CommanderId | null>;
+  /** false = no river flood / no sandstorm this match (both default on) */
+  flood?: boolean;
+  storm?: boolean;
 }
 
 export function createWorld(seed: number, players: number, mapId: string = DEFAULT_MAP_ID, opts: WorldOptions = {}): World {
@@ -63,7 +68,10 @@ export function worldFromMap(map: GameMap, seed: number, players: number, opts: 
     veinLeft: new Float32Array(map.gold.length).fill(ECONOMY.veinGold),
     points: map.points.map((pt, i) => ({ id: POINT_ID_BASE + i, kind: pt.kind, x: pt.x, y: pt.y, team: -1, prog: 0, claimant: -1, looted: false, garrison: 0, hadGarrison: false, swarm: new Array<number>(teamCount).fill(0) })),
     spies: [], auras: [], shields: [], strikes: [],
+    ...planEvents(map, seed), recentDeaths: [], bestFight: null,
   };
+  if (opts.flood === false) world.flood.phase = 3;
+  if (opts.storm === false) world.storm.phase = 3;
   for (let i = 0; i < n; i++) if (map.tiles[i] === T.FOREST) world.woodLeft[i] = ECONOMY.woodPerForestTile;
   const a = Math.floor(rng.next() * 8) * (Math.PI / 4);
   world.wind = { x: Math.cos(a), y: Math.sin(a) };
@@ -137,6 +145,7 @@ export function step(w: World, cmds: readonly Command[] = []): void {
 
   w.veinWorkers.fill(0);
   refreshShields(w);
+  stepEvents(w);
   stepWind(w);
   stepTiles(w);
   const moving = new Set<number>();
@@ -209,7 +218,8 @@ export function step(w: World, cmds: readonly Command[] = []): void {
 // ---------------- snapshots ----------------
 export const UNIT_FLOATS = 12;
 export const POINT_FLOATS = 9;
-export const BUILDING_FLOATS = 12;
+/** per building: id, owner, kind, x, y, hp, built/progress, queue length, head progress, flags, aimX, aimY, queued kinds packed base 9 (kind index + 1 per slot) */
+export const BUILDING_FLOATS = 13;
 export const FLAG = { moving: 1, attacking: 2, burning: 4, stunned: 8, charging: 16, ambush: 32, working: 64, carryWood: 128, carryGold: 256, ghost: 512, slowed: 1024, hasted: 2048, inside: 4096, healing: 8192 } as const;
 export const BFLAG = { burning: 1, built: 2, attacking: 4 } as const;
 
@@ -236,6 +246,10 @@ export interface Snapshot {
   winner: number;
   wind: [number, number];
   events: Array<{ k: string; x: number; y: number }>;
+  /** flood [phase, seconds left in the phase]; storm [phase, x, y, radius, dirX, dirY] */
+  env: { flood: [number, number]; storm: [number, number, number, number, number, number] };
+  /** the post-match summary, present once the game has a winner */
+  report?: MatchReport;
 }
 
 /**
@@ -278,6 +292,9 @@ export function snapshotFor(w: World, viewer: number, clear = true): Snapshot {
     ba[o + 8] = head ? 1 - head.left / trainSecOf(head.kind) : 0;
     ba[o + 9] = (b.burning > 0 ? BFLAG.burning : 0) | (b.built ? BFLAG.built : 0) | (b.atkT > 0 ? BFLAG.attacking : 0);
     ba[o + 10] = b.aimX; ba[o + 11] = b.aimY;
+    let packed = 0;
+    for (let q = Math.min(b.queue.length, 5) - 1; q >= 0; q--) packed = packed * 9 + UNIT_KINDS.indexOf(b.queue[q]!.kind) + 1;
+    ba[o + 12] = packed;
   });
   const tiles = new Int32Array(w.dirty.size * 2);
   let k = 0;
@@ -305,7 +322,9 @@ export function snapshotFor(w: World, viewer: number, clear = true): Snapshot {
   for (let i = 0; i < fog.length; i++) if (fog[i]) vis[i >> 3] = vis[i >> 3]! | (1 << (i & 7));
   const events = w.events;
   if (clear) w.events = [];
-  return { tick: w.tick, viewer, units: ua, buildings: ba, tiles, roads, res, pop, points: pa, veins, heroes, vis, winner: w.winnerTeam ?? -2, wind: [w.wind.x, w.wind.y], events };
+  return { tick: w.tick, viewer, units: ua, buildings: ba, tiles, roads, res, pop, points: pa, veins, heroes, vis, winner: w.winnerTeam ?? -2, wind: [w.wind.x, w.wind.y], events,
+    env: { flood: [w.flood.phase, Math.max(0, w.flood.t)], storm: [w.storm.phase, w.storm.x, w.storm.y, w.storm.r, w.storm.dx, w.storm.dy] },
+    ...(w.winnerTeam !== null ? { report: buildReport(w) } : {}) };
 }
 
 /** After building every viewer's snapshot with `clear = false`, drop the diffs they all shared. */

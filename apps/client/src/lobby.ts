@@ -1,54 +1,71 @@
-import { ALL_COMMANDER_IDS, COMMANDERS, MAPS } from "@hoj/sim";
+import { ALL_COMMANDER_IDS, MAPS, type BotLevel, type CommanderId } from "@hoj/sim";
 import { pickable } from "./unlocks";
+import { TEAM_COLORS, TEAM_NAMES } from "./config";
+import { ICON } from "./menus/icons";
+import { mapPanel } from "./menus/mapPanel";
+import { paintThumbs } from "./menus/mapThumb";
+import { commanderChip, esc, openCommanderPicker, seg, teamHex, toggle } from "./menus/parts";
 import type { ClientMsg, LobbyState } from "@hoj/protocol";
 
-const TEAM_LABEL = ["Red", "Blue", "Gold", "Green", "Purple", "Orange"];
+const LEVELS: Array<[string, string]> = [["easy", "Easy"], ["normal", "Normal"], ["hard", "Hard"]];
 
 /** Online lobby: room code, seats (humans, AI, open), teams, commanders, map. Host controls everything; players edit their own seat. */
 export function renderLobby(el: HTMLElement, lobby: LobbyState, mySeat: number, send: (m: ClientMsg) => void): void {
   const host = lobby.hostSeat === mySeat;
   const map = MAPS.find((m) => m.id === lobby.map) ?? MAPS[0]!;
   const link = `${location.origin}${location.pathname}?room=${lobby.room}`;
-  const heroSel = (i: number, val: string, can: boolean): string =>
-    `<select data-seat="${i}" data-f="commander" ${can ? "" : "disabled"}><option value="random" ${val === "random" ? "selected" : ""}>Random</option><option value="" ${val === "" ? "selected" : ""}>None</option>${ALL_COMMANDER_IDS.filter((id) => pickable().includes(id) || id === val).map((id) => `<option value="${id}" ${val === id ? "selected" : ""}>${COMMANDERS[id].name}</option>`).join("")}</select>`;
-  const teamSel = (i: number, val: number, can: boolean): string =>
-    `<select data-seat="${i}" data-f="team" ${can ? "" : "disabled"}>${TEAM_LABEL.map((t, k) => `<option value="${k}" ${val === k ? "selected" : ""}>Team ${t}</option>`).join("")}</select>`;
+  const teamBtn = (i: number, val: number, can: boolean): string =>
+    `<button type="button" class="mn-team" data-seat="${i}" data-team="${val}" ${can ? "" : "disabled"} title="${can ? "Click to change team" : "Team"}"><i class="mn-dot" style="background:${teamHex(TEAM_COLORS[val % 6]!)}"></i>${TEAM_NAMES[val % 6]}</button>`;
   const seats = lobby.seats.map((s, i) => {
     const mine = i === mySeat;
     const can = host || mine;
     let head: string;
-    if (s.kind === "human") head = `<b>${esc(s.name)}${i === lobby.hostSeat ? " ★" : ""}${mine ? " (you)" : ""}</b><small>${s.connected ? "connected" : "reconnecting…"}</small>`;
-    else if (s.kind === "ai") head = `<b>AI</b>${host ? `<select data-seat="${i}" data-f="level">${["easy", "normal", "hard"].map((l) => `<option value="${l}" ${s.level === l ? "selected" : ""}>${l[0]!.toUpperCase()}${l.slice(1)}</option>`).join("")}</select>` : `<small>${s.level}</small>`}`;
-    else head = `<b>Open seat</b><small>waiting for a player…</small>`;
-    const toggle = host && s.kind !== "human" ? `<button class="card mini" data-seat="${i}" data-kind="${s.kind === "ai" ? "open" : "ai"}">${s.kind === "ai" ? "Make open" : "Make AI"}</button>` : "";
-    return `<div class="seat">${head}${s.kind !== "open" ? `<label>Team ${teamSel(i, s.team, can)}</label><label>Commander ${heroSel(i, s.commander, can)}</label>` : ""}${toggle}</div>`;
+    if (s.kind === "human") head = `<div class="mn-sname"><b>${esc(s.name)}${i === lobby.hostSeat ? ` <span class="mn-host" title="Host">${ICON.star}</span>` : ""}${mine ? " (you)" : ""}</b><small>${s.connected ? "Connected" : "Reconnecting..."}</small></div>`;
+    else if (s.kind === "ai") head = `<div class="mn-sname"><b>AI</b><small>${s.level[0]!.toUpperCase()}${s.level.slice(1)}</small></div>${host ? seg(LEVELS, s.level, `data-seat="${i}" data-f="level"`) : ""}`;
+    else head = `<div class="mn-sname"><b>Open seat</b><small>Waiting for a player...</small></div>`;
+    const toggleKind = host && s.kind !== "human" ? `<button type="button" class="mn-btn mini" data-seat="${i}" data-kind="${s.kind === "ai" ? "open" : "ai"}">${s.kind === "ai" ? "Make open" : "Make AI"}</button>` : "";
+    const body = s.kind !== "open" ? `${teamBtn(i, s.team, can)}${commanderChip(s.commander, `data-seat="${i}" data-f="commander"`, can)}` : "";
+    return `<div class="mn-seat lob${s.kind === "open" ? " open" : ""}"><i class="mn-dot" style="background:${teamHex(TEAM_COLORS[i % 6]!)}"></i>${head}<span class="mn-sgrow"></span>${body}${toggleKind}</div>`;
   }).join("");
+  const counts = Array.from({ length: map.maxPlayers - map.minPlayers + 1 }, (_, k) => map.minPlayers + k).filter((n) => n <= 6);
   el.style.display = "flex";
-  el.innerHTML = `<h2>Room ${lobby.room}</h2><small>Share this link: <code>${esc(link)}</code></small>
-    <h3>Map</h3>${host ? `<select data-cfg="map">${MAPS.map((m) => `<option value="${m.id}" ${m.id === lobby.map ? "selected" : ""}>${m.name} (${m.minPlayers === m.maxPlayers ? m.minPlayers : `${m.minPlayers}-${m.maxPlayers}`} players)</option>`).join("")}</select>` : `<b>${map.name}</b>`}
-    <div class="dim">${map.blurb}</div>
-    ${host ? `<h3>Seats</h3><div class="counts">${Array.from({ length: map.maxPlayers - map.minPlayers + 1 }, (_, k) => map.minPlayers + k).filter((n) => n <= 6).map((n) => `<button class="card cnt${n === lobby.seats.length ? " on" : ""}" data-count="${n}">${n}</button>`).join("")}</div>` : ""}
-    <div class="seats">${seats}</div>
-    ${host ? `<button class="card start" data-start="1">Start game</button><small>Open seats are filled by AI when the game starts.</small>` : `<small>Waiting for the host to start…</small>`}`;
+  el.onchange = null;
+  el.oninput = null;
+  el.onkeydown = null;
+  el.innerHTML = `<div class="mn-screen mn-setup"><header class="mn-head mn-lobhead"><div class="mn-room"><span class="mn-lbl">Room</span><h2 class="mn-h2 code">${esc(lobby.room)}</h2></div>
+      <div class="mn-share"><span class="mn-linkbox" title="${esc(link)}">${ICON.link}<code>${esc(link)}</code></span><button type="button" class="mn-btn mini" data-copy="1">Copy link</button></div></header>
+    <div class="mn-body">${mapPanel(lobby.map, host)}
+      <section class="mn-panel mn-side">
+        ${host && counts.length > 1 ? `<div class="mn-row"><span class="mn-lbl">Seats</span>${seg(counts.map((n) => [String(n), String(n)]), String(lobby.seats.length), 'data-count="1"')}</div>` : ""}
+        <div class="mn-seats">${seats}</div>
+        <div class="mn-rules"><span class="mn-lbl">Map events</span><div class="mn-togs">${toggle('data-cfg="flood"', lobby.flood, "River flood", "", !host)}${toggle('data-cfg="storm"', lobby.storm, "Sandstorm", "", !host)}</div></div>
+      </section></div>
+    <footer class="mn-foot"><span class="mn-hint">${host ? "Open seats are filled by AI when the game starts." : "Waiting for the host to start..."}</span>${host ? `<button type="button" class="mn-btn primary big" data-start="1">${ICON.play}<span>Start game</span></button>` : ""}</footer></div>`;
+  paintThumbs(el, lobby.seats.length, lobby.map);
   el.onchange = (e) => {
-    const t = e.target as HTMLSelectElement;
-    if (t.dataset["cfg"] === "map") send({ t: "config", map: t.value });
-    else if (t.dataset["seat"] !== undefined) {
-      const seat = Number(t.dataset["seat"]);
-      const f = t.dataset["f"];
-      if (f === "team") send({ t: "seat", seat, set: { team: Number(t.value) } });
-      else if (f === "commander") send({ t: "seat", seat, set: { commander: t.value } });
-      else if (f === "level") send({ t: "seat", seat, set: { level: t.value as "easy" | "normal" | "hard" } });
-    }
+    const t = e.target as HTMLInputElement;
+    if (t.dataset["cfg"] === "flood") send({ t: "config", flood: t.checked });
+    else if (t.dataset["cfg"] === "storm") send({ t: "config", storm: t.checked });
   };
   el.onclick = (e) => {
-    const t = e.target as HTMLElement;
-    const cnt = t.closest<HTMLElement>("[data-count]")?.dataset["count"];
-    const kind = t.closest<HTMLElement>("[data-kind]");
-    if (cnt) send({ t: "config", players: Number(cnt) });
-    else if (kind) send({ t: "seat", seat: Number(kind.dataset["seat"]), set: { kind: kind.dataset["kind"] as "ai" | "open" } });
-    else if (t.closest("[data-start]")) send({ t: "start" });
+    const b = (e.target as HTMLElement).closest<HTMLElement>("button");
+    if (!b || (b as HTMLButtonElement).disabled) return;
+    const d = b.dataset;
+    if (d["map"]) send({ t: "config", map: d["map"] });
+    else if (d["count"]) send({ t: "config", players: Number(d["v"]) });
+    else if (d["kind"]) send({ t: "seat", seat: Number(d["seat"]), set: { kind: d["kind"] as "ai" | "open" } });
+    else if (d["f"] === "level") send({ t: "seat", seat: Number(d["seat"]), set: { level: d["v"] as BotLevel } });
+    else if (d["team"] !== undefined) send({ t: "seat", seat: Number(d["seat"]), set: { team: (Number(d["team"]) + 1) % 6 } });
+    else if (d["f"] === "commander") {
+      const seat = Number(d["seat"]);
+      const cur = lobby.seats[seat]?.commander ?? "random";
+      const ids = ALL_COMMANDER_IDS.filter((id) => pickable().includes(id) || id === cur) as CommanderId[];
+      openCommanderPicker({ current: cur, ids, onPick: (v) => send({ t: "seat", seat, set: { commander: v } }) });
+    }
+    else if (d["copy"]) {
+      const done = (): void => { b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy link"; }, 1400); };
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(link).then(done, () => { /* clipboard blocked */ });
+    }
+    else if (d["start"]) send({ t: "start" });
   };
 }
-
-const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);

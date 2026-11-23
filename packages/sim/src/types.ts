@@ -92,7 +92,7 @@ export interface Building {
   progress: number;
   /** settlers working on it this tick */
   workers: number;
-  queue: Array<{ kind: UnitKind; left: number }>;
+  queue: Array<{ kind: UnitKind; left: number; /** gold actually paid (hero discounts), refunded on cancel */ paid: number }>;
   rally: { x: number; y: number } | null;
   /** seconds of burning left (palisades) */
   burning: number;
@@ -116,7 +116,7 @@ export interface PlayerState {
 }
 
 export interface WorldEvent {
-  k: "death" | "bridge" | "sweep" | "ignite" | "fall" | "win" | "missile" | "strike" | "laser";
+  k: "death" | "bridge" | "sweep" | "ignite" | "fall" | "win" | "missile" | "strike" | "laser" | "floodWarn" | "flood" | "floodEnd" | "stormWarn" | "storm" | "stormEnd";
   x: number;
   y: number;
   /** end point (laser beams) */
@@ -137,6 +137,10 @@ export type Command =
   | { t: "train"; owner: number; building: number; unit: UnitKind }
   | { t: "rally"; owner: number; building: number; x: number; y: number }
   | { t: "demolish"; owner: number; building: number }
+  /** remove one queued unit from a production queue and refund it */
+  | { t: "cancelTrain"; owner: number; building: number; index: number }
+  /** resign: the player is eliminated at once */
+  | { t: "surrender"; owner: number }
   /** a commander uses their ability; target is a unit/building id for targeted abilities, x/y for ground ones */
   | { t: "garrison"; owner: number; ids: number[]; point: number }
   | { t: "ungarrison"; owner: number; point: number }
@@ -169,6 +173,22 @@ export interface Spy {
   y: number;
   t: number;
 }
+
+/** phase: 0 waiting, 1 warning, 2 happening, 3 over (or never, `at` < 0) */
+export interface FloodState { at: number; phase: 0 | 1 | 2 | 3; t: number }
+export interface StormState {
+  at: number;
+  phase: 0 | 1 | 2 | 3;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  r: number;
+  /** centre when the front has fully left the map */
+  endX: number;
+  endY: number;
+}
+export interface FightRecord { deaths: number; x: number; y: number; tick: number }
 
 export interface World {
   tick: number;
@@ -212,4 +232,9 @@ export interface World {
   shields: Array<{ team: number; x: number; y: number }>;
   /** incoming missiles: seconds until impact */
   strikes: Array<{ x: number; y: number; t: number; owner: number }>;
+  flood: FloodState;
+  storm: StormState;
+  /** recent deaths (tick, x, y) and the deadliest moment so far, for the post-match "biggest fight" */
+  recentDeaths: Array<[number, number, number]>;
+  bestFight: FightRecord | null;
 }

@@ -1,6 +1,7 @@
-import { type BuildingKind, type FormationKind } from "@hoj/sim";
+import { type BuildingKind, type Command, type FormationKind } from "@hoj/sim";
 import type { SimIn } from "@hoj/protocol";
 import type { Application } from "pixi.js";
+import { Hud } from "./hud";
 import type { Game } from "./game";
 type Mode = {
     t: "none";
@@ -20,9 +21,12 @@ type Mode = {
 };
 export declare class UI {
     private game;
-    private send;
+    readonly send: (m: SimIn) => void;
     private app;
-    private opts;
+    readonly opts: {
+        sandbox: boolean;
+        online?: boolean;
+    };
     mode: Mode;
     formation: FormationKind;
     private lastFacing;
@@ -31,19 +35,25 @@ export declare class UI {
     private lastClick;
     private rdrag;
     private held;
-    private panelSig;
+    panelSig: string;
     private mmBase;
     private mmTick;
     private cursor;
-    private lastRes;
-    private hudAt;
-    private resHtml;
+    lastMoveAt: number;
+    hud: Hud;
+    private zoomGoal;
+    private lastAlertAt;
+    private end;
     constructor(game: Game, send: (m: SimIn) => void, app: Application, opts: {
         sandbox: boolean;
         online?: boolean;
     });
-    private cmd;
-    private me;
+    get cursorPos(): {
+        x: number;
+        y: number;
+    };
+    cmd(c: Command): void;
+    me(): number;
     private issueMove;
     setFormation(f: FormationKind): void;
     private rightClick;
@@ -51,16 +61,16 @@ export declare class UI {
     private local;
     /** hover box + cursor: pointer on your own, crosshair on something you could attack */
     private updateHover;
-    private cancelMode;
+    cancelMode(): void;
     private bindInput;
     private finishSelect;
     private placeBuilding;
     private paintRoad;
-    private startTorch;
+    startTorch(): void;
     private torchAt;
     /** the commander to command: the selected one, else mine */
-    private heroUnit;
-    private startAbility;
+    heroUnit(): ReturnType<Game["myHero"]>;
+    startAbility(): void;
     private castAt;
     /** a deliberate attack order; the only way to strike a mosque, so a stray right-click can never call the Ababil */
     private attackAt;
@@ -68,14 +78,33 @@ export declare class UI {
     private leave;
     /** select-all shortcuts (also the buttons in the HUD) */
     selectGroup(which: "military" | "settlers" | "idle" | "all"): void;
-    private demolish;
+    demolish(): void;
     private switchViewer;
     toast(msg: string): void;
-    private panel;
     private bindMinimap;
     private drawMinimap;
     /** per-frame: camera keys, HUD refresh */
     frame(dtMs: number): void;
+    private selSig;
+    /** a soft knock whenever the selection changes to something */
+    private selectionSound;
+    /** Flood / sandstorm notice across the top of the screen. */
+    private eventBar;
+    private audioAt;
+    private intensity;
+    /** once a second: how loud the fire, water and wind beds are here, and how hot the fighting is */
+    private audioTick;
+    toggleAttack(): void;
+    private edgeVec;
+    /** pan when the pointer rests against the window edge (switch off in Settings > Graphics) */
+    private edgeScroll;
+    private zoomAnchor;
+    /** wheel zoom is eased: the wheel adds to a goal that the camera glides toward */
+    private zoomEase;
+    /** "Under attack" alert, throttled by the HUD; the ping itself is drawn by drawPings. */
+    private alert;
+    /** Pulsing red rings on a transparent canvas over the minimap, redrawn every frame so the pulse is smooth. */
+    private drawPings;
     attachScreenLayer(gr: import("pixi.js").Graphics): void;
     /** panel button clicks */
     onPanelClick(el: HTMLElement): void;

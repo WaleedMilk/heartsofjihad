@@ -25,7 +25,8 @@ export interface Toon {
     scale: number;
     units: Record<string, ToonUnit>;
     buildings: Record<string, ToonBuilding>;
-    points: Record<string, ToonPoint>;
+    points: Record<string, ToonPoint>; /** scaffold / damage / rubble overlays by name, e.g. damage1_2x2 */
+    overlays: Record<string, ToonPoint>;
 }
 export declare function loadToon(unitKinds: readonly string[], buildingKinds: readonly string[], teams: number): Promise<Toon>;
 /** Pick the drawn direction for a facing angle (radians, 0 = east, +y = south); west reuses east, mirrored. */

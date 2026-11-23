@@ -1,5 +1,11 @@
-import { BOT_LEVELS, COMMANDER_IDS, COMMANDERS, MAPS, type BotLevel } from "@hoj/sim";
+import { BOT_LEVELS, COMMANDER_IDS, MAPS, type BotLevel, type CommanderId } from "@hoj/sim";
 import { pickable } from "./unlocks";
+import { VERSION } from "./version";
+import { ICON, STAR } from "./menus/icons";
+import { mapPanel } from "./menus/mapPanel";
+import { paintThumbs } from "./menus/mapThumb";
+import { closeCommanderPicker, commanderChip, openCommanderPicker, seg, teamHex, toggle } from "./menus/parts";
+import { TEAM_COLORS } from "./config";
 
 export interface OnlineChoice { room: string; name: string }
 
@@ -12,6 +18,11 @@ export interface GameSetup {
   levels: BotLevel[];
   /** commander per player index; null = none */
   commanders: Array<string | null>;
+  /** map events */
+  flood: boolean;
+  storm: boolean;
+  /** the guided first match */
+  tutorial?: boolean;
 }
 
 const LEVEL_LABEL: Record<BotLevel, string> = { easy: "Easy", normal: "Normal", hard: "Hard" };
@@ -21,55 +32,88 @@ const LEVEL_BLURB: Record<BotLevel, string> = {
   hard: "Fast, big economy, early pressure, uses abilities",
 };
 
-/** The pre-game menu: map, number of players, AI difficulty and commander for every seat. Resolves when Start is pressed. */
+type View = "title" | "setup" | "online";
+
+/** The pre-game menus: title screen, then one-screen match setup (map, seats, rules) or the online join form. Resolves when a match is chosen. */
 export function runSetup(initial: { map: string; players: number }): Promise<GameSetup> {
   const savedName = (() => { try { return localStorage.getItem("hoj-name") ?? ""; } catch { return ""; } })();
+  const record = (() => { try { return { wins: 0, losses: 0, draws: 0, ...(JSON.parse(localStorage.getItem("hoj-record") ?? "{}") as object) }; } catch { return { wins: 0, losses: 0, draws: 0 }; } })();
   const el = document.getElementById("picker")!;
-  const st = { map: initial.map, players: initial.players, levels: ["normal", "normal", "normal", "normal", "normal", "normal"] as BotLevel[], hero: ["random", "random", "random", "random", "random", "random"] as string[] };
+  const st = { view: "title" as View, map: initial.map, players: initial.players, flood: true, storm: true, levels: ["normal", "normal", "normal", "normal", "normal", "normal"] as BotLevel[], hero: ["random", "random", "random", "random", "random", "random"] as string[] };
   const clamp = (): void => {
     const m = MAPS.find((x) => x.id === st.map) ?? MAPS[0]!;
     st.players = Math.min(m.maxPlayers, Math.max(m.minPlayers, st.players));
   };
-  const heroOptions = (sel: string, first: Array<[string, string]>): string =>
-    [...first.map(([v, l]) => `<option value="${v}" ${sel === v ? "selected" : ""}>${l}</option>`), ...pickable().map((id) => `<option value="${id}" ${sel === id ? "selected" : ""}>${COMMANDERS[id].name}</option>`)].join("");
+
+  const title = (): string => `<div class="mn-screen mn-title-screen"><div class="mn-hero">${STAR}<h1 class="mn-logo">Age of Sultanate</h1><p class="mn-tagline">Fire, terrain and the commanders of history</p><p class="mn-tagline" style="opacity:.55;font-size:12px;margin-top:4px">Version ${VERSION}</p></div>
+    <nav class="mn-menu" aria-label="Main menu">
+      <button type="button" class="mn-btn primary big" data-nav="setup">${ICON.play}<span>Play vs AI</span></button>
+      <button type="button" class="mn-btn big" data-nav="online">${ICON.globe}<span>Online with friends</span></button>
+      <button type="button" class="mn-btn big" data-tutorial="1">${ICON.book}<span>Tutorial</span></button>
+      <button type="button" class="mn-btn big" data-settings="1">${ICON.gear}<span>Settings</span></button>
+    </nav>
+    <p class="mn-foot-note">${record.wins + record.losses + record.draws > 0 ? `Your record: ${record.wins} won, ${record.losses} lost, ${record.draws} drawn` : "Destroy the enemy Citadel to win"}</p></div>`;
+
+  const online = (): string => `<div class="mn-screen mn-narrow"><header class="mn-head"><button type="button" class="mn-btn ghost" data-nav="title">${ICON.back}<span>Back</span></button><h2 class="mn-h2">Online with friends</h2><span></span></header>
+    <section class="mn-panel mn-form"><p class="mn-lead">Leave the room code blank to host a new room, or type a friend's code to join theirs.</p>
+      <label class="mn-field"><span>Your name</span><input id="oname" placeholder="Your name" maxlength="16" value="${savedName.replace(/"/g, "&quot;")}" autocomplete="off"></label>
+      <label class="mn-field"><span>Room code</span><input id="oroom" placeholder="Blank = new room" maxlength="8" autocomplete="off" spellcheck="false"></label>
+      <button type="button" class="mn-btn primary big" data-online="1">${ICON.globe}<span id="onlabel">Host new room</span></button></section></div>`;
+
+  const seatRow = (i: number): string => {
+    const dot = `<i class="mn-dot" style="background:${teamHex(TEAM_COLORS[i % 6]!)}"></i>`;
+    const chip = commanderChip(st.hero[i]!, `data-pick="${i}"`, true);
+    if (i === 0) return `<div class="mn-seat">${dot}<div class="mn-sname"><b>You</b><small>Human</small></div><span class="mn-sgrow"></span>${chip}</div>`;
+    return `<div class="mn-seat">${dot}<div class="mn-sname"><b>AI ${i}</b><small>Computer</small></div>${seg(BOT_LEVELS.map((l) => [l, LEVEL_LABEL[l]]), st.levels[i]!, `data-level="${i}" title="${LEVEL_BLURB[st.levels[i]!]}"`)}${chip}</div>`;
+  };
+
+  const setup = (): string => {
+    const m = MAPS.find((x) => x.id === st.map) ?? MAPS[0]!;
+    const counts = Array.from({ length: m.maxPlayers - m.minPlayers + 1 }, (_, i) => m.minPlayers + i);
+    return `<div class="mn-screen mn-setup"><header class="mn-head"><button type="button" class="mn-btn ghost" data-nav="title">${ICON.back}<span>Back</span></button><h2 class="mn-h2">Match setup</h2><span></span></header>
+      <div class="mn-body">${mapPanel(st.map, true)}
+        <section class="mn-panel mn-side">
+          <div class="mn-row"><span class="mn-lbl">Players</span>${counts.length > 1 ? seg(counts.map((n) => [String(n), String(n)]), String(st.players), 'data-count="1"') : `<span class="mn-fixed">${counts[0]} (fixed)</span>`}</div>
+          <div class="mn-seats">${Array.from({ length: st.players }, (_, i) => seatRow(i)).join("")}</div>
+          <div class="mn-rules"><span class="mn-lbl">Map events</span><div class="mn-togs">${toggle('data-ev="flood"', st.flood, "River flood", "Fords drown after minute 8")}${toggle('data-ev="storm"', st.storm, "Sandstorm", "A dust front blinds what it crosses")}</div></div>
+        </section></div>
+      <footer class="mn-foot"><span class="mn-hint">${st.players} player${st.players === 1 ? "" : "s"} on ${m.name}</span><button type="button" class="mn-btn primary big" data-start="1">${ICON.play}<span>Start game</span></button></footer></div>`;
+  };
 
   const render = (): void => {
     clamp();
-    const m = MAPS.find((x) => x.id === st.map) ?? MAPS[0]!;
-    const counts = Array.from({ length: m.maxPlayers - m.minPlayers + 1 }, (_, i) => m.minPlayers + i);
-    const seats = Array.from({ length: st.players }, (_, i) => {
-      if (i === 0) return `<div class="seat"><b>You</b><label>Commander <select data-hero="0">${heroOptions(st.hero[0]!, [["random", "Random"], ["", "None"]])}</select></label></div>`;
-      return `<div class="seat"><b>AI ${i}</b><label>Difficulty <select data-level="${i}">${BOT_LEVELS.map((l) => `<option value="${l}" ${st.levels[i] === l ? "selected" : ""}>${LEVEL_LABEL[l]}</option>`).join("")}</select></label><label>Commander <select data-hero="${i}">${heroOptions(st.hero[i]!, [["random", "Random"], ["", "None"]])}</select></label><small>${LEVEL_BLURB[st.levels[i]!]}</small></div>`;
-    }).join("");
     el.style.display = "flex";
-    el.innerHTML = `<h2>Hearts of Jihad</h2>
-      <h3>Map</h3><div class="maps">${MAPS.map((x) => `<button class="card mapcard${x.id === st.map ? " on" : ""}" data-map="${x.id}"><span><b>${x.name}</b><small>${x.blurb}</small><small>${x.minPlayers === x.maxPlayers ? `${x.minPlayers} players` : `${x.minPlayers}-${x.maxPlayers} players`}</small></span></button>`).join("")}</div>
-      <h3>Players</h3><div class="counts">${counts.map((n) => `<button class="card cnt${n === st.players ? " on" : ""}" data-count="${n}">${n}</button>`).join("")}</div>
-      <div class="seats">${seats}</div>
-      <button class="card start" data-start="1">Start game</button>
-      <h3>Or play online with friends</h3>
-      <div class="online"><input id="oname" placeholder="Your name" maxlength="16" value="${savedName}"><input id="oroom" placeholder="Room code (blank = new room)" maxlength="8"><button class="card" data-online="1">Host / join room</button></div>`;
+    el.scrollTop = 0;
+    el.innerHTML = st.view === "title" ? title() : st.view === "online" ? online() : setup();
+    if (st.view === "setup") paintThumbs(el, st.players, st.map);
+    else if (st.view === "online") (document.getElementById("oname") as HTMLInputElement).focus();
   };
 
   return new Promise((resolve) => {
+    const finish = (s: GameSetup): void => { closeCommanderPicker(); el.style.display = "none"; el.onclick = null; el.onchange = null; el.oninput = null; el.onkeydown = null; resolve(s); };
     el.onclick = (e) => {
       const t = e.target as HTMLElement;
-      const mp = t.closest<HTMLElement>("[data-map]")?.dataset["map"];
-      const cnt = t.closest<HTMLElement>("[data-count]")?.dataset["count"];
-      if (mp) { st.map = mp; render(); }
-      else if (cnt) { st.players = Number(cnt); render(); }
-      else if (t.closest("[data-online]")) {
+      const btn = t.closest<HTMLElement>("button");
+      if (!btn) return;
+      const d = btn.dataset;
+      if (d["nav"]) { st.view = d["nav"] as View; render(); }
+      else if (d["settings"]) document.getElementById("gear")?.click();
+      else if (d["map"]) { st.map = d["map"]; render(); }
+      else if (d["count"]) { st.players = Number(d["v"]); render(); }
+      else if (d["level"]) { st.levels[Number(d["level"])] = d["v"] as BotLevel; render(); }
+      else if (d["pick"] !== undefined) {
+        const i = Number(d["pick"]);
+        openCommanderPicker({ current: st.hero[i]!, ids: pickable() as CommanderId[], onPick: (v) => { st.hero[i] = v; render(); } });
+      }
+      else if (d["online"]) {
         const name = (document.getElementById("oname") as HTMLInputElement).value.trim() || "Player";
         let room = (document.getElementById("oroom") as HTMLInputElement).value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
         if (room.length < 4) room = Array.from({ length: 5 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
         try { localStorage.setItem("hoj-name", name); } catch { /* ignore */ }
-        el.style.display = "none";
-        el.onclick = null;
-        resolve({ online: { room, name }, map: st.map, players: st.players, levels: [], commanders: [] });
+        finish({ online: { room, name }, map: st.map, players: st.players, levels: [], commanders: [], flood: true, storm: true });
       }
-      else if (t.closest("[data-start]")) {
-        el.style.display = "none";
-        el.onclick = null;
+      else if (d["tutorial"]) finish({ map: "steppe", players: 2, levels: ["easy", "easy"], commanders: [null, null], flood: false, storm: false, tutorial: true });
+      else if (d["start"]) {
         // random seats draw distinct commanders from those nobody picked
         const taken = new Set(st.hero.slice(0, st.players).filter((h) => h && h !== "random"));
         const pool = COMMANDER_IDS.filter((c) => !taken.has(c)) as string[]; // easter eggs are never drawn at random
@@ -78,14 +122,18 @@ export function runSetup(initial: { map: string; players: number }): Promise<Gam
           if (h === "random") return pool.length ? pool.splice(Math.floor(Math.random() * pool.length), 1)[0]! : null;
           return h === "" ? null : h;
         });
-        resolve({ map: st.map, players: st.players, levels: st.levels.slice(0, st.players), commanders });
+        finish({ map: st.map, players: st.players, levels: st.levels.slice(0, st.players), commanders, flood: st.flood, storm: st.storm });
       }
     };
     el.onchange = (e) => {
-      const s = e.target as HTMLSelectElement;
-      if (s.dataset["level"]) { st.levels[Number(s.dataset["level"])] = s.value as BotLevel; render(); }
-      else if (s.dataset["hero"]) st.hero[Number(s.dataset["hero"])] = s.value;
+      const s = e.target as HTMLInputElement;
+      if (s.dataset["ev"] === "flood" || s.dataset["ev"] === "storm") st[s.dataset["ev"]] = s.checked;
     };
+    el.oninput = (e) => {
+      const s = e.target as HTMLInputElement;
+      if (s.id === "oroom") { s.value = s.value.toUpperCase().replace(/[^A-Za-z0-9]/g, ""); const l = document.getElementById("onlabel"); if (l) l.textContent = s.value.length >= 4 ? "Join room" : "Host new room"; }
+    };
+    el.onkeydown = (e) => { if (e.key === "Enter" && (e.target as HTMLElement).id?.startsWith("o") && st.view === "online") el.querySelector<HTMLElement>("[data-online]")?.click(); };
     render();
   });
 }

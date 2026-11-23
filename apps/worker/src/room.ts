@@ -29,7 +29,7 @@ export class Room {
   private tokenSeq = 0;
 
   constructor(readonly id: string, private rand: () => number = Math.random) {
-    this.lobby = { room: id, map: "steppe", hostSeat: 0, seats: [openSeat(), openSeat()], phase: "lobby" };
+    this.lobby = { room: id, map: "steppe", flood: true, storm: true, hostSeat: 0, seats: [openSeat(), openSeat()], phase: "lobby" };
     this.lobby.seats.forEach((s, i) => (s.team = i));
   }
 
@@ -103,6 +103,8 @@ export class Room {
       case "config": {
         if (!host || this.lobby.phase !== "lobby") return;
         if (msg.map !== undefined && MAPS.some((m) => m.id === msg.map)) this.lobby.map = msg.map;
+        if (typeof msg.flood === "boolean") this.lobby.flood = msg.flood;
+        if (typeof msg.storm === "boolean") this.lobby.storm = msg.storm;
         const def = getMapDef(this.lobby.map);
         const want = msg.players ?? this.lobby.seats.length;
         const humans = Math.max(...this.lobby.seats.map((s, i) => (s.kind === "human" ? i + 1 : 0)), 1);
@@ -159,7 +161,7 @@ export class Room {
     const ids = [...new Set(seats.map((s) => s.team))].sort((a, b) => a - b);
     const teams = seats.map((s) => ids.indexOf(s.team));
     const seed = Math.floor(this.rand() * 2 ** 31);
-    this.world = createWorld(seed, seats.length, this.lobby.map, { teams, commanders });
+    this.world = createWorld(seed, seats.length, this.lobby.map, { teams, commanders, flood: this.lobby.flood, storm: this.lobby.storm });
     this.levels = seats.map((s) => s.level);
     this.mems.clear();
     this.queue = [];

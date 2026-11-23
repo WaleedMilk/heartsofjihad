@@ -3,12 +3,19 @@ import type { ClientMsg, MapData, ServerMsg, SimIn, SimOut, SnapMsg } from "@hoj
 import { ALL_COMMANDER_IDS, COMMANDER_IDS, MAPS, type BotLevel } from "@hoj/sim";
 import { renderLobby } from "./lobby";
 import { OnlineNet } from "./net";
+import "./style/base.css";
+import "./style/hud.css";
+import "./style/menus.css";
+import { audio } from "./audio";
+import { initTutorial } from "./tutorial";
 import { runSetup } from "./setup";
 import { Game } from "./game";
 import { UI } from "./ui";
 import { initSettings } from "./settings";
 
 const params = new URLSearchParams(location.search);
+// browsers only start audio after a gesture
+for (const ev of ["pointerdown", "keydown"]) window.addEventListener(ev, () => audio.unlock());
 let PLAYERS = Math.min(6, Math.max(1, Number(params.get("players") ?? 2)));
 const SEED = Number(params.get("seed") ?? 1234);
 let MAP_ID = params.get("map") ?? "steppe";
@@ -21,17 +28,22 @@ await app.init({ resizeTo: window, background: "#1b1712", antialias: true, resol
 document.getElementById("app")!.replaceChildren(app.canvas);
 
 const game = new Game(app);
-await game.loadAssets(6);
 
 // `?room=CODE` joins an online room straight away; otherwise the setup menu offers offline play or an online room
 let online: { room: string; name: string } | null = null;
-let offline: { commanders: Array<string | null>; levels: BotLevel[] } | null = null;
+let tutorial = params.get("tutorial") === "1";
+let offline: { commanders: Array<string | null>; levels: BotLevel[]; flood: boolean; storm: boolean } | null = null;
+/** `?flood=0` / `?storm=0` switch the map events off for quick-start games */
+const URL_FLOOD = params.get("flood") !== "0", URL_STORM = params.get("storm") !== "0";
 const pre = params.get("hero");
 const roomParam = params.get("room");
 if (roomParam) {
   let name = "";
   try { name = localStorage.getItem("hoj-name") ?? ""; } catch { /* ignore */ }
   online = { room: roomParam.toUpperCase().replace(/[^A-Z0-9]/g, ""), name: name || params.get("name") || "Player" };
+} else if (tutorial) {
+  MAP_ID = "steppe"; PLAYERS = 2;
+  offline = { commanders: [null, null], levels: ["easy", "easy"], flood: false, storm: false };
 } else if (pre !== null || SANDBOX) {
   const mapDef = MAPS.find((m) => m.id === MAP_ID) ?? MAPS[0]!;
   PLAYERS = Math.min(mapDef.maxPlayers, Math.max(mapDef.minPlayers, PLAYERS));
@@ -40,13 +52,15 @@ if (roomParam) {
   offline = {
     commanders: Array.from({ length: PLAYERS }, (_, i) => (i === 0 ? mine : SANDBOX || pre === "none" ? null : pool.splice(Math.floor(Math.random() * pool.length), 1)[0] ?? null)),
     levels: Array.from({ length: PLAYERS }, () => (params.get("ai") as BotLevel | null) ?? "normal"),
+    flood: URL_FLOOD, storm: URL_STORM,
   };
 } else {
   const setup = await runSetup({ map: MAP_ID, players: PLAYERS });
   if (setup.online) online = setup.online;
-  else { MAP_ID = setup.map; PLAYERS = setup.players; offline = { commanders: setup.commanders, levels: setup.levels }; }
+  else { MAP_ID = setup.map; PLAYERS = setup.players; tutorial = setup.tutorial === true; offline = { commanders: setup.commanders, levels: setup.levels, flood: setup.flood, storm: setup.storm }; }
 }
 
+if (offline) await game.loadAssets(PLAYERS, offline.commanders);
 let ready = false;
 const isOnline = online !== null;
 let send: (m: SimIn) => void = () => {};
@@ -54,10 +68,13 @@ const ui = new UI(game, (m) => send(m), app, { sandbox: SANDBOX, online: isOnlin
 const screenLayer = new Graphics();
 app.stage.addChild(screenLayer);
 ui.attachScreenLayer(screenLayer);
-for (const id of ["panel", "selbar"]) document.getElementById(id)!.addEventListener("click", (e) => { const el = (e.target as HTMLElement).closest("button"); if (el) ui.onPanelClick(el as HTMLElement); });
+for (const id of ["panel", "selbar"]) document.getElementById(id)!.addEventListener("click", (e) => { const el = (e.target as HTMLElement).closest("button"); if (el) ui.hud.onClick(el as HTMLElement, e as MouseEvent); });
+const THEMES = ["steppe", "hattin", "alamut", "granada", "cairo", "baghdad", "constantinople"] as const;
+let themeMap = MAP_ID;
 const startView = (map: MapData, players: number, teams: number[], seat: number): void => {
   if (ready) { game.resync(map.tiles); return; } // reconnect: just catch up on terrain
-  game.init(map, players, teams);
+  document.body.classList.remove("menu");
+  game.init(map, players, teams, (THEMES as readonly string[]).includes(themeMap) ? (themeMap as (typeof THEMES)[number]) : "steppe");
   if (seat !== 0) game.setViewer(seat);
   ready = true;
   document.getElementById("selbar")!.style.display = "flex";
@@ -72,8 +89,8 @@ if (online) {
   const net = new OnlineNet(online.room, online.name, {
     onMsg: (m: ServerMsg) => {
       if (m.t === "welcome") mySeat = m.seat;
-      else if (m.t === "lobby") { if (m.lobby.phase === "lobby") renderLobby(picker, m.lobby, mySeat, netSend); }
-      else if (m.t === "ready") { picker.style.display = "none"; startView(m.map, m.players, m.teams, m.seat); }
+      else if (m.t === "lobby") { themeMap = m.lobby.map; if (m.lobby.phase === "lobby") renderLobby(picker, m.lobby, mySeat, netSend); }
+      else if (m.t === "ready") { picker.style.display = "none"; if (ready) startView(m.map, m.players, m.teams, m.seat); else void game.loadAssets(m.players, "all").then(() => startView(m.map, m.players, m.teams, m.seat)); }
       else if (m.t === "error") { picker.style.display = "flex"; picker.innerHTML = `<h2>${m.message}</h2><a href="${location.pathname}" class="card start">Back to menu</a>`; net.close(); }
     },
     onSnap: (s: SnapMsg) => { if (ready) game.applySnap(s); },
@@ -96,12 +113,14 @@ if (online) {
     else if (ready) game.applySnap(m);
   };
   const bots = params.get("bots") === "0" || SANDBOX ? [] : Array.from({ length: PLAYERS - 1 }, (_, i) => i + 1);
-  send({ t: "init", seed: SEED, players: PLAYERS, map: MAP_ID, sandbox: SANDBOX, bots, speed: SPEED, commanders: offline.commanders, levels: offline.levels });
+  send({ t: "init", seed: SEED, players: PLAYERS, map: MAP_ID, sandbox: SANDBOX, bots, speed: SPEED, commanders: offline.commanders, levels: offline.levels, flood: offline.flood, storm: offline.storm });
 }
 
+const tut = tutorial ? initTutorial(game) : null;
 app.ticker.add((tk) => {
   if (!ready) return;
   ui.frame(tk.deltaMS);
+  tut?.frame();
   game.frame();
 });
 

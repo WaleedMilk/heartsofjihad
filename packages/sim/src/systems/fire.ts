@@ -69,7 +69,7 @@ function ignite(w: World, tx: number, ty: number, fire: number): void {
 export function sweepUnit(w: World, u: Unit, tx: number, ty: number): void {
   const water = (x: number, y: number): boolean => {
     const t = w.map.tiles[y * w.map.w + x];
-    return x >= 0 && y >= 0 && x < w.map.w && y < w.map.h && (t === T.WATER || t === T.FORD || t === T.BRIDGE || t === T.BURNING_BRIDGE);
+    return x >= 0 && y >= 0 && x < w.map.w && y < w.map.h && (t === T.WATER || t === T.FORD || t === T.FLOODED || t === T.BRIDGE || t === T.BURNING_BRIDGE);
   };
   let nx = 0;
   let ny = 0;

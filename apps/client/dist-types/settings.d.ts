@@ -1,2 +1,2 @@
-/** The ⚙ settings menu: controls reference and a terminal for cheat codes. */
+/** The settings menu behind the gear button: Audio / Controls / Graphics / Secrets (cheat terminal). */
 export declare function initSettings(): void;

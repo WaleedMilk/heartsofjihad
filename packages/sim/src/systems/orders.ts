@@ -1,4 +1,5 @@
 import { BUILDINGS } from "../data/buildings";
+import { UNITS } from "../data/units";
 import { ECONOMY } from "../data/combat";
 import { isFlammable, T } from "../data/terrain";
 import { unitDef } from "../data/commanders";
@@ -8,6 +9,7 @@ import { areEnemies, destroyBuilding, isCoward } from "./common";
 import { castAbility } from "./commanders";
 import { ungarrison } from "./points";
 import { freeVein, queueTrain, startBuilding, veinAssigned } from "./economy";
+import { eliminate } from "./victory";
 import { nearestPassable } from "../pathfinding";
 import { pathTo, stopUnit } from "./movement";
 import { unload } from "./naval";
@@ -208,6 +210,20 @@ export function applyCommand(w: World, c: Command): void {
       if (b && !b.dead && b.owner === c.owner) b.rally = { x: c.x, y: c.y };
       return;
     }
+    case "cancelTrain": {
+      const b = w.buildingById.get(c.building);
+      if (!b || b.dead || b.owner !== c.owner || !Number.isInteger(c.index)) return;
+      const q = b.queue[c.index];
+      if (!q) return;
+      b.queue.splice(c.index, 1);
+      const def = UNITS[q.kind];
+      p.gold += q.paid;
+      p.wood += def.costWood;
+      return;
+    }
+    case "surrender":
+      eliminate(w, c.owner);
+      return;
     case "demolish": {
       const b = w.buildingById.get(c.building);
       if (!b || b.dead || b.owner !== c.owner || b.kind === "citadel") return;

@@ -1,0 +1,37 @@
+import { FLAG } from "@hoj/sim";
+import type { Game } from "./game";
+
+interface Step { title: string; text: string; done: (g: Game) => boolean }
+
+const mineUnits = (g: Game) => [...g.units.values()].filter((u) => g.isMine(u.owner));
+const military = (g: Game): number => mineUnits(g).filter((u) => u.kind !== "settler" && u.kind !== "boat").length;
+
+/** The guided first match: each step waits for you to actually do the thing before moving on. */
+const STEPS: Step[] = [
+  { title: "Select your settlers", text: "Drag a box around your four settlers beside the Citadel, or press <b>V</b> to select every settler.", done: (g) => g.selectedUnits().some((u) => u.kind === "settler") },
+  { title: "Gather wood", text: "With settlers selected, <b>right-click</b> (or <b>Shift+click</b>) a tree. They chop and carry wood back to the Citadel. Wood pays for buildings.", done: (g) => mineUnits(g).some((u) => (u.flags & FLAG.carryWood) !== 0) },
+  { title: "Dig gold", text: "Settlers also dig the glittering gold veins near your base (4 per vein, and veins run dry). Right-click a vein. Gold pays for units.", done: (g) => mineUnits(g).some((u) => (u.flags & FLAG.carryGold) !== 0) },
+  { title: "Build a Barracks", text: "Select settlers, open <b>Build</b> in the panel below, choose <b>Barracks</b> and click open ground to place it. More settlers on one building build it faster.", done: (g) => [...g.buildings.values()].some((b) => g.isMine(b.owner) && b.kind === "barracks") },
+  { title: "Train soldiers", text: "When the Barracks is finished, click it and train <b>Infantry</b> or <b>Archers</b>. You start with 2 soldiers; get to 5.", done: (g) => military(g) >= 5 },
+  { title: "Raise your army", text: "Press <b>E</b> to select all your soldiers. Use <b>1</b> and <b>2</b> to change formation.", done: (g) => g.selectedUnits().length >= 3 && g.selectedUnits().every((u) => u.kind !== "settler") },
+  { title: "Attack", text: "Press <b>C</b>, then click toward the enemy base: your army attack-moves, fighting whatever it meets. The enemy Citadel is marked on the minimap. Destroy it to win!", done: () => false },
+];
+
+export function initTutorial(game: Game): { frame: () => void } {
+  const el = document.createElement("div");
+  el.id = "tut";
+  document.body.appendChild(el);
+  let step = 0;
+  let hidden = false;
+  el.addEventListener("click", (e) => { if ((e.target as HTMLElement).dataset["skip"]) { hidden = true; el.style.display = "none"; } });
+  let sig = "";
+  return {
+    frame: () => {
+      if (hidden) return;
+      while (step < STEPS.length - 1 && STEPS[step]!.done(game)) step++;
+      const s = STEPS[step]!;
+      const html = `<div class="tuthead"><b>Tutorial</b> <span>${step + 1}/${STEPS.length}</span><button data-skip="1" class="mini">Skip</button></div><h4>${s.title}</h4><p>${s.text}</p><div class="tutbar"><i style="width:${(step / (STEPS.length - 1)) * 100}%"></i></div>`;
+      if (html !== sig) { sig = html; el.innerHTML = html; }
+    },
+  };
+}

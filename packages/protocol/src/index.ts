@@ -1,5 +1,5 @@
 /** All messages between client, local sim worker, and (M5) the Cloudflare room. Change the protocol ONLY here. */
-import type { Command } from "@hoj/sim";
+import type { Command, MatchReport } from "@hoj/sim";
 
 export type { Command };
 
@@ -42,14 +42,20 @@ export interface SnapMsg {
   winner: number;
   wind: [number, number];
   events: Array<{ k: string; x: number; y: number; x2?: number; y2?: number }>;
+  /** flood [phase 0 waiting|1 warning|2 flooding|3 over, seconds left]; storm [phase, x, y, radius, dirX, dirY] */
+  env: { flood: [number, number]; storm: [number, number, number, number, number, number] };
+  /** post-match summary, once someone has won */
+  report?: MatchReport;
 }
 
 // ---- local mode: client <-> sim Web Worker ----
 export type SimIn =
-  | { t: "init"; seed: number; players: number; map?: string; sandbox?: boolean; teams?: number[]; commanders?: Array<string | null>; /** AI difficulty per player index (easy | normal | hard) */ levels?: string[]; /** players run by scripted bots */ bots?: number[]; speed?: number }
+  | { t: "init"; seed: number; players: number; map?: string; sandbox?: boolean; teams?: number[]; commanders?: Array<string | null>; /** false = no river flood / no sandstorm */ flood?: boolean; storm?: boolean; /** AI difficulty per player index (easy | normal | hard) */ levels?: string[]; /** players run by scripted bots */ bots?: number[]; speed?: number }
   | { t: "cmd"; cmd: Command }
   | { t: "viewer"; player: number }
-  | { t: "speed"; speed: number };
+  | { t: "speed"; speed: number }
+  /** offline only: freeze / resume the simulation */
+  | { t: "pause"; paused: boolean };
 
 export type SimOut = { t: "ready"; map: MapData; players: number; teams: number[] } | SnapMsg;
 
@@ -70,6 +76,9 @@ export interface SeatInfo {
 export interface LobbyState {
   room: string;
   map: string;
+  /** map events switched on for this match */
+  flood: boolean;
+  storm: boolean;
   hostSeat: number;
   seats: SeatInfo[];
   phase: "lobby" | "playing" | "ended";
@@ -77,7 +86,7 @@ export interface LobbyState {
 
 export type ClientMsg =
   | { t: "join"; name: string; token?: string }
-  | { t: "config"; map?: string; players?: number }
+  | { t: "config"; map?: string; players?: number; flood?: boolean; storm?: boolean }
   | { t: "seat"; seat: number; set: Partial<Pick<SeatInfo, "kind" | "team" | "commander" | "level" | "name">> }
   | { t: "start" }
   | { t: "cmd"; cmd: Command }

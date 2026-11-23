@@ -15,5 +15,7 @@ export * from "./pathfinding";
 export * from "./placement";
 export * from "./maps";
 export * from "./world";
+export * from "./systems/events";
+export * from "./systems/report";
 export * from "./bots/bot";
 export * from "./data/bots";

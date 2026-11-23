@@ -163,7 +163,7 @@ export function stepBuildingArrows(w: World): void {
     if (b.atkT > 0) b.atkT -= DT;
     const team = teamOf(w, b.owner);
     const c = bCenter(b);
-    const range = a.range + (tileAt(w, c.x, c.y) === T.HILL ? 1 : 0);
+    const range = a.range * (tileAt(w, c.x, c.y) === T.HILL ? COMBAT.hillRangeMult : 1);
     let best: Unit | null = null;
     let bd = Infinity;
     for (const e of w.units) {

@@ -47,10 +47,10 @@ export class RoomDO {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
-    // Served at cordobatech.ca/jihad/*: the visitor-facing prefix is dropped so the rest of the Worker sees root paths.
-    if (url.pathname === "/jihad") return Response.redirect(`${url.origin}/jihad/${url.search}`, 301);
-    if (url.pathname.startsWith("/jihad/")) {
-      url.pathname = url.pathname.slice("/jihad".length);
+    // Served at cordobatech.ca/war/*: the visitor-facing prefix is dropped so the rest of the Worker sees root paths.
+    if (url.pathname === "/war") return Response.redirect(`${url.origin}/war/${url.search}`, 301);
+    if (url.pathname.startsWith("/war/")) {
+      url.pathname = url.pathname.slice("/war".length);
       req = new Request(url, req);
     }
     const m = url.pathname.match(/^\/ws\/([A-Za-z0-9]{4,8})$/);

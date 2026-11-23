@@ -19,8 +19,20 @@ export const tileAt = (w: World, x: number, y: number): number => {
 export const pointCenter = (p: { kind: string; x: number; y: number }): { x: number; y: number } =>
   p.kind === "pyramid" ? { x: p.x + 1, y: p.y + 1 } : { x: p.x + 0.5, y: p.y + 0.5 };
 export const addEvent = (w: World, k: WorldEvent["k"], x: number, y: number, x2?: number, y2?: number): void => {
+  if (k === "death") recordDeath(w, x, y);
   if (w.events.length < 200) w.events.push(x2 === undefined ? { k, x, y } : { k, x, y, x2, y2: y2! });
 };
+
+const FIGHT_WINDOW_TICKS = 150;
+const FIGHT_RADIUS = 12;
+function recordDeath(w: World, x: number, y: number): void {
+  const rd = w.recentDeaths;
+  rd.push([w.tick, x, y]);
+  while (rd.length && w.tick - rd[0]![0] > FIGHT_WINDOW_TICKS) rd.shift();
+  let n = 0;
+  for (const d of rd) if (Math.hypot(d[1] - x, d[2] - y) <= FIGHT_RADIUS) n++;
+  if (!w.bestFight || n > w.bestFight.deaths) w.bestFight = { deaths: n, x, y, tick: w.tick };
+}
 
 export function setTile(w: World, tx: number, ty: number, code: number): void {
   const i = ty * w.map.w + tx;

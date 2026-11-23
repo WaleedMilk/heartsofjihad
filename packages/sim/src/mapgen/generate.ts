@@ -60,37 +60,178 @@ function build(seed: number, players: number, size: number): GameMap {
   }
 
   const tiles = new Uint8Array(size * size);
+  const noise = new Float32Array(size * size);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const [qx, qy] = canon(x + 0.5, y + 0.5);
       const e = Math.min(1, Math.max(0, 0.5 + (fbm(qx * G.elevFreq, qy * G.elevFreq, seed + 1) - 0.5) * G.elevContrast));
       const m = fbm(qx * G.moistFreq, qy * G.moistFreq, seed + 2);
       const rv = fbm(qx * G.riverFreq, qy * G.riverFreq, seed + 3, 2);
-      const ramp = fbm(qx * G.rampFreq, qy * G.rampFreq, seed + 4, 2);
       const ford = fbm(qx * G.fordFreq, qy * G.fordFreq, seed + 5, 2);
       let t: Terrain = T.STEPPE;
       if (e < G.cliffLo && Math.abs(rv - 0.5) < G.riverWidth) {
         t = ford > G.fordThreshold ? T.FORD : T.WATER;
-      } else if (e >= G.hillLo) t = T.HILL;
-      else if (e >= G.cliffLo) t = ramp > G.rampThreshold ? T.HILL : T.ROCK;
+      } else if (e >= G.hillLo) t = T.HILL; // plateau; walls and ramps are authored below
       else if (m > G.forestMoist) t = T.FOREST;
       else if (m < G.dunesMoist) t = T.DUNES;
+      tiles[y * size + x] = t;
+      noise[y * size + x] = fbm(qx * 0.15, qy * 0.15, seed + 6, 2);
+    }
+  }
+  const ramps = shapePlateaus(tiles, size, c, startsF);
+  const protect = new Uint8Array(size * size);
 
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let t: Terrain = tiles[y * size + x]! as Terrain;
       // forest belt around each start so wood is always near
       for (const s of startsF) {
         const d = Math.hypot(x + 0.5 - s.x, y + 0.5 - s.y);
         if (d <= G.startClearRadius) t = T.STEPPE;
         else if (d <= G.startForestOuter && d >= G.startForestInner && (t === T.STEPPE || t === T.DUNES)) {
-          const f = fbm(qx * 0.15, qy * 0.15, seed + 6, 2);
-          if (f > 0.48) t = T.FOREST;
+          if (noise[y * size + x]! > 0.48) t = T.FOREST;
         }
       }
-      for (const g of goldF) if (Math.hypot(x + 0.5 - g.x, y + 0.5 - g.y) <= 2) t = T.STEPPE;
-      for (const g of pointsF) if (Math.hypot(x + 0.5 - g.x, y + 0.5 - g.y) <= POINTS.place.clearRadius) t = T.STEPPE;
+      let keep = false;
+      for (const s of startsF) if (Math.hypot(x + 0.5 - s.x, y + 0.5 - s.y) <= G.startForestOuter) keep = true;
+      for (const g of goldF) if (Math.hypot(x + 0.5 - g.x, y + 0.5 - g.y) <= 2) { t = T.STEPPE; keep = true; }
+      for (const g of pointsF) if (Math.hypot(x + 0.5 - g.x, y + 0.5 - g.y) <= POINTS.place.clearRadius) { t = T.STEPPE; keep = true; }
+      if (keep) protect[y * size + x] = 1; // bases, veins and capture points are never walled in
       tiles[y * size + x] = t;
     }
   }
+  const skip = ramps.map((v, i) => v | protect[i]!);
+  wallPlateaus(tiles, size, skip);
+  sealLeaks(tiles, size, ramps);
+  dropIslands(tiles, size);
   return { w: size, h: size, tiles, blocked: new Uint8Array(size * size), road: new Uint8Array(size * size), starts, gold, points, seed };
+}
+
+/** Ground a unit can stand on that is not part of a plateau (water and fords are natural walls, not entrances). */
+const isLowGround = (t: number): boolean => t !== T.HILL && t !== T.ROCK && t !== T.MOUNTAIN && t !== T.WATER && t !== T.FORD;
+const N8: ReadonlyArray<readonly [number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+
+/** Ring every plateau with a cliff wall (on the low tiles around it), except lane tiles marked in `ramps`. */
+function wallPlateaus(tiles: Uint8Array, size: number, ramps: Uint8Array): void {
+  const wall: number[] = [];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x;
+      if (ramps[i] || !isLowGround(tiles[i]!)) continue;
+      for (const [dx, dy] of N8) {
+        const nx = x + dx, ny = y + dy;
+        if (nx >= 0 && ny >= 0 && nx < size && ny < size && tiles[ny * size + nx] === T.HILL) { wall.push(i); break; }
+      }
+    }
+  }
+  for (const i of wall) tiles[i] = T.ROCK;
+}
+
+/** Any plateau tile still touching low ground that is not part of a real ramp becomes cliff (an override cut into the plateau). */
+function sealLeaks(tiles: Uint8Array, size: number, ramps: Uint8Array): void {
+  const leaks: number[] = [];
+  for (let i = 0; i < tiles.length; i++) {
+    if (tiles[i] !== T.HILL || ramps[i]) continue;
+    const x = i % size, y = (i / size) | 0;
+    for (const [dx, dy] of N8.slice(0, 4)) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && ny >= 0 && nx < size && ny < size && isLowGround(tiles[ny * size + nx]!)) { leaks.push(i); break; }
+    }
+  }
+  for (const i of leaks) tiles[i] = T.ROCK;
+}
+
+/** A plateau left with no way in (an override cut its ramp off) becomes a rock outcrop instead of an unreachable island. */
+function dropIslands(tiles: Uint8Array, size: number): void {
+  const seen = new Uint8Array(tiles.length);
+  for (let s0 = 0; s0 < tiles.length; s0++) {
+    if (tiles[s0] !== T.HILL || seen[s0]) continue;
+    const list = [s0];
+    seen[s0] = 1;
+    let open = false;
+    for (let k = 0; k < list.length; k++) {
+      const c = list[k]!;
+      const cx = c % size, cy = (c / size) | 0;
+      for (const [dx, dy] of N8.slice(0, 4)) {
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
+        const ni = ny * size + nx;
+        if (isLowGround(tiles[ni]!)) open = true;
+        else if (tiles[ni] === T.HILL && !seen[ni]) { seen[ni] = 1; list.push(ni); }
+      }
+    }
+    if (!open) for (const i of list) tiles[i] = T.ROCK;
+  }
+}
+
+/**
+ * Plateaus get a continuous cliff wall and a few deliberate 3-wide ramps: one facing the map centre and, on big
+ * plateaus, a second on the far side. Tiny hills become rock outcrops. Returns the ramp-lane mask.
+ */
+function shapePlateaus(tiles: Uint8Array, size: number, centre: number, starts: ReadonlyArray<{ x: number; y: number }>): Uint8Array {
+  const ramps = new Uint8Array(size * size);
+  const comp = new Int32Array(size * size).fill(-1);
+  const comps: number[][] = [];
+  for (let i = 0; i < tiles.length; i++) {
+    if (tiles[i] !== T.HILL || comp[i]! >= 0) continue;
+    const id = comps.length;
+    const list = [i];
+    comp[i] = id;
+    for (let k = 0; k < list.length; k++) {
+      const cur = list[k]!;
+      const cx = cur % size, cy = (cur / size) | 0;
+      for (const [dx, dy] of N8.slice(0, 4)) {
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
+        const ni = ny * size + nx;
+        if (tiles[ni] === T.HILL && comp[ni]! < 0) { comp[ni] = id; list.push(ni); }
+      }
+    }
+    comps.push(list);
+  }
+  for (const list of comps) if (list.length < 12) for (const i of list) tiles[i] = T.ROCK;
+  wallPlateaus(tiles, size, ramps);
+  const lane = (cx: number, cy: number, angle: number): boolean => {
+    const dx = Math.cos(angle), dy = Math.sin(angle);
+    const cells: number[] = [];
+    const mouth: number[] = [];
+    let exited = false;
+    for (let t = 0; t < 40 && !exited; t += 0.5) {
+      const x = Math.floor(cx + dx * t), y = Math.floor(cy + dy * t);
+      if (x < 1 || y < 1 || x >= size - 1 || y >= size - 1) return false;
+      const here = tiles[y * size + x]!;
+      if (here === T.MOUNTAIN || here === T.WATER || here === T.FORD) return false;
+      const exit = isLowGround(here);
+      for (let o = -1; o <= 1; o++) {
+        const px = Math.floor(cx + dx * t - dy * o), py = Math.floor(cy + dy * t + dx * o);
+        if (px < 0 || py < 0 || px >= size || py >= size) continue;
+        const ti = py * size + px;
+        const tt = tiles[ti]!;
+        if (exit) mouth.push(ti);
+        else if (tt === T.HILL || tt === T.ROCK) cells.push(ti);
+      }
+      if (exit) exited = true;
+    }
+    if (!exited) return false;
+    for (const i of cells) { tiles[i] = T.HILL; ramps[i] = 1; }
+    for (const i of mouth) ramps[i] = 1;
+    return true;
+  };
+  for (const list of comps) {
+    if (list.length < 12) continue;
+    let sx = 0, sy = 0;
+    for (const i of list) { sx += i % size; sy += (i / size) | 0; }
+    const cx = sx / list.length + 0.5, cy = sy / list.length + 0.5;
+    let toward = Math.atan2(centre - cy, centre - cx);
+    if (Math.hypot(centre - cx, centre - cy) < 8) {
+      let best = Infinity;
+      for (const s of starts) { const d = Math.hypot(s.x - cx, s.y - cy); if (d < best) { best = d; toward = Math.atan2(s.y - cy, s.x - cx); } }
+    }
+    const tries = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2];
+    tries.some((o) => lane(cx, cy, toward + o));
+    if (list.length >= 70) tries.some((o) => lane(cx, cy, toward + Math.PI + o));
+  }
+  return ramps;
 }
 
 /** BFS reachability between all start positions for a unit kind. */

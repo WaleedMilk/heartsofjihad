@@ -1,1 +1,3 @@
-export {};
+import "./style/base.css";
+import "./style/hud.css";
+import "./style/menus.css";

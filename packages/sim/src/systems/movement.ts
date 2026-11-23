@@ -7,6 +7,9 @@ import { findPath, passable, tileMult } from "../pathfinding";
 import type { Unit, World } from "../types";
 import { DT } from "./common";
 
+/** tiles: an intermediate waypoint counts as reached within this distance */
+const WAYPOINT_REACH = 0.5;
+
 /** Path from the unit's tile to the tile containing (gx,gy). */
 export function pathTo(w: World, u: Unit, gx: number, gy: number): void {
   u.goal = { x: gx, y: gy };
@@ -49,6 +52,11 @@ export function stepMovement(w: World, u: Unit): boolean {
   const sp = Math.min(unitDef(u).speed, u.speedCap) * MOVEMENT.tilesPerSpeedUnit * m * FORMATION_MODS[u.formation].speed * heroSpeed(w, u) * DT;
   if (d > 0.001) u.facing = Math.atan2(dy, dx);
   const step = Math.min(d, sp);
+  // crowds jostling for the same corner never quite reach its exact centre: close enough counts for a waypoint that is not the last
+  if (d <= WAYPOINT_REACH && u.pi * 2 + 2 < u.path.length) {
+    u.pi++;
+    return true;
+  }
   if (d <= sp) {
     u.x = nx;
     u.y = ny;

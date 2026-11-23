@@ -2,6 +2,8 @@ import { POINT_KINDS, type BuildingKind, type UnitKind } from "@hoj/sim";
 import type { MapData, SnapMsg } from "@hoj/protocol";
 import { Application, Container, Graphics, Sprite, Text } from "pixi.js";
 import { Camera } from "./camera";
+import { Effects } from "./fx";
+import { type MapTheme } from "./terrainRender";
 export interface UView {
     id: number;
     owner: number;
@@ -25,6 +27,9 @@ export interface UView {
     cd: number;
     /** commander name tag */
     label: Text | null;
+    /** hero name plate behind the label, and the end of the white hit flash */
+    plate: Graphics | null;
+    flashUntil: number;
 }
 export interface BView {
     id: number;
@@ -42,6 +47,13 @@ export interface BView {
     flags: number;
     aimX: number;
     aimY: number;
+    /** queued unit kinds, head first */
+    queue: UnitKind[];
+    /** damage overlay sprite (swapped by health) and the footprint class used to pick it */
+    dmg: Sprite | null;
+    dmgStage: number;
+    /** wooden scaffold shown while under construction */
+    scaf: Sprite | null;
     node: Container;
     stale: boolean;
     /** reveals the sprite from the ground up while under construction */
@@ -80,6 +92,20 @@ export declare class Game {
     fallen: Set<number>;
     tick: number;
     winner: number;
+    /** post-match summary (arrives with the winning snapshot) and the flood / sandstorm state */
+    report: SnapMsg["report"] | undefined;
+    env: SnapMsg["env"];
+    /** recent attacks on our units/buildings, for the minimap ping and the "jump to the fight" key */
+    pings: Array<{
+        x: number;
+        y: number;
+        at: number;
+    }>;
+    lastPing: {
+        x: number;
+        y: number;
+    } | null;
+    onAlert: ((x: number, y: number) => void) | null;
     wind: [number, number];
     selected: Set<number>;
     selectedBuilding: number | null;
@@ -95,6 +121,15 @@ export declare class Game {
     private decals;
     private entities;
     private fire;
+    /** additive glow for flames and embers */
+    private fireAdd;
+    readonly effects: Effects;
+    /** where each unit we ordered was sent, drawn as a faint line while it travels */
+    orderTargets: Map<number, {
+        x: number;
+        y: number;
+        kind: "move" | "attack" | "gather";
+    }>;
     private overlay;
     private pointGround;
     private pointNodes;
@@ -102,6 +137,8 @@ export declare class Game {
     private fogSprite;
     private elevG;
     private raised;
+    /** flood warning pulses and the sandstorm, redrawn every frame */
+    private eventG;
     private fogCanvas;
     private fogTex;
     private treeArt;
@@ -117,8 +154,9 @@ export declare class Game {
     private corpses;
     private regrow;
     constructor(app: Application);
-    loadAssets(teams: number): Promise<void>;
-    init(map: MapData, players: number, teams: number[]): void;
+    /** Load only what this match needs: the first `teams` colours, and the sprite sets of the commanders in play ("all" for online, where seats pick on the server). */
+    loadAssets(teams: number, commanders: ReadonlyArray<string | null> | "all"): Promise<void>;
+    init(map: MapData, players: number, teams: number[], theme?: MapTheme): void;
     /** Elevation in world px at a tile-space point (plateaus are drawn raised). */
     elev(x: number, y: number): number;
     /** Screen point -> ground world point, undoing the raise of plateau surfaces. */
@@ -130,10 +168,26 @@ export declare class Game {
     /** After a reconnect the server sends the current map: apply any terrain changes we missed. */
     resync(tiles: Uint8Array): void;
     setViewer(p: number): void;
+    /** 0..1 loudness of something happening at a tile, by distance from where the camera is looking. */
+    private near;
+    private eventSound;
+    /** An attack on our stuff: merge into a recent nearby ping, otherwise raise a new one (and the alert). */
+    private ping;
+    queueOf(buildingId: number): UnitKind[];
+    /** rally points we set this session (the snapshot does not carry them), drawn as flags */
+    rallies: Map<number, {
+        x: number;
+        y: number;
+    }>;
     teamOf(owner: number): number;
     isMine(owner: number): boolean;
     isVisible(tx: number, ty: number): boolean;
     applySnap(m: SnapMsg): void;
+    /** Cracks and soot overlays at under 66% and under 33% health. */
+    private updateDamage;
+    /** Rubble where a building stood, fading away after a while. */
+    private leaveRubble;
+    private rubble;
     private removeBuilding;
     private recomputeBlocked;
     private setTile;
@@ -184,10 +238,16 @@ export declare class Game {
     veinAt(x: number, y: number): number;
     buildingAtTile(tx: number, ty: number): BView | null;
     placeOk(kind: BuildingKind, tx: number, ty: number): boolean;
+    /** Ford warning pulses before the flood, and the sandstorm dust (soft-edged, never over a Citadel). */
+    private frameEvents;
     frame(): void;
     private drawBigFx;
     private hpBar;
     private flame;
     private attackFx;
+    /** burning tiles within r of a tile (for the fire sound bed) */
+    fireNear(tx: number, ty: number, r: number): number;
+    /** water tiles within r of a tile (for the water sound bed) */
+    waterNear(tx: number, ty: number, r: number): number;
     isForestTile(tx: number, ty: number): boolean;
 }

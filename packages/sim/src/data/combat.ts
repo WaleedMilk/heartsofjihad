@@ -38,7 +38,7 @@ export const COMBAT = {
   meleeReach: 1.1,
   /** damage multipliers vs buildings */
   vsBuildings: { settler: 0.3, infantry: 1, archer: 0.5, cavalry: 0.5, boat: 0, spearman: 0.8, knight: 0.7, mangonel: 3.5 } as Record<UnitKind, number>,
-  hillRangeMult: 1.15,
+  hillRangeMult: 1.3,
   /** attacker below, target on plateau */
   uphillDamageMult: 0.8,
   /** first volley from a unit that stood still in forest */
@@ -88,7 +88,7 @@ export const FIRE = {
 
 export const VISION = {
   unit: { settler: 6, infantry: 7, archer: 8, cavalry: 9, boat: 8, spearman: 7, knight: 9, mangonel: 6 } as Record<UnitKind, number>,
-  hillBonus: 3,
+  hillBonus: 4,
   /** a viewer standing inside forest sees only this far */
   forestViewer: 2,
   /** enemies standing in forest are only seen from this close */

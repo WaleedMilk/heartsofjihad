@@ -16,12 +16,13 @@ export const T = {
   ASH: 11, // burnt forest, regrows later
   BRIDGE: 12,
   BURNING_BRIDGE: 13,
+  FLOODED: 14, // a ford under the flood: impassable until the waters drop
 } as const;
 export type Terrain = (typeof T)[keyof typeof T];
 
 export const TERRAIN_NAMES: Record<Terrain, string> = {
   0: "steppe", 1: "dunes", 2: "forest", 3: "water", 4: "ford", 5: "badlands", 6: "mountain", 7: "plateau",
-  8: "stump", 9: "smoldering forest", 10: "burning forest", 11: "ash", 12: "bridge", 13: "burning bridge",
+  8: "stump", 9: "smoldering forest", 10: "burning forest", 11: "ash", 12: "bridge", 13: "burning bridge", 14: "flooded ford",
 };
 
 /** Movement speed multiplier per terrain per unit kind. 0 = blocked. */
@@ -39,6 +40,7 @@ export const MOVE_MULT: Record<Terrain, Record<UnitKind, number>> = {
   [T.BURNING]: { settler: 0.5, infantry: 0.5, archer: 0.5, cavalry: 0.3, boat: 0, spearman: 0.5, knight: 0.3, mangonel: 0.3 },
   [T.ASH]: { settler: 0.95, infantry: 0.95, archer: 0.95, cavalry: 1, boat: 0, spearman: 0.95, knight: 1, mangonel: 0.95 },
   [T.BRIDGE]: { settler: 1, infantry: 1, archer: 1, cavalry: 1, boat: 0, spearman: 1, knight: 1, mangonel: 1 },
+  [T.FLOODED]: { settler: 0, infantry: 0, archer: 0, cavalry: 0, boat: 0, spearman: 0, knight: 0, mangonel: 0 },
   [T.BURNING_BRIDGE]: { settler: 0.6, infantry: 0.6, archer: 0.6, cavalry: 0.5, boat: 0, spearman: 0.6, knight: 0.5, mangonel: 0.6 },
 };
 

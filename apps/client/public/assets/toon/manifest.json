@@ -348,6 +348,312 @@
     "east",
     "north"
    ]
+  },
+  "hero_salahuddin": {
+   "w": 112,
+   "h": 80,
+   "ax": 56,
+   "ay": 72,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "hero_ertugrul": {
+   "w": 112,
+   "h": 80,
+   "ax": 56,
+   "ay": 72,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "hero_harun": {
+   "w": 112,
+   "h": 80,
+   "ax": 56,
+   "ay": 72,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "hero_baybars": {
+   "w": 112,
+   "h": 80,
+   "ax": 56,
+   "ay": 72,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "hero_suleiman": {
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "hero_ibnTaymiyyah": {
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "hero_nizam": {
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "hero_alpArslan": {
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "hero_umarMukhtar": {
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
   }
  },
  "buildings": {
@@ -451,6 +757,80 @@
    "h": 72,
    "ax": 42,
    "ay": 66
+  }
+ },
+ "overlays": {
+  "scaffold_1x1": {
+   "w": 48,
+   "h": 84,
+   "ax": 22,
+   "ay": 76
+  },
+  "damage1_1x1": {
+   "w": 48,
+   "h": 84,
+   "ax": 22,
+   "ay": 76
+  },
+  "damage2_1x1": {
+   "w": 48,
+   "h": 84,
+   "ax": 22,
+   "ay": 76
+  },
+  "rubble_1x1": {
+   "w": 48,
+   "h": 84,
+   "ax": 22,
+   "ay": 76
+  },
+  "scaffold_2x2": {
+   "w": 84,
+   "h": 80,
+   "ax": 42,
+   "ay": 70
+  },
+  "damage1_2x2": {
+   "w": 84,
+   "h": 80,
+   "ax": 42,
+   "ay": 70
+  },
+  "damage2_2x2": {
+   "w": 84,
+   "h": 80,
+   "ax": 42,
+   "ay": 70
+  },
+  "rubble_2x2": {
+   "w": 84,
+   "h": 80,
+   "ax": 42,
+   "ay": 70
+  },
+  "scaffold_3x3": {
+   "w": 140,
+   "h": 150,
+   "ax": 70,
+   "ay": 140
+  },
+  "damage1_3x3": {
+   "w": 140,
+   "h": 150,
+   "ax": 70,
+   "ay": 140
+  },
+  "damage2_3x3": {
+   "w": 140,
+   "h": 150,
+   "ax": 70,
+   "ay": 140
+  },
+  "rubble_3x3": {
+   "w": 140,
+   "h": 150,
+   "ax": 70,
+   "ay": 140
   }
  }
 }

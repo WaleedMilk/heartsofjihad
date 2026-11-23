@@ -4,6 +4,7 @@ import { POINTS } from "../data/points";
 import { HERO_FX } from "../data/commanders";
 import { blocksSight, isForest, T } from "../data/terrain";
 import type { Unit, World } from "../types";
+import { inStorm, stormActive } from "./events";
 
 function mark(w: World, fog: Uint8Array, vx: number, vy: number, r: number, onHill: boolean, inForest: boolean): void {
   const { map } = w;
@@ -74,7 +75,19 @@ export function updateVision(w: World): void {
     if (pt.kind === "pyramid" && pt.team >= 0) viewers.push({ team: pt.team, x: pt.x + 1, y: pt.y + 1, r: POINTS.pyramid.vision, hill: true, forest: false });
   }
   for (const s of w.spies) viewers.push({ team: s.team, x: Math.floor(s.x), y: Math.floor(s.y), r: HERO_FX.informant.radius, hill: false, forest: false });
-  for (const v of viewers) mark(w, w.fog[v.team]!, v.x, v.y, v.r, v.hill, v.forest);
+  // inside a sandstorm nothing sees and nothing is seen
+  const stormOn = stormActive(w);
+  for (const v of viewers) if (!stormOn || !inStorm(w, v.x, v.y)) mark(w, w.fog[v.team]!, v.x, v.y, v.r, v.hill, v.forest);
+
+  if (stormOn) {
+    const s = w.storm;
+    const x0 = Math.max(0, Math.floor(s.x - s.r)), x1 = Math.min(map.w - 1, Math.ceil(s.x + s.r));
+    const y0 = Math.max(0, Math.floor(s.y - s.r)), y1 = Math.min(map.h - 1, Math.ceil(s.y + s.r));
+    for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
+      if (!inStorm(w, tx + 0.5, ty + 0.5)) continue;
+      for (let t = 0; t < teams; t++) w.fog[t]![ty * map.w + tx] = 0;
+    }
+  }
 
   const byTeam: Unit[][] = Array.from({ length: teams }, () => []);
   for (const u of w.units) if (!u.dead) byTeam[w.ps[u.owner]!.team]!.push(u);
