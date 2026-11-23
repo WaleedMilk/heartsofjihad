@@ -209,6 +209,7 @@ docs/GDD.md, docs/STYLE_GUIDE.md
 - **M4.5 Maps:** hand-authored map format + validator tests; Dock and Transport Boat (naval pathing, boarding, sinking); pyramid garrison fortress; then the six landmark maps one at a time (Constantinople and Cairo first, since they add systems), each playtested. ✅
 - **M5 Multiplayer on Cloudflare:** RoomDO, lobby with room codes, team setup, reconnect, deploy to workers.dev. ✅ First friends playtest.
 - **M6 Events and polish:** flood, sandstorm, sound effects and music, post-match stats and rivalry, tutorial. ✅
+- **Status:** M1-M6 shipped (1.0 is live); this plan is the original design record. `docs/GDD.md` has the current design and later changes, `CHANGELOG.md` the release notes.
 - **M7 Balance:** headless batches, tuning `data/`, and a second friends playtest.
 
 ---

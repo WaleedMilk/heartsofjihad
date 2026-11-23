@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+- **Online:** spectators (late joiners, overflow seats, defeated players; Tab switches whose view you follow), a players/watching count, rematch back to the same lobby, rename and host kick, seats and the host role held for 30 s across a refresh, rooms saved to storage so matches survive deploys, a longer idle timeout, and fixes for a rejoining player's missing roads and black (unexplored) forests.
+- **Maps:** Baghdad and Constantinople are now 120x120 and take 2-4 players; Baghdad has only two fords; Constantinople's islands are gone (monuments moved to the shores); every base has two gold veins and a grove about 10 tiles away. Picking a smaller map no longer kicks players from the lobby.
+- **Balance:** units are always attacked before buildings; archer towers and citadels also shoot buildings; at most 10 archer towers per player; unit cap 40; watchtowers no longer shoot; mangonel sight 9; the Agent's missile reaches 18 tiles from him.
+- **Interface:** player names instead of colours, two-finger pan and pinch zoom (touch and, optionally, trackpad), mouse-wheel zoom kept as the default, touch controls and no text selection on phones, hover details for mosques, ruins, towers and oases, a slimmer bottom bar when nothing is selected, a soft map edge on parchment with room to pan past it, slightly quieter effects, music switched off.
+
 ## 1.0 (first release)
 The first playable version of Age of Sultanate, played at https://cordobatech.ca/war.
 
