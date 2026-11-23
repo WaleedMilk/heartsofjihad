@@ -543,19 +543,20 @@ export function bakeTerrain(map: MapData, theme: MapTheme = defaultTheme()): { g
         const k = (1 - 0.32 * sh * (1 - m0)) * (1 - 0.42 * con * (1 - m0));
         if (k < 0.999) { d[o] = d[o]! * k; d[o + 1] = d[o + 1]! * k; d[o + 2] = d[o + 2]! * k; }
       }
-      // top surface: brighter than the ground, soft light lip on the north/west, stone lip along the rim
+      // top surface: lighter than the ground, with a stone rim on every open side (so cliffs read all the way round) and a light lip on the north/west
       let k = 1;
       if (m0 > 0.5) {
-        k = 1.07;
-        if (mAt(px, py - 4) < 0.5) k *= 1.1;
-        else if (mAt(px, py - 9) < 0.5) k *= 1.04;
-        if (mAt(px - 3, py) < 0.5) k *= 1.06;
-        if (mAt(px + 4, py) < 0.5) k *= 0.88;
-        if (rampHere < 0.3) {
-          const lo = (mAt(px - 3, py) < 0.5 ? 1 : 0) + (mAt(px + 3, py) < 0.5 ? 1 : 0) + (mAt(px, py + 3) < 0.5 ? 1 : 0) + (mAt(px, py - 3) < 0.5 ? 1 : 0);
-          if (lo > 0) {
-            const q = Math.min(0.4, lo * 0.16) * (0.6 + 0.8 * hash(py * W + px, 8));
-            dt[o] = dt[o]! + (150 - dt[o]!) * q; dt[o + 1] = dt[o + 1]! + (136 - dt[o + 1]!) * q; dt[o + 2] = dt[o + 2]! + (112 - dt[o + 2]!) * q;
+        k = 1.12;
+        const open = (mAt(px, py - 2) < 0.5 ? 1 : 0) + (mAt(px - 2, py) < 0.5 ? 1 : 0) + (mAt(px + 2, py) < 0.5 ? 1 : 0) + (mAt(px, py + 2) < 0.5 ? 1 : 0);
+        if (open > 0 && rampHere < 0.3) {
+          // 2px dark stone edge with grain, like the top of the cliff wall
+          const q = Math.min(0.85, 0.55 + open * 0.15) * (0.8 + 0.4 * hash(py * W + px, 8));
+          dt[o] = dt[o]! + (118 - dt[o]!) * q; dt[o + 1] = dt[o + 1]! + (100 - dt[o + 1]!) * q; dt[o + 2] = dt[o + 2]! + (80 - dt[o + 2]!) * q;
+        } else {
+          if (mAt(px, py - 6) < 0.5 || mAt(px - 5, py) < 0.5) k *= 1.07; // sunlit lip, north and west
+          if (mAt(px + 5, py) < 0.5) k *= 0.9; // shaded east side
+          if (rampHere < 0.3 && (mAt(px, py - 4) < 0.5 || mAt(px - 4, py) < 0.5 || mAt(px + 4, py) < 0.5 || mAt(px, py + 4) < 0.5)) {
+            dt[o] = dt[o]! + (150 - dt[o]!) * 0.25; dt[o + 1] = dt[o + 1]! + (136 - dt[o + 1]!) * 0.25; dt[o + 2] = dt[o + 2]! + (112 - dt[o + 2]!) * 0.25;
           }
         }
       }

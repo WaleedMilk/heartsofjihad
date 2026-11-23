@@ -8,7 +8,7 @@ const pi = Math.PI;
 /** Hattin: dry scrub and dune hills around a precious central lake. Four starts, 2-4 players. */
 export function hattin(seed: number, players: number): GameMap {
   const b = new MapBuilder(SIZE, T.STEPPE, seed, 4);
-  b.scatter(T.DUNES, (c) => c === T.STEPPE, 0.55, 0.08, 1);
+  b.scatter(T.DUNES, (c) => c === T.STEPPE, 0.46, 0.08, 1);
   b.scatter(T.FOREST, (c) => c === T.STEPPE || c === T.DUNES, 0.68, 0.22, 2);
   b.plateau(31, 12, 6, 5, [pi / 2, 0], 3);
   b.plateau(12, 34, 5, 6, [-pi / 2, 0], 4);

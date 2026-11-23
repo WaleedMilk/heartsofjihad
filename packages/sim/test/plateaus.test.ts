@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { T } from "../src/data/terrain";
 import { generateMap } from "../src/mapgen/generate";
+import { getMapDef } from "../src/maps";
 
 const low = (t: number): boolean => t !== T.HILL && t !== T.ROCK && t !== T.MOUNTAIN && t !== T.WATER && t !== T.FORD;
 
@@ -62,5 +63,19 @@ describe("plateaus", () => {
       }
     }
     expect(total).toBeGreaterThan(10);
+  });
+});
+
+describe("hand-made maps", () => {
+  it("keep gold deposits on a plateau level with it, not in a pit", () => {
+    const m = getMapDef("alamut").build(1, 2);
+    const onPlateau = m.gold.filter((g) => m.tiles[g.y * m.w + g.x] === T.HILL);
+    expect(onPlateau.length).toBeGreaterThan(0);
+    for (const g of onPlateau) {
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+        if (Math.hypot(dx, dy) > 2) continue;
+        expect(m.tiles[(g.y + dy) * m.w + g.x + dx]).not.toBe(T.STEPPE);
+      }
+    }
   });
 });

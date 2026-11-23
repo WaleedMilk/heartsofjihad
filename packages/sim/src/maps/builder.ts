@@ -39,8 +39,13 @@ export class MapBuilder {
   rect(x0: number, y0: number, x1: number, y1: number, t: Terrain): void {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) this.set(x, y, t);
   }
-  disc(cx: number, cy: number, r: number, t: Terrain): void {
-    for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= r) this.set(x, y, t);
+  disc(cx: number, cy: number, r: number, t: Terrain, rough = 0): void {
+    const R = r * (1 + rough);
+    for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= this.edge(r, rough, x, y)) this.set(x, y, t);
+  }
+  /** radius of a patch at a tile: wobbles around `r` so cleared areas have organic, not octagonal, outlines */
+  private edge(r: number, rough: number, x: number, y: number): number {
+    return rough ? r * (1 - rough + 2 * rough * fbm(x * 0.3, y * 0.3, this.seed + 99, 2)) : r;
   }
   /** noisy ellipse (organic blobs: plateaus, lakes, groves) */
   blob(cx: number, cy: number, rx: number, ry: number, t: Terrain, rough = 0.25, salt = 0): void {
@@ -72,16 +77,23 @@ export class MapBuilder {
       for (let s = 0; s <= n; s++) this.disc(x0 + ((x1 - x0) * s) / n, y0 + ((y1 - y0) * s) / n, width / 2, t);
     }
   }
-  /** noise scatter into tiles matching `where`; evaluated on the first sector only so symmetry holds */
+  /**
+   * Noise scatter into tiles matching `where`. The field is made rotationally symmetric by summing the noise at the
+   * rotated copies of each tile (variance preserved), so every sector is identical and there are no seams where
+   * the mirrored quadrants meet.
+   */
   scatter(t: Terrain, where: (cur: number, x: number, y: number) => boolean, threshold: number, freq = 0.15, salt = 0): void {
-    const h = this.size / 2;
-    const x1 = this.sym === 4 ? h : this.size;
-    const y1 = this.sym === 1 ? this.size : this.sym === 2 ? h : h;
-    for (let y = 0; y < y1; y++) {
-      for (let x = 0; x < x1; x++) {
-        if (where(this.at(x, y), x, y) && fbm(x * freq, y * freq, this.seed + 17 + salt, 2) > threshold) this.set(x, y, t);
+    const k = this.sym;
+    const hits: number[] = [];
+    for (let y = 0; y < this.size; y++) {
+      for (let x = 0; x < this.size; x++) {
+        if (!where(this.at(x, y), x, y)) continue;
+        let sum = 0;
+        for (const [cx, cy] of this.copies(x, y)) sum += fbm(cx * freq, cy * freq, this.seed + 17 + salt, 2) - 0.5;
+        if (0.5 + sum / Math.sqrt(k) > threshold) hits.push(y * this.size + x);
       }
     }
+    for (const i of hits) this.tiles[i] = t;
   }
   /**
    * A raised plateau: cliff ring around a HILL top. Each ramp angle cuts a lane through the cliff
@@ -97,14 +109,32 @@ export class MapBuilder {
     }
   }
   /** make a circle of steppe so a base or point is never buried in forest or water */
-  clear(cx: number, cy: number, r: number, t: Terrain = T.STEPPE): void { this.disc(cx, cy, r, t); }
+  clear(cx: number, cy: number, r: number, t: Terrain = T.STEPPE): void { this.disc(cx, cy, r, t, 0.15); }
 
   start(x: number, y: number): void { for (const [cx, cy] of this.copies(x, y)) this.starts.push({ x: cx, y: cy }); }
+  /**
+   * Level a patch for a deposit or point without breaking the terrain around it: on a plateau the patch stays plateau
+   * (never a pit with cliff walls), on low ground it never cuts into a neighbouring plateau or its cliff ring.
+   */
+  private level(cx: number, cy: number, r: number): void {
+    // decided on the first copy and stamped through set(), so every rotated copy gets the identical shape
+    const onHill = this.in(cx, cy) && this.at(cx, cy) === T.HILL;
+    for (let y = Math.floor(cy - r * 1.2); y <= cy + r * 1.2; y++) {
+      for (let x = Math.floor(cx - r * 1.2); x <= cx + r * 1.2; x++) {
+        if (!this.in(x, y) || Math.hypot(x - cx, y - cy) > this.edge(r, 0.2, x, y)) continue;
+        const cur = this.at(x, y);
+        if (onHill) { if (cur !== T.ROCK) this.set(x, y, T.HILL); }
+        else if (cur !== T.HILL && cur !== T.ROCK) this.set(x, y, T.STEPPE);
+      }
+    }
+  }
   goldAt(x: number, y: number): void {
-    for (const [cx, cy] of this.copies(x, y)) { this.gold.push({ x: cx, y: cy }); this.disc(cx + 0.5, cy + 0.5, 2, T.STEPPE); }
+    for (const [cx, cy] of this.copies(x, y)) this.gold.push({ x: cx, y: cy });
+    this.level(x, y, 2);
   }
   point(kind: PointKind, x: number, y: number, clear = true): void {
-    for (const [cx, cy] of this.copies(x, y)) { this.points.push({ kind, x: cx, y: cy }); if (clear) this.disc(cx + 0.5, cy + 0.5, 2.5, T.STEPPE); }
+    for (const [cx, cy] of this.copies(x, y)) this.points.push({ kind, x: cx, y: cy });
+    if (clear) this.level(x, y, 2.5);
   }
   /** a single (non-mirrored) point, for things that sit on the map centre */
   pointOnce(kind: PointKind, x: number, y: number): void { this.points.push({ kind, x, y }); }
