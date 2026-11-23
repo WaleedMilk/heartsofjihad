@@ -185,11 +185,11 @@ export class Room {
     this.specs.set(conn, follow);
     conn.send({ t: "welcome", seat: follow, token: "", spectator: true });
     if (this.playing && this.world) conn.send({ t: "ready", map: this.mapData(), players: this.world.players, teams: this.world.ps.map((p) => p.team), seat: follow, roads: this.roadTiles(), explored: this.exploredFor(follow) });
-    conn.send({ t: "lobby", lobby: this.lobby });
+    this.broadcastLobby(); // everyone, so the watcher count updates
   }
 
   disconnect(conn: Conn): void {
-    if (this.specs.delete(conn)) return;
+    if (this.specs.delete(conn)) { this.broadcastLobby(); return; }
     const seat = this.conns.get(conn);
     if (seat === undefined) return;
     this.conns.delete(conn);
@@ -416,6 +416,7 @@ export class Room {
   }
 
   private broadcastLobby(): void {
+    this.lobby.spectators = this.specs.size;
     const msg: ServerMsg = { t: "lobby", lobby: this.lobby };
     for (const c of this.conns.keys()) c.send(msg);
     for (const c of this.specs.keys()) c.send(msg);

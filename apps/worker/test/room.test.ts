@@ -425,3 +425,18 @@ describe("rejoining keeps the map you had explored", () => {
     expect(b.last("explored")).toMatchObject({ seat: 0 });
   });
 });
+
+describe("spectator count", () => {
+  it("everyone in the room is told how many people are watching, as watchers come and go", () => {
+    const { room, a } = mk();
+    room.message(a, { t: "start" });
+    const w1 = new Fake(), w2 = new Fake();
+    room.join(w1, { t: "join", name: "W1" });
+    expect(a.last("lobby")!.lobby.spectators).toBe(1);
+    room.join(w2, { t: "join", name: "W2" });
+    expect(a.last("lobby")!.lobby.spectators).toBe(2);
+    expect(w1.last("lobby")!.lobby.spectators).toBe(2);
+    room.disconnect(w1);
+    expect(a.last("lobby")!.lobby.spectators).toBe(1);
+  });
+});

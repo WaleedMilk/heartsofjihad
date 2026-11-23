@@ -95,6 +95,7 @@ if (online) {
         ui.spectator = m.spectator === true; badge.style.display = ui.spectator ? "block" : "none"; }
       else if (m.t === "lobby") {
         themeMap = m.lobby.map;
+        game.spectators = m.lobby.spectators ?? 0;
         let ai = 0;
         game.names = m.lobby.seats.map((st) => (st.kind === "human" ? st.name : st.kind === "ai" ? `AI ${++ai}` : ""));
         if (m.lobby.phase === "lobby") { if (ready) location.reload(); else renderLobby(picker, m.lobby, mySeat, netSend); } // a rematch: reload into the fresh lobby

@@ -83,6 +83,8 @@ export class Game {
   fallen = new Set<number>();
   /** player names by seat (set by the lobby online, "You"/"AI n" offline); falls back to the colour name */
   names: string[] = [];
+  /** people watching the match without a seat (online only) */
+  spectators = 0;
   /** HTML-safe display name of a player seat */
   nameOf(p: number): string { return esc(this.names[p] || TEAM_NAMES[p % 6]!); }
   tick = 0;

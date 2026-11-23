@@ -203,7 +203,8 @@ export class Hud {
       rows.push(`<div class="p${out ? " out" : ""}" style="--tc:${hexColor(TEAM_COLORS[p % 6]!)}"><b>${g.nameOf(p)}${p === g.viewer ? " (you)" : ally ? " ally" : ""}</b>${out ? icon("skull") : `<span title="Soldiers">${icon("sword")}${ml}</span><span title="Settlers">${icon("pick")}${st}</span>`}</div>`);
     }
     const pl = $("players");
-    const ph = rows.join("");
+    const head = `<div class="cnt" title="Players in the match${this.ui.opts.online ? " and people watching" : ""}"><b>${g.players}</b> players${this.ui.opts.online ? ` &middot; <b>${g.spectators}</b> watching` : ""}</div>`;
+    const ph = head + rows.join("");
     if (pl.dataset["h"] !== ph) { pl.dataset["h"] = ph; pl.innerHTML = ph; }
     pl.style.display = "block";
     // hero roundel with a cooldown sweep

@@ -101,6 +101,8 @@ export interface LobbyState {
   storm: boolean;
   hostSeat: number;
   seats: SeatInfo[];
+  /** people watching without a seat */
+  spectators?: number;
   phase: "lobby" | "playing" | "ended";
 }
 

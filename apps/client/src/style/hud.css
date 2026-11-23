@@ -50,3 +50,4 @@
 #tut h4 { margin: 8px 0 4px; color: var(--gold); font: 600 15px var(--display); } #tut p { margin: 0 0 8px; } #tut .tutbar { height: 4px; background: #26393a; border-radius: 2px; } #tut .tutbar i { display: block; height: 100%; background: var(--gold); border-radius: 2px; }
 body.menu .hud, body.menu #minimap, body.menu #mmping, body.menu #evbar, body.menu #tut, body.menu #alerts, body.menu #hovercard, body.menu #pause { display: none !important; }
 @media (max-width: 1100px) { #bar { width: calc(100vw - 420px); } #panel .cmdcol { width: 160px; } }
+#players .cnt { font-size: 11px; opacity: .75; margin-bottom: 2px; letter-spacing: .3px; } #players .cnt b { font-weight: 700; }
