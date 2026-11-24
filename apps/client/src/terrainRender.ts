@@ -2,7 +2,7 @@ import { T } from "@hoj/sim";
 import type { MapData } from "@hoj/protocol";
 import { TILE } from "./config";
 
-export type MapTheme = "steppe" | "hattin" | "alamut" | "granada" | "cairo" | "baghdad" | "constantinople";
+export type MapTheme = "steppe" | "hattin" | "alamut" | "granada" | "cairo" | "baghdad" | "constantinople" | "merv" | "raqqa";
 
 /** Pixels per tile in the baked terrain texture (drawn at TILE px per tile with linear filtering). */
 export const PX = 20;
@@ -161,6 +161,8 @@ const BIOMES: Record<MapTheme, Biome> = {
   granada: { grass: [136, 168, 90], sand: [222, 200, 148], plateau: [158, 172, 104], rock: [158, 142, 118], tuft: 1.2, flower: 1.6, pebble: 0.8, boulder: 0.012, flowers: [[246, 244, 232], [236, 120, 120], [240, 210, 90]], floorLift: 0.25 },
   cairo: { grass: [160, 170, 92], sand: [230, 202, 140], plateau: [176, 172, 104], rock: [168, 148, 116], tuft: 0.8, flower: 0.4, pebble: 1.8, boulder: 0.016, flowers: [[240, 214, 96]], floorLift: 0.6 },
   baghdad: { grass: [158, 164, 96], sand: [224, 198, 140], plateau: [172, 170, 104], rock: [160, 144, 118], tuft: 0.9, flower: 0.5, pebble: 1.5, boulder: 0.012, flowers: [[240, 214, 96], [244, 240, 224]], floorLift: 0.55 },
+  merv: { grass: [166, 168, 98], sand: [228, 204, 146], plateau: [176, 172, 106], rock: [164, 148, 120], tuft: 0.8, flower: 0.4, pebble: 1.6, boulder: 0.014, flowers: [[240, 214, 96]], floorLift: 0.5 },
+  raqqa: { grass: [140, 168, 96], sand: [222, 200, 146], plateau: [160, 172, 108], rock: [154, 142, 120], tuft: 1.1, flower: 1, pebble: 1, boulder: 0.012, flowers: FLOWERS_WARM, floorLift: 0.2 },
   constantinople: { grass: [138, 166, 100], sand: [214, 196, 150], plateau: [156, 170, 110], rock: [150, 142, 128], tuft: 1.1, flower: 1.2, pebble: 1, boulder: 0.012, flowers: FLOWERS_WARM, floorLift: 0.15 },
 };
 
@@ -186,7 +188,7 @@ function drawBoulder(c: CanvasRenderingContext2D, x: number, y: number, r: numbe
   }
 }
 
-const THEMES: readonly string[] = ["steppe", "hattin", "alamut", "granada", "cairo", "baghdad", "constantinople"];
+const THEMES: readonly string[] = ["steppe", "hattin", "alamut", "granada", "cairo", "baghdad", "constantinople", "merv", "raqqa"];
 /** Fallback theme when the caller passes none: the `?map=` query param (so previews work before the caller is wired), else steppe. */
 export function defaultTheme(): MapTheme {
   try {

@@ -221,3 +221,14 @@ describe("full matches with commanders and capture points", () => {
     expect(play()).toBe(play());
   });
 });
+
+describe("commanders are always on foot", () => {
+  it("every commander is infantry or archer, and none outruns an ordinary army", async () => {
+    const { COMMANDERS } = await import("../src/data/commanders");
+    const { UNITS } = await import("../src/data/units");
+    for (const c of Object.values(COMMANDERS)) {
+      expect(["infantry", "archer"], c.id).toContain(c.body);
+      expect(c.speed, c.id).toBeLessThanOrEqual(UNITS.archer.speed + 1.5);
+    }
+  });
+});

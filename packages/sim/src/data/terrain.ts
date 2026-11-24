@@ -83,4 +83,17 @@ export const MAPGEN = {
   forestMoist: 0.58,
   dunesMoist: 0.4,
   maxAttempts: 30,
+  /**
+   * Fairness limits for generated maps. Each metric is measured per start; the spread (max - min) divided by the larger of the
+   * mean and `floor` must stay under `limit`, or the layout is re-rolled. Radii are in tiles; `centre` and `enemy` are
+   * walking-time costs to the middle of the map and to the nearest other start.
+   */
+  fairness: {
+    wood: { radius: 16, floor: 40, limit: 0.25 },
+    open: { radius: 16, floor: 200, limit: 0.08 },
+    highGround: { radius: 12, floor: 40, limit: 0.5 },
+    cliff: { radius: 8, floor: 30, limit: 0.6 },
+    centre: { floor: 10, limit: 0.2 },
+    enemy: { floor: 10, limit: 0.15 },
+  },
 };

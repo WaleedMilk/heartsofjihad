@@ -1975,10 +1975,10 @@ function staff(G, ang) {
   return s;
 }
 const HK = {
-  salahuddin: { body: 'cavalry', cape: ['#2f9d63', '#1b6340'], horse: ['#ece9e1', '#b4b0a6'], mane: ['#d3cfc4', '#a09c92'], helm: 'spike', trap: 'gold' },
-  ertugrul: { body: 'cavalry', cape: ['#9a4325', '#612612'], horse: ['#7d4c2b', '#4c2b16'], mane: ['#22160e', '#150d08'], helm: 'felt', trap: 'leather', bowBack: true },
-  harun: { body: 'cavalry', cape: ['#34343f', '#16161c'], horse: ['#3b3339', '#1f1a1e'], mane: ['#121014', '#0a090c'], helm: 'turbanTall', trap: 'gold' },
-  baybars: { body: 'cavalry', cape: ['#f2b53c', '#b97b12'], horse: ['#e7c47e', '#b58d46'], mane: ['#f4ead0', '#c9bb98'], helm: 'plume', trap: 'gold' },
+  salahuddin: { body: 'infantry', cape: ['#2f9d63', '#1b6340'], horse: ['#ece9e1', '#b4b0a6'], mane: ['#d3cfc4', '#a09c92'], helm: 'spike', trap: 'gold' },
+  ertugrul: { body: 'archer', cape: ['#9a4325', '#612612'], horse: ['#7d4c2b', '#4c2b16'], mane: ['#22160e', '#150d08'], helm: 'felt', trap: 'leather', bowBack: true },
+  harun: { body: 'infantry', cape: ['#34343f', '#16161c'], horse: ['#3b3339', '#1f1a1e'], mane: ['#121014', '#0a090c'], helm: 'turbanTall', trap: 'gold' },
+  baybars: { body: 'infantry', cape: ['#f2b53c', '#b97b12'], horse: ['#e7c47e', '#b58d46'], mane: ['#f4ead0', '#c9bb98'], helm: 'plume', trap: 'gold' },
   suleiman: { body: 'infantry', cape: ['#9c2b49', '#5f1730'], helm: 'turbanBig' },
   ibnTaymiyyah: { body: 'infantry', cape: ['#e8eadf', '#a8ac9f'], helm: 'turban', weapon: staff, noShield: true },
   nizam: { body: 'archer', cape: ['#3560b0', '#1e3a78'], helm: 'tallhat' },

@@ -25,7 +25,7 @@ export interface CommanderDef {
   /** the name in Arabic script: the only portrait a commander gets (a calligraphy emblem) */
   arabic: string;
   name: string;
-  /** sprite / pathing class: cavalry heroes cannot cross cliffs or mountains */
+  /** sprite / pathing class: commanders are always on foot (infantry or archer), so none outruns an army */
   body: UnitKind;
   title: string;
   /** stat overrides on top of the body kind */
@@ -41,14 +41,14 @@ export interface CommanderDef {
 
 export const COMMANDERS: Record<CommanderId, CommanderDef> = {
   salahuddin: {
-    id: "salahuddin", arabic: "صلاح الدين", name: "Salahuddin al-Ayyubi", title: "Sultan of Egypt and Syria", body: "cavalry",
-    hp: 280, dps: 20, range: 1, speed: 15,
-    ability: { id: "gallop", name: "Gallop", blurb: "Surge forward at +60% speed for 4 s.", target: "self", cooldownSec: 25, range: 0 },
+    id: "salahuddin", arabic: "صلاح الدين", name: "Salahuddin al-Ayyubi", title: "Sultan of Egypt and Syria", body: "infantry",
+    hp: 280, dps: 20, range: 1, speed: 5,
+    ability: { id: "gallop", name: "Forced March", blurb: "Surge forward at +60% speed for 4 s.", target: "self", cooldownSec: 25, range: 0 },
     passive: "Allies within 4 tiles take 10% less damage.",
   },
   ertugrul: {
-    id: "ertugrul", arabic: "أرطغرل", name: "Ertugrul Gazi", title: "Bey of the Kayi", body: "cavalry",
-    hp: 220, dps: 14, range: 5, speed: 13,
+    id: "ertugrul", arabic: "أرطغرل", name: "Ertugrul Gazi", title: "Bey of the Kayi", body: "archer",
+    hp: 220, dps: 14, range: 5, speed: 5,
     ability: { id: "kayiArrow", name: "Kayi Arrow", blurb: "Slow one enemy by 50% for 4 s.", target: "enemy", cooldownSec: 20, range: 7 },
     passive: "Cavalry cost 10% less gold.",
   },
@@ -59,8 +59,8 @@ export const COMMANDERS: Record<CommanderId, CommanderDef> = {
     passive: "Your buildings are 15% sturdier while he lives.",
   },
   harun: {
-    id: "harun", arabic: "هارون الرشيد", name: "Harun al-Rashid", title: "Caliph of Baghdad", body: "cavalry",
-    hp: 260, dps: 16, range: 1, speed: 11,
+    id: "harun", arabic: "هارون الرشيد", name: "Harun al-Rashid", title: "Caliph of Baghdad", body: "infantry",
+    hp: 260, dps: 16, range: 1, speed: 4.5,
     ability: { id: "purse", name: "Purse of Baghdad", blurb: "Pay 1.5x its price to buy a badly hurt enemy unit.", target: "enemy", cooldownSec: 35, range: 3 },
     passive: "Gold mines yield 10% more.",
   },
@@ -77,8 +77,8 @@ export const COMMANDERS: Record<CommanderId, CommanderDef> = {
     passive: "Settlers within 4 tiles build 20% faster.",
   },
   baybars: {
-    id: "baybars", arabic: "بيبرس", name: "Baybars", title: "Sultan of the Mamluks", body: "cavalry",
-    hp: 270, dps: 19, range: 1, speed: 14.5,
+    id: "baybars", arabic: "بيبرس", name: "Baybars", title: "Sultan of the Mamluks", body: "infantry",
+    hp: 270, dps: 19, range: 1, speed: 5.5,
     ability: { id: "feignedRetreat", name: "Feigned Retreat", blurb: "Dash back 5 tiles, then deal double damage for 3 s.", target: "self", cooldownSec: 25, range: 0 },
     passive: "Moves 40% faster on roads.",
   },

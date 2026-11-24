@@ -1,5 +1,5 @@
 import type { MapData } from "@hoj/protocol";
-export type MapTheme = "steppe" | "hattin" | "alamut" | "granada" | "cairo" | "baghdad" | "constantinople";
+export type MapTheme = "steppe" | "hattin" | "alamut" | "granada" | "cairo" | "baghdad" | "constantinople" | "merv" | "raqqa";
 /** Pixels per tile in the baked terrain texture (drawn at TILE px per tile with linear filtering). */
 export declare const PX = 20;
 export declare const ELEV_PX: number;

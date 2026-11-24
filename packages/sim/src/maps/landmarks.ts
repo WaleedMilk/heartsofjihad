@@ -108,7 +108,7 @@ export function baghdad(seed: number, players: number): GameMap {
   b.point("ruins", 26, 40);
   b.point("ruinTower", 46, 24);
   b.point("oasis", 72, 26);
-  b.pointOnce("diwan", BIG / 2, BIG / 2, true); // the contested centre prize
+  // no centre prize here: clearing a patch for it cut a land bridge across the Tigris, and the river is meant to be crossed only at the two fords
   return pickStarts(faceOff(b.build()), players);
 }
 

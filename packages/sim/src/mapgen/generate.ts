@@ -1,5 +1,6 @@
 import { POINTS } from "../data/points";
 import { MAPGEN as G, MOVE_MULT, N4, N8, T, type Terrain } from "../data/terrain";
+import { mapFairness } from "./fairness";
 import { fbm } from "./noise";
 import type { GameMap, MapPoint } from "./types";
 
@@ -262,14 +263,21 @@ export function startsConnected(map: GameMap, kind: "infantry" | "cavalry"): boo
   return map.starts.every((s) => seen[s.y * w + s.x] === 1);
 }
 
+/**
+ * Generate a connected map and prefer a fair one: layouts whose starts differ too much (wood, open ground, high ground, cliffs,
+ * walk to the centre and to the nearest enemy) are re-rolled; if none of the attempts is fair, the fairest connected one is kept.
+ */
 export function generateMap(seed: number, players: number, size: number = G.defaultSize): GameMap {
-  let last: GameMap | null = null;
+  let best: { map: GameMap; score: number } | null = null;
   for (let attempt = 0; attempt < G.maxAttempts; attempt++) {
     const s = seed + attempt * 7919;
     const m = build(s, players, size);
-    last = m;
-    const ok = startsConnected(m, "infantry") && (attempt >= G.maxAttempts * 0.66 || startsConnected(m, "cavalry"));
-    if (ok) return { ...m, seed: s };
+    const connected = startsConnected(m, "infantry") && (attempt >= G.maxAttempts * 0.66 || startsConnected(m, "cavalry"));
+    if (!connected) continue;
+    const f = mapFairness(m);
+    if (f.score <= 1) return { ...m, seed: s };
+    if (!best || f.score < best.score) best = { map: { ...m, seed: s }, score: f.score };
   }
-  throw new Error(`mapgen: no connected map for seed ${seed} (last attempt ${last?.seed})`);
+  if (best) return best.map;
+  throw new Error(`mapgen: no connected map for seed ${seed}`);
 }

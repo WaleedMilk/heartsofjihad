@@ -29,7 +29,7 @@ describe("centre prize (Diwan)", () => {
     expect(TERRITORY.maxCap).toBeGreaterThanOrEqual(TERRITORY.baseCap + POINTS.diwan.capBonus);
   });
   it("Baghdad and generated maps place it at the middle, on ground the first player can walk to", () => {
-    const cases: Array<[string, number, number]> = [["baghdad", 1, 2], ["steppe", 1, 2], ["steppe", 2, 3], ["steppe", 3, 4], ["steppe", 4, 2], ["steppe", 5, 6]];
+    const cases: Array<[string, number, number]> = [["steppe", 1, 2], ["steppe", 2, 3], ["steppe", 3, 4], ["steppe", 4, 2], ["steppe", 5, 6]];
     for (const [id, seed, players] of cases) {
       const m = getMapDef(id).build(seed, players);
       const d = m.points.find((p) => p.kind === "diwan");

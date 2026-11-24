@@ -43,12 +43,19 @@ export class RoomDO {
       if (typeof ev.data !== "string" || ev.data.length > 20000) return;
       let msg: ClientMsg;
       try { msg = JSON.parse(ev.data) as ClientMsg; } catch { return; }
-      if (msg.t === "join") this.room.join(conn, msg);
-      else this.room.message(conn, msg);
-      if (msg.t !== "cmd" && msg.t !== "ping") this.persist();
-      this.ensureTimer();
+      try {
+        if (msg.t === "join") this.room.join(conn, msg);
+        else this.room.message(conn, msg);
+        if (msg.t !== "cmd" && msg.t !== "ping") this.persist();
+        this.ensureTimer();
+      } catch (err) {
+        console.error("message handler failed", msg?.t, err); // a bad message must never reset the whole room
+      }
     });
-    const gone = (): void => { this.heard.delete(conn); this.sockets.delete(conn); this.room.disconnect(conn); this.persist(); this.ensureTimer(); };
+    const gone = (): void => {
+      this.heard.delete(conn); this.sockets.delete(conn);
+      try { this.room.disconnect(conn); this.persist(); this.ensureTimer(); } catch (err) { console.error("disconnect handler failed", err); }
+    };
     server.addEventListener("close", gone);
     server.addEventListener("error", gone);
     return new Response(null, { status: 101, webSocket: client });
@@ -63,7 +70,9 @@ export class RoomDO {
   /** The 10 Hz loop runs only while a match is live; an empty room stops it so the object can be evicted. */
   private ensureTimer(): void {
     const live = this.room.playing && this.room.connected > 0;
-    if (live && !this.timer) this.timer = setInterval(() => { this.room.tick(); if (++this.ticks % 50 === 0 || !this.room.playing) this.persist(); if (this.ticks % 50 === 0) this.dropSilent(); }, 100);
+    if (live && !this.timer) this.timer = setInterval(() => {
+      try { this.room.tick(); if (++this.ticks % 50 === 0 || !this.room.playing) this.persist(); if (this.ticks % 50 === 0) this.dropSilent(); } catch (err) { console.error("room loop failed", err); }
+    }, 100);
     else if (!live && this.timer) { clearInterval(this.timer); this.timer = undefined; }
   }
 }

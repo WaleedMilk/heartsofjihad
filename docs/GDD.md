@@ -78,7 +78,8 @@ Launch list (decided with the user, 7 maps):
 - **Constantinople:** 120x120, 2-4 players (two to a shore). Ruined Byzantine buildings and a **wide strait that splits the map**. Land units cannot cross it; players need **boats**. The monuments (ruins) stand on each shore.
   - **Dock** (settlers build it on the shore, wood cost) trains **Transport Boats**: carry about 8 land units, slow, weak against archers and towers, can be burnt or sunk. Land units board by moving to a boat at the shore and unload at another shore. There is no navy beyond transports.
 - **Cairo:** the **Great Pyramid** is a neutral fortress anyone can capture by occupying it. The holder can **garrison about 10 units** inside (protected, slowly healing), gets **arrow fire from the top with the high-ground bonus**, and loses it if the garrison is wiped out. A fight for the middle of the map.
-- **Baghdad (Round City):** 120x120, 2-4 players (two to a bank). A circular walled city on the Tigris with just **two fords** (opposite each other); everything else is built bridges, made for burning.
+- **Merv and Raqqa (3 players only):** 96x96 maps with 3-fold fairness (every tile is folded into one 60-degree wedge). Merv: an open Silk Road plain with ridges, groves and a Diwan in the middle. Raqqa: three rivers meet at a central plaza (Diwan), each wedge has a stronghold hill with one ramp, one ford per river.
+- **Baghdad (Round City):** 120x120, 2-4 players (two to a bank). A circular walled city on the Tigris with just **two fords** (opposite each other) and no crossing in the middle; everything else is built bridges, made for burning. No centre prize.
 - **Hattin:** dry hills and scrub; fire tactics and ambushes; water is the prize.
 - **Alamut:** a mountain fortress with cliffs and one or two ramps; cavalry is weak here.
 - **Granada / Alhambra:** hills, olive groves and terraced plateaus.
@@ -94,14 +95,14 @@ Launch list (decided with the user, 7 maps):
 
 | Commander | Mount / weapon | Signature attack | Personal ability | Passive (modest) |
 |---|---|---|---|---|
-| Salahuddin al-Ayyubi | Horse, sword | Mounted sword strikes; fastest commander | **Gallop:** +60% speed for 4 s and passes through units | Units within 4 tiles +10% armour |
-| Ertugrul Gazi | Horse, bow | Horse archer, **shoots while moving** | **Kayi Arrow:** one target slowed 50% for 4 s | Cavalry −10% gold cost |
+| Salahuddin al-Ayyubi | On foot, sword | Swordsman with a green mantle and spiked helm | **Forced March:** +60% speed for 4 s | Units within 4 tiles +10% armour |
+| Ertugrul Gazi | On foot, bow | Archer in felt cap and russet cape | **Kayi Arrow:** one target slowed 50% for 4 s | Cavalry −10% gold cost |
 | Suleiman the Magnificent | On foot, heavy armour and mace | Slow, tanky, bonus damage vs buildings | **Fortify:** one friendly building +50% armour for 12 s | Buildings +15% HP |
-| Harun al-Rashid | Camel, scimitar | Medium melee | **Purse of Baghdad:** pay gold to convert one damaged enemy basic unit (cost 1.5× unit price) | Gold mines +10% |
+| Harun al-Rashid | On foot, scimitar | Medium melee | **Purse of Baghdad:** pay gold to convert one damaged enemy basic unit (cost 1.5× unit price) | Gold mines +10% |
 | Ibn Taymiyyah | On foot, scholar's staff | **Healing beam** heals one friendly unit at a time (ranged), weak melee staff | **Ruqya:** one unit fully cleansed (fire, slow, stun) and healed 50% | Captures mosques 30% faster |
 | Nizam al-Mulk | On foot, ink and ledger | Weak ranged (thrown ink) | **Informant:** places a hidden spy marker that reveals a small area for 60 s | Settlers within 4 tiles build 20% faster |
-| Baybars | Horse, lance | Charge with impact hit | **Feigned Retreat:** dashes backwards; his next hit within 5 s deals double damage | Roads give him +40% speed (Barid) |
-| Alp Arslan | Horse, bow and sword | Strong archer that switches to sword in melee | **Lion's Leap:** short leap that stuns the units it lands on (2 tiles radius) for 1.5 s | Commander +15% HP |
+| Baybars | On foot, sword | Fast, hard-hitting swordsman | **Feigned Retreat:** dashes backwards; his next hit within 5 s deals double damage | Roads give him +40% speed (Barid) |
+| Alp Arslan | On foot, bow and sword | Strong archer that switches to sword in melee | **Lion's Leap:** short leap that stuns the units it lands on (2 tiles radius) for 1.5 s | Commander +15% HP |
 | Umar Mukhtar | On foot, long rifle | Long-range, slow single shots | **Desert Ghost:** invisible while standing still 3 s, first shot from stealth +50% | +20% speed in desert and badlands |
 
 ### Fun and retention features

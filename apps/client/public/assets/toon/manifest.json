@@ -406,10 +406,10 @@
    ]
   },
   "hero_salahuddin": {
-   "w": 112,
-   "h": 80,
-   "ax": 56,
-   "ay": 72,
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
    "frames": 22,
    "anims": {
     "idle": {
@@ -436,14 +436,16 @@
    "dirs": [
     "south",
     "east",
-    "north"
+    "north",
+    "southeast",
+    "northeast"
    ]
   },
   "hero_ertugrul": {
-   "w": 112,
-   "h": 80,
-   "ax": 56,
-   "ay": 72,
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
    "frames": 22,
    "anims": {
     "idle": {
@@ -470,14 +472,16 @@
    "dirs": [
     "south",
     "east",
-    "north"
+    "north",
+    "southeast",
+    "northeast"
    ]
   },
   "hero_harun": {
-   "w": 112,
-   "h": 80,
-   "ax": 56,
-   "ay": 72,
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
    "frames": 22,
    "anims": {
     "idle": {
@@ -504,14 +508,16 @@
    "dirs": [
     "south",
     "east",
-    "north"
+    "north",
+    "southeast",
+    "northeast"
    ]
   },
   "hero_baybars": {
-   "w": 112,
-   "h": 80,
-   "ax": 56,
-   "ay": 72,
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
    "frames": 22,
    "anims": {
     "idle": {
@@ -538,7 +544,9 @@
    "dirs": [
     "south",
     "east",
-    "north"
+    "north",
+    "southeast",
+    "northeast"
    ]
   },
   "hero_suleiman": {

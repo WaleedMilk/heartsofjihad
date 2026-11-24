@@ -168,9 +168,11 @@ const MIX: Record<MapTheme, [Species, Species, Species, Species]> = {
   cairo: ["palm", "tamarisk", "palm", "tamarisk"],
   baghdad: ["palm", "palm", "tamarisk", "palm"],
   constantinople: ["cypress", "pine", "cypress", "pine"],
+  merv: ["tamarisk", "scrub", "tamarisk", "acacia"],
+  raqqa: ["palm", "tamarisk", "olive", "palm"],
 };
 /** Share of a forest tile's trees kept, so palm clumps / scrub read sparse rather than as dense woodland. */
-const DENSITY: Record<MapTheme, number> = { steppe: 1, hattin: 0.7, alamut: 1, granada: 0.85, cairo: 0.55, baghdad: 0.7, constantinople: 0.9 };
+const DENSITY: Record<MapTheme, number> = { steppe: 1, hattin: 0.7, alamut: 1, granada: 0.85, cairo: 0.55, baghdad: 0.7, constantinople: 0.9, merv: 0.6, raqqa: 0.8 };
 let activeTheme: MapTheme = "steppe";
 
 export function makeTreeArt(theme: MapTheme = defaultTheme()): TreeArt {

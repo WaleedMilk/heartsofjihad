@@ -10,7 +10,8 @@ describe("authored maps", () => {
       it(`${def.name} (${players}p) passes the fairness checks`, () => {
         const map = def.build(5, players);
         expect(map.starts).toHaveLength(players);
-        expect(validateMap(map, { ...(def.naval ? { naval: true } : {}), symmetry: 2 })).toEqual([]);
+        // three-way maps are 3-fold, so the 180-degree symmetry check does not apply to them
+        expect(validateMap(map, { ...(def.naval ? { naval: true } : {}), symmetry: def.minPlayers === 3 ? 1 : 2 })).toEqual([]);
       });
     }
     it(`${def.name} runs a match for 20 seconds`, () => {
