@@ -1,5 +1,5 @@
 /* in-game HUD (HUD owner). Scales with --ui-scale (set from Settings). */
-#top, #ctl, #players, #bar, #selbar, #alerts, #help, #hovercard { zoom: var(--ui-scale); }
+#top, #ctl, #players, #bar, #hero, #selbar, #alerts, #help, #hovercard { zoom: var(--ui-scale); }
 #top { position: fixed; top: 10px; left: 10px; padding: 6px 14px; font-size: 14px; display: flex; gap: 16px; align-items: center; font-variant-numeric: tabular-nums; }
 #top .team { font-weight: 700; } #top .res { display: inline-flex; gap: 6px; align-items: center; } #top .res b { font-size: 17px; font-weight: 700; } #top .res small { opacity: .6; font-size: 11px; }
 #top .res.warn b { color: #ff8a6a; animation: pulse 1s infinite; } #top .res.lack b { color: #ff6a4a; }
@@ -10,30 +10,34 @@
 #players { position: fixed; top: 56px; left: 10px; padding: 6px 12px; font-size: 13px; display: none; }
 #players .p { display: flex; gap: 10px; align-items: center; margin: 3px 0; border-left: 3px solid var(--tc, #888); padding-left: 8px; } #players .p b { min-width: 74px; font-weight: 600; }
 #players .p span { display: inline-flex; gap: 3px; align-items: center; opacity: .85; } #players .out { opacity: .45; text-decoration: line-through; }
-#bar { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); display: none; gap: 12px; align-items: stretch; padding: 8px 10px; width: min(820px, calc(100vw - 440px)); box-sizing: border-box; min-height: 128px; }
+#bar { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); display: none; gap: 12px; align-items: stretch; padding: 6px 10px; width: min(700px, calc(100vw - 440px)); box-sizing: border-box; min-height: 100px; }
 #bar.idle { min-height: 0; width: auto; max-width: min(520px, calc(100vw - 440px)); padding: 6px 12px; }
-#bar.idle #hero { min-width: 0; }
-#hero { display: none; align-items: center; gap: 10px; padding-right: 12px; border-right: 1px solid rgba(138,111,58,.5); min-width: 150px; position: relative; }
+/* the commander card sits above the minimap, not inside the bottom bar */
+#hero { position: fixed; right: 10px; bottom: 200px; display: none; align-items: center; gap: 10px; padding: 6px 12px; z-index: 3; }
 #hero .emb { --cd: 0; position: relative; } #hero .cdsweep { position: absolute; inset: -2px; border-radius: 50%; background: conic-gradient(rgba(10,14,13,.72) calc(var(--cd) * 1%), transparent 0); pointer-events: none; }
 #hero b { font-family: var(--display); font-size: 14px; }
 #panel { flex: 1; display: flex; gap: 12px; min-width: 0; font-size: 13px; }
 #panel .selcol { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 #panel .sum { font-weight: 600; font-family: var(--display); letter-spacing: .3px; } #panel .sum small { font-family: var(--ui); font-weight: 400; opacity: .65; margin-left: 6px; }
-#panel .cards { display: flex; flex-wrap: wrap; gap: 4px; max-height: 84px; overflow: auto; align-content: flex-start; }
-.ucard { position: relative; width: 38px; height: 42px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; border-color: var(--tc, #5d5a3e); background: linear-gradient(180deg, color-mix(in srgb, var(--tc, #5d5a3e) 28%, #1c2b2a), #1c2b2a); color: var(--parch); }
+#panel .cards { display: flex; flex-wrap: wrap; gap: 4px; max-height: 48px; overflow: auto; align-content: flex-start; }
+.ucard { position: relative; width: 34px; height: 40px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; border-color: var(--tc, #5d5a3e); background: linear-gradient(180deg, color-mix(in srgb, var(--tc, #5d5a3e) 28%, #1c2b2a), #1c2b2a); color: var(--parch); }
 .ucard .ic { width: 22px; height: 22px; } .ucard .hp { position: absolute; left: 3px; right: 3px; bottom: 3px; height: 4px; background: rgba(0,0,0,.55); border-radius: 2px; overflow: hidden; } .ucard .hp b { display: block; height: 100%; background: #6fd36f; }
 .ucard .hp b.mid { background: #e8c24a; } .ucard .hp b.low { background: #e0553f; } .ucard .n { position: absolute; top: 1px; right: 3px; font-size: 10px; font-weight: 700; }
 .ucard.stack { width: 54px; }
 #panel .queue { display: flex; gap: 4px; align-items: center; } .qslot { position: relative; width: 36px; height: 36px; padding: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; } .qslot .fill { position: absolute; left: 0; bottom: 0; width: 100%; background: rgba(111,195,255,.35); height: 0; pointer-events: none; } .qslot .ic { position: relative; }
 .qslot.empty { opacity: .3; pointer-events: none; border-style: dashed; }
-#panel .cmdcol { width: 196px; display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 44px; gap: 4px; align-content: start; }
-.cmd { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 2px; font-size: 9.5px; line-height: 1.1; text-align: center; height: 44px; }
-.cmd .ic { width: 18px; height: 18px; } .cmd .hk { position: absolute; top: 1px; left: 3px; font-size: 9px; font-weight: 700; color: var(--gold); } .cmd .cost { opacity: .85; font-size: 9px; } .cmd.lack .cost { color: #ff7a5c; opacity: 1; font-weight: 700; }
+#panel .cmdcol { width: 220px; flex: none; display: grid; grid-template-columns: repeat(4, 52px); grid-auto-rows: 44px; gap: 4px; align-content: start; }
+/* building groups start on their own row and carry a coloured top edge: bronze = production, brick = defense, teal = extra */
+.cmd.gstart { grid-column-start: 1; }
+.cmd.g-production { --grp: var(--gold); } .cmd.g-defense { --grp: #d0624a; } .cmd.g-extra { --grp: var(--teal); }
+.cmd[class*="g-"] { border-top: 3px solid var(--grp); }
+.cmd { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 2px; font-size: 9.5px; line-height: 1.1; text-align: center; height: 44px; min-width: 0; overflow: hidden; } .cmd > * { flex: none; } .cmd > span:not(.hk):not(.cost) { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmd .ic { width: 16px; height: 16px; } .cmd .hk { position: absolute; top: 1px; left: 3px; font-size: 9px; font-weight: 700; color: var(--gold); } .cmd .cost { opacity: .85; font-size: 9px; } .cmd.lack .cost { color: #ff7a5c; opacity: 1; font-weight: 700; }
 .cmd.afford:not(:disabled):not(.lack) { box-shadow: 0 0 0 1px rgba(242,194,48,.25); }
 #panel .hint { font-size: 11px; opacity: .6; }
 #selbar { position: fixed; left: 10px; bottom: 10px; display: none; flex-direction: column; gap: 4px; padding: 6px; }
 #selbar button { display: flex; align-items: center; gap: 8px; text-align: left; min-width: 112px; } #selbar button b { margin-left: auto; font-variant-numeric: tabular-nums; } #selbar button.hot { border-color: var(--gold); box-shadow: 0 0 0 1px rgba(242,194,48,.4); animation: pulse 1.4s infinite; }
-#selbar .groups { display: flex; gap: 3px; flex-wrap: wrap; max-width: 134px; } #selbar .groups button { min-width: 0; padding: 2px 6px; font-size: 11px; }
+#selbar .groups { display: flex; gap: 3px; flex-wrap: wrap; max-width: 150px; } #selbar .groups button { min-width: 0; padding: 2px 6px; font-size: 11px; gap: 3px; } #selbar .groups button svg { width: 14px; height: 14px; } #selbar .groups button span { font-weight: 700; color: var(--gold); }
 #alerts { position: fixed; right: 10px; top: 56px; width: 270px; display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
 #alerts .al { pointer-events: auto; cursor: pointer; display: flex; gap: 8px; align-items: center; padding: 6px 10px; font-size: 12.5px; background: rgba(20,32,31,.94); border: 1px solid var(--bronze); border-left: 3px solid var(--gold); border-radius: 5px; animation: slidein .2s ease-out; }
 #alerts .al.bad { border-left-color: #e0553f; } #alerts .al.good { border-left-color: #6fd36f; } #alerts .al.fade { opacity: 0; transition: opacity .6s; }
@@ -49,5 +53,9 @@
 #tut .tuthead { display: flex; gap: 8px; align-items: center; opacity: .85; } #tut .tuthead span { opacity: .7; } #tut .tuthead button { margin-left: auto; font-size: 11px; padding: 1px 8px; }
 #tut h4 { margin: 8px 0 4px; color: var(--gold); font: 600 15px var(--display); } #tut p { margin: 0 0 8px; } #tut .tutbar { height: 4px; background: #26393a; border-radius: 2px; } #tut .tutbar i { display: block; height: 100%; background: var(--gold); border-radius: 2px; }
 body.menu .hud, body.menu #minimap, body.menu #mmping, body.menu #evbar, body.menu #tut, body.menu #alerts, body.menu #hovercard, body.menu #pause { display: none !important; }
-@media (max-width: 1100px) { #bar { width: calc(100vw - 420px); } #panel .cmdcol { width: 160px; } }
+@media (max-width: 1100px) { #bar { width: calc(100vw - 420px); } }
 #players .cnt { font-size: 11px; opacity: .75; margin-bottom: 2px; letter-spacing: .3px; } #players .cnt b { font-weight: 700; }
+
+/* crown beside the leader's name; ghost marker for defeated players */
+#players .crown { display: inline-flex; width: 14px; height: 14px; margin-right: 3px; color: #f2c230; vertical-align: -2px; }
+#players .crown svg { width: 100%; height: 100%; }

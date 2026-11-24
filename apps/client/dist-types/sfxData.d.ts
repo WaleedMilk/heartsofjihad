@@ -1,4 +1,4 @@
-export type SfxName = "click" | "select" | "order" | "build" | "trainDone" | "coin" | "chop" | "sword" | "arrow" | "death" | "bridgeBurn" | "ignite" | "collapse" | "sweep" | "ababil" | "ability" | "missileLaunch" | "blast" | "laser" | "floodWarn" | "flood" | "stormWarn" | "alert" | "error" | "win" | "lose" | "spearTap" | "shieldTap" | "toolClink" | "bowCreak" | "hoofClop" | "boatCreak" | "splash" | "timberGroan";
+export type SfxName = "click" | "select" | "order" | "build" | "trainDone" | "coin" | "chop" | "sword" | "arrow" | "death" | "bridgeBurn" | "ignite" | "collapse" | "sweep" | "ababil" | "ability" | "missileLaunch" | "blast" | "laser" | "floodWarn" | "flood" | "stormWarn" | "alert" | "error" | "win" | "lose" | "spearTap" | "shieldTap" | "toolClink" | "bowCreak" | "hoofClop" | "boatCreak" | "splash" | "timberGroan" | "citadelHit";
 export declare const SFX: Record<SfxName, number[]>;
 /** Extra variations per frequent event; the engine picks randomly among SFX[name] and these. */
 export declare const SFX_VARIANTS: Partial<Record<SfxName, number[][]>>;

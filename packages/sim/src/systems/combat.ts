@@ -1,12 +1,13 @@
 import { BUILDINGS } from "../data/buildings";
-import { COMBAT, FORMATION_MODS } from "../data/combat";
+import { COMBAT, COUNTER, FORMATION_MODS, STANCE } from "../data/combat";
 import { isForest, T } from "../data/terrain";
 import { isMounted } from "../data/units";
 import { COMMANDERS, HERO_FX, unitDef } from "../data/commanders";
 import { POINTS } from "../data/points";
 import type { Building, CapturePoint, Target, Unit, World } from "../types";
-import { isCoward, pointCenter, bCenter, damageBuilding, damageUnit, DT, distToBuilding, hillRange, isMilitary, tileAt, teamOf } from "./common";
+import { areEnemies, canAttack, rankMult, isCoward, pointCenter, bCenter, damageBuilding, damageUnit, DT, distToBuilding, hillRange, isMilitary, tileAt, teamOf } from "./common";
 import { pathTo, stopUnit } from "./movement";
+import { arrowMult } from "./stance";
 import { buildingVisibleTo, unitVisibleTo } from "./vision";
 
 function targetOf(w: World, t: Target): { x: number; y: number; unit?: Unit; building?: Building; point?: CapturePoint } | null {
@@ -36,22 +37,27 @@ const TIER_BUILDING = 100000;
  * The look-around radius is generous (weapon range plus a margin, never below `minAcquire`).
  */
 export function acquire(w: World, u: Unit, maxR?: number): Target | null {
-  if (isCoward(w, u.owner)) return null;
+  if (isCoward(w, u.owner) || w.ps[u.owner]!.ghost) return null; // a ghost never picks fights
   const def = unitDef(u);
   const r = maxR ?? Math.max(hillRange(w, u, def.range) + COMBAT.acquireExtra, COMBAT.minAcquire);
   const team = teamOf(w, u.owner);
   let best: Target | null = null;
   let bs = Infinity;
   for (const e of w.units) {
-    if (e.dead || e.inside || teamOf(w, e.owner) === team || !unitVisibleTo(w, team, e)) continue;
+    if (e.dead || e.inside || !areEnemies(w, u.owner, e.owner) || !unitVisibleTo(w, team, e)) continue;
     const d = Math.hypot(e.x - u.x, e.y - u.y);
     if (d > r) continue;
     const armed = e.kind !== "settler" && e.kind !== "boat";
-    const score = d + (armed ? 0 : TIER_UNARMED);
+    let score = d + (armed ? 0 : TIER_UNARMED);
+    if (armed) {
+      // counters first: a unit we hit hard is worth walking past a closer one for; arrows are wasted on a shield wall
+      if ((def.bonusVs[e.kind] ?? 1) >= COUNTER.minBonus) score -= COUNTER.preferTiles;
+      if (def.range > 1 && u.kind !== "mangonel" && e.stance === 2 && e.kind === "shieldman") score += TIER_UNARMED;
+    }
     if (score < bs) { bs = score; best = { k: "u", id: e.id }; }
   }
   for (const b of w.buildings) {
-    if (b.dead || b.kind === "bridge" || teamOf(w, b.owner) === team) continue;
+    if (b.dead || b.kind === "bridge" || !areEnemies(w, u.owner, b.owner)) continue;
     if (!buildingVisibleTo(w, team, b.id, teamOf(w, b.owner))) continue;
     const d = distToBuilding(u.x, u.y, b);
     if (d > r) continue;
@@ -59,6 +65,24 @@ export function acquire(w: World, u: Unit, maxR?: number): Target | null {
     if (score < bs) { bs = score; best = { k: "b", id: b.id }; }
   }
   return best;
+}
+
+/** A braced spearman stands its ground and jabs the nearest enemy within its long reach; it never chases. */
+export function braceStep(w: World, u: Unit): void {
+  if (u.stun > 0) return;
+  const team = teamOf(w, u.owner);
+  let best: Unit | null = null;
+  let bd = STANCE.brace.reach;
+  for (const e of w.units) {
+    if (e.dead || e.inside || !areEnemies(w, u.owner, e.owner) || !unitVisibleTo(w, team, e)) continue;
+    const d = Math.hypot(e.x - u.x, e.y - u.y);
+    if (d <= bd) { bd = d; best = e; }
+  }
+  if (!best) { if (u.order.t === "attack") u.order = { t: "idle" }; return; }
+  u.order = { t: "attack", target: { k: "u", id: best.id }, auto: true };
+  attackStep(w, u);
+  u.path = [];
+  u.pi = 0;
 }
 
 /** Walk back to the spot an auto-engaged soldier left, or resume an attack-move. */
@@ -81,7 +105,7 @@ export function attackStep(w: World, u: Unit): void {
   if (order.t !== "attack") return;
   const tgt = targetOf(w, order.target);
   const team = teamOf(w, u.owner);
-  if (!tgt || (tgt.unit && teamOf(w, tgt.unit.owner) === team) || (tgt.building && teamOf(w, tgt.building.owner) === team) || (tgt.point && tgt.point.team === team)) {
+  if (!tgt || (tgt.unit && !canAttack(w, u.owner, tgt.unit.owner)) || (tgt.building && !canAttack(w, u.owner, tgt.building.owner)) || (tgt.point && tgt.point.team === team)) {
     // target gone: look for the next one straight away (no idle gap), else go home / carry on
     const next = isMilitary(u) ? acquire(w, u) : null;
     if (next) { u.order = { t: "attack", target: next, auto: true }; u.repath = 0; if (!u.guard && !u.amove) u.guard = { x: u.x, y: u.y }; return; }
@@ -98,9 +122,11 @@ export function attackStep(w: World, u: Unit): void {
     disengage(w, u);
     return;
   }
+  // chasing and fighting happen at the unit's own pace: the group's march cap (set by a move order) ends once it engages
+  u.speedCap = Infinity;
   const def = unitDef(u);
   const dist = tgt.building ? distToBuilding(u.x, u.y, tgt.building) : Math.hypot(tgt.x - u.x, tgt.y - u.y) - (tgt.point ? 1 : 0);
-  const reach = def.range > 1 ? hillRange(w, u, def.range) : COMBAT.meleeReach;
+  const reach = def.range > 1 ? hillRange(w, u, def.range) : u.stance === 2 && u.kind === "spearman" ? STANCE.brace.reach : COMBAT.meleeReach;
   if (dist > reach) {
     if (u.repath <= 0 || u.pi * 2 >= u.path.length) {
       pathTo(w, u, tgt.x, tgt.y);
@@ -134,7 +160,7 @@ export function attackStep(w: World, u: Unit): void {
   if (u.ghostT > 0) { u.ghostT = 0; u.markT = HERO_FX.ghost.firstShotSec; u.markMult = HERO_FX.ghost.firstShotMult; }
   let m = fm.dealt * (u.kind === "archer" ? fm.archerDealt : 1);
   if (tgt.unit) {
-    m *= def.bonusVs[tgt.unit.kind] ?? 1;
+    m *= COMBAT.unitDamageMult * (def.bonusVs[tgt.unit.kind] ?? 1);
     const tm = FORMATION_MODS[tgt.unit.formation];
     m *= def.range > 1 ? tm.takenRanged : isMounted(u.kind) && u.charge > 0 ? tm.takenCharge : tm.takenMelee;
     if (tileAt(w, tgt.unit.x, tgt.unit.y) === T.HILL && tileAt(w, u.x, u.y) !== T.HILL) m *= COMBAT.uphillDamageMult;
@@ -142,6 +168,7 @@ export function attackStep(w: World, u: Unit): void {
     m *= COMBAT.vsBuildings[u.kind] * (u.hero ? COMMANDERS[u.hero].vsBuildings ?? 1 : 1);
   }
   if (u.markT > 0) m *= u.markMult;
+  m *= rankMult(u);
   // forest ambush: first fight after standing still in forest
   if (isForest(tileAt(w, u.x, u.y)) && u.still >= COMBAT.ambushStillSec && u.ambushT <= 0) {
     u.ambushT = 3;
@@ -152,11 +179,20 @@ export function attackStep(w: World, u: Unit): void {
 
   if (tgt.unit) {
     if (isMounted(u.kind) && u.runDist >= COMBAT.charge.minRunTiles) {
-      damageUnit(w, tgt.unit, COMBAT.charge.impactDmg * fm.chargeImpact, u.owner, u);
+      const braced = tgt.unit.stance === 2 && tgt.unit.kind === "spearman";
+      damageUnit(w, tgt.unit, COMBAT.charge.impactDmg * fm.chargeImpact * COMBAT.unitDamageMult * (braced ? STANCE.brace.chargeTakenMult : 1), u.owner, u);
       u.charge = COMBAT.charge.decaySec;
+      if (braced) {
+        // the spears take the charge: the charger is hurt and the spearman breaks the brace to fight back
+        damageUnit(w, u, STANCE.brace.counterDmg, tgt.unit.owner, tgt.unit);
+        tgt.unit.stance = 0;
+        tgt.unit.stanceT = 0;
+        if (!tgt.unit.dead && !u.dead) { tgt.unit.order = { t: "attack", target: { k: "u", id: u.id }, auto: true }; tgt.unit.repath = 0; }
+      }
     }
     u.runDist = 0;
-    damageUnit(w, tgt.unit, def.dps * m * DT, u.owner, u, def.range > 1 && u.kind !== "mangonel");
+    const shot = def.range > 1 && u.kind !== "mangonel";
+    damageUnit(w, tgt.unit, def.dps * m * DT * (shot ? arrowMult(w, team, u.x, u.y, tgt.unit) : 1), u.owner, u, shot);
     // being hit breaks the target's own ambush hiding
     tgt.unit.still = 0;
   } else {
@@ -177,7 +213,7 @@ export function stepBuildingArrows(w: World): void {
     let best: Unit | null = null;
     let bd = Infinity;
     for (const e of w.units) {
-      if (e.dead || e.inside || teamOf(w, e.owner) === team || !unitVisibleTo(w, team, e)) continue;
+      if (e.dead || e.inside || !areEnemies(w, b.owner, e.owner) || !unitVisibleTo(w, team, e)) continue;
       const d = Math.hypot(e.x - c.x, e.y - c.y);
       if (d <= range && d < bd) { bd = d; best = e; }
     }
@@ -186,7 +222,7 @@ export function stepBuildingArrows(w: World): void {
       let eb: Building | null = null;
       let ed = Infinity;
       for (const t of w.buildings) {
-        if (t.dead || t.kind === "bridge" || teamOf(w, t.owner) === team || !buildingVisibleTo(w, team, t.id, teamOf(w, t.owner))) continue;
+        if (t.dead || t.kind === "bridge" || !areEnemies(w, b.owner, t.owner) || !buildingVisibleTo(w, team, t.id, teamOf(w, t.owner))) continue;
         const d = distToBuilding(c.x, c.y, t);
         if (d <= range && d < ed) { ed = d; eb = t; }
       }
@@ -200,7 +236,7 @@ export function stepBuildingArrows(w: World): void {
     b.aimY = best.y;
     b.atkT = 0.35;
     const tm = FORMATION_MODS[best.formation];
-    damageUnit(w, best, a.dps * tm.takenRanged * DT, b.owner, undefined, true);
+    damageUnit(w, best, a.dps * COMBAT.unitDamageMult * tm.takenRanged * arrowMult(w, team, c.x, c.y, best) * DT, b.owner, undefined, true);
   }
 }
 

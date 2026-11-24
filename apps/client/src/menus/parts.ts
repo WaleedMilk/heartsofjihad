@@ -1,10 +1,12 @@
-import { COMMANDERS, type CommanderId } from "@hoj/sim";
+import { COMMANDERS, HANDICAP, type CommanderId } from "@hoj/sim";
+import { CODEX } from "../codex";
+import { met } from "../unlocks";
 import { ICON } from "./icons";
 
 export const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 export { hexColor as teamHex } from "../config";
 
-const BODY: Record<string, string> = { cavalry: "Cavalry", archer: "Archer", infantry: "Infantry" };
+const BODY: Record<string, string> = { cavalry: "Cavalry", archer: "Archer", infantry: "Brute" };
 export const kitLine = (id: CommanderId): string => `${BODY[COMMANDERS[id].body] ?? COMMANDERS[id].body} · ${COMMANDERS[id].ability.name}`;
 
 export const emblem = (id: CommanderId, size = 40): string => `<span class="mn-emb" style="--s:${size}px">${COMMANDERS[id].arabic}</span>`;
@@ -33,8 +35,13 @@ function detailHtml(v: string): string {
   if (v === "") return `<div class="mn-dhead">${plainEmblem(ICON.ban, 56)}<div><b>No commander</b><small>This seat plays with ordinary units only.</small></div></div>`;
   const c = COMMANDERS[v as CommanderId];
   return `<div class="mn-dhead">${emblem(c.id, 56)}<div><b>${esc(c.name)}</b><small>${esc(c.title)}</small></div></div>
-    <dl class="mn-kit"><dt>Class</dt><dd>${BODY[c.body] ?? c.body}</dd><dt>Ability</dt><dd><b>${esc(c.ability.name)}</b> (${c.ability.cooldownSec} s) &mdash; ${esc(c.ability.blurb)}</dd><dt>Passive</dt><dd>${esc(c.passive)}</dd></dl>`;
+    <dl class="mn-kit"><dt>Class</dt><dd>${BODY[c.body] ?? c.body}</dd><dt>Ability</dt><dd><b>${esc(c.ability.name)}</b> (${c.ability.cooldownSec} s) &mdash; ${esc(c.ability.blurb)}</dd><dt>Passive</dt><dd>${esc(c.passive)}</dd></dl>
+    <p class="mn-codex">${CODEX[c.id] ? (met().includes(c.id) ? esc(CODEX[c.id]!) : `<i>History: play with or against ${esc(c.name)} to read about them.</i>`) : ""}</p>`;
 }
+
+/** Handicap button text and the next value in the -30..+30 cycle (steps of 10). */
+export const hcLabel = (h: number): string => (h > 0 ? `+${h}%` : h < 0 ? `${h}%` : "Even");
+export const hcNext = (h: number): number => (h >= HANDICAP.max ? HANDICAP.min : h + HANDICAP.step);
 
 let popEl: HTMLElement | null = null;
 export function closeCommanderPicker(): void { popEl?.remove(); popEl = null; }

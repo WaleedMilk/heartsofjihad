@@ -13,6 +13,8 @@ export declare const ICON: {
     readonly play: string;
     readonly help: string;
     readonly flag: string;
+    readonly crown: string;
+    readonly ghost: string;
     readonly skull: string;
     readonly stop: string;
     readonly formation: string;
@@ -25,6 +27,8 @@ export declare const ICON: {
     readonly archer: string;
     readonly cavalry: string;
     readonly knight: string;
+    readonly shieldman: string;
+    readonly stance: string;
     readonly spearman: string;
     readonly mangonel: string;
     readonly boat: string;

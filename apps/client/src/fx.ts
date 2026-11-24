@@ -57,7 +57,7 @@ export class Effects {
       g.circle(px, py, 1.6).fill(0xffffff);
     } else if (((now / 130 + id) | 0) % 2 === 0) {
       const a = hash(id, (now / 130) | 0) * Math.PI * 2;
-      g.arc(tx, ty - 10, 8, a, a + 1.9).stroke({ width: 2.2, color: 0xffffff, alpha: 0.85 });
+      g.moveTo(tx + Math.cos(a) * 8, ty - 10 + Math.sin(a) * 8).arc(tx, ty - 10, 8, a, a + 1.9).stroke({ width: 2.2, color: 0xffffff, alpha: 0.85 });
       g.circle(tx + Math.cos(a + 1) * 6, ty - 10 + Math.sin(a + 1) * 6, 1.8).fill({ color: 0xfff2b0, alpha: 0.9 });
     }
   }

@@ -8,7 +8,7 @@ export interface Conn {
  * Bump when the saved shape (lobby, world, bot memory) changes incompatibly. A save from another version is dropped
  * instead of loaded, so a deploy can never crash a room on state it no longer understands.
  */
-export declare const SAVE_VERSION = 3;
+export declare const SAVE_VERSION = 5;
 /** Everything a Durable Object needs to bring a room back after a restart or deploy (sockets are not part of it). */
 export interface RoomSave {
     v: number;
@@ -68,7 +68,11 @@ export declare class Room {
     private addSpectator;
     disconnect(conn: Conn): void;
     message(conn: Conn, msg: ClientMsg): void;
+    /** The one place a `ready` message is built: everything a (re)joining client needs to match the world. */
+    private readyMsg;
     private exploredFor;
+    /** Enemy Citadels and flags the viewer's team has explored the ground of: lets a rejoining client redraw their borders. */
+    private sourcesFor;
     private roadTiles;
     private mapData;
     /** Swap two seats wholesale, with everything that points at them (sockets, tokens, host role). */
@@ -76,6 +80,8 @@ export declare class Room {
     /** The map holds fewer players than are in the lobby: the lowest seats play (the host always does), the rest watch. */
     private demoteOverflow;
     startGame(): void;
+    /** Host-chosen tweaks for the next game: the next map that fits, teams shifted one place, fresh random commanders. */
+    private applyRematchChanges;
     /** Reset a finished match to the lobby: same people, same settings, AI fill-ins open again. */
     private backToLobby;
     /** One 10 Hz step: AI thinks, queued commands apply, everyone gets their own filtered snapshot. */

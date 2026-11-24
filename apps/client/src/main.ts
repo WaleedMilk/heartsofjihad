@@ -4,6 +4,15 @@ import type { ClientMsg, MapData, ServerMsg, SimIn, SimOut, SnapMsg } from "@hoj
 import { ALL_COMMANDER_IDS, COMMANDER_IDS, MAPS, type BotLevel } from "@hoj/sim";
 import { renderLobby } from "./lobby";
 import { OnlineNet } from "./net";
+// fonts are bundled (no Google Fonts request): Cinzel for titles, Inter for the UI, Amiri for Arabic names
+import "@fontsource/cinzel/latin-600.css";
+import "@fontsource/cinzel/latin-700.css";
+import "@fontsource/inter/latin-400.css";
+import "@fontsource/inter/latin-600.css";
+import "@fontsource/inter/latin-700.css";
+import "@fontsource/amiri/arabic-400.css";
+import "@fontsource/amiri/arabic-700.css";
+import "@fontsource/amiri/latin-700.css";
 import "./style/base.css";
 import "./style/hud.css";
 import "./style/menus.css";
@@ -26,7 +35,7 @@ const SPEED = Number(params.get("speed") ?? 1);
 
 initSettings();
 const app = new Application();
-await app.init({ resizeTo: window, background: "#d8c9a4", antialias: true, resolution: window.devicePixelRatio || 1, autoDensity: true });
+await app.init({ resizeTo: window, background: "#17120d", antialias: true, resolution: window.devicePixelRatio || 1, autoDensity: true });
 document.getElementById("app")!.replaceChildren(app.canvas);
 
 const game = new Game(app);
@@ -34,7 +43,7 @@ const game = new Game(app);
 // `?room=CODE` joins an online room straight away; otherwise the setup menu offers offline play or an online room
 let online: { room: string; name: string } | null = null;
 let tutorial = params.get("tutorial") === "1";
-let offline: { commanders: Array<string | null>; levels: BotLevel[]; flood: boolean; storm: boolean } | null = null;
+let offline: { commanders: Array<string | null>; levels: BotLevel[]; flood: boolean; storm: boolean; regicide?: boolean; handicaps?: number[] } | null = null;
 /** `?flood=0` / `?storm=0` switch the map events off for quick-start games */
 const URL_FLOOD = params.get("flood") !== "0", URL_STORM = params.get("storm") !== "0";
 const pre = params.get("hero");
@@ -59,7 +68,7 @@ if (roomParam) {
 } else {
   const setup = await runSetup({ map: MAP_ID, players: PLAYERS });
   if (setup.online) online = setup.online;
-  else { MAP_ID = setup.map; PLAYERS = setup.players; tutorial = setup.tutorial === true; offline = { commanders: setup.commanders, levels: setup.levels, flood: setup.flood, storm: setup.storm }; }
+  else { MAP_ID = setup.map; PLAYERS = setup.players; tutorial = setup.tutorial === true; offline = { commanders: setup.commanders, levels: setup.levels, flood: setup.flood, storm: setup.storm, regicide: setup.regicide, handicaps: setup.handicaps }; }
 }
 
 if (offline) await game.loadAssets(PLAYERS, offline.commanders);
@@ -72,7 +81,8 @@ app.stage.addChild(screenLayer);
 ui.attachScreenLayer(screenLayer);
 for (const id of ["panel", "selbar"]) document.getElementById(id)!.addEventListener("click", (e) => { const el = (e.target as HTMLElement).closest("button"); if (el) ui.hud.onClick(el as HTMLElement, e as MouseEvent); });
 let themeMap = MAP_ID;
-const startView = (map: MapData, players: number, teams: number[], seat: number, roads: number[] = [], explored?: string): void => {
+const startView = (map: MapData, players: number, teams: number[], seat: number, roads: number[] = [], explored?: string, sources: number[] = []): void => {
+  game.rememberSources(sources);
   if (ready) { game.resync(map.tiles, roads); if (explored) game.mergeExplored(seat, explored); return; } // reconnect: just catch up on terrain
   document.body.classList.remove("menu");
   game.init(map, players, teams, MAPS.some((m) => m.id === themeMap) ? (themeMap as MapTheme) : "steppe");
@@ -101,7 +111,7 @@ if (online) {
         if (m.lobby.phase === "lobby") { if (ready) location.reload(); else renderLobby(picker, m.lobby, mySeat, netSend); } // a rematch: reload into the fresh lobby
         else if (m.lobby.phase === "ended" && !ready) { picker.style.display = "flex"; picker.innerHTML = `<h2>The match just ended</h2><p>Waiting for a rematch…</p>`; }
       }
-      else if (m.t === "ready") { picker.style.display = "none"; if (ready) startView(fromWireMap(m.map), m.players, m.teams, m.seat, m.roads, m.explored); else void game.loadAssets(m.players, "all").then(() => startView(fromWireMap(m.map), m.players, m.teams, m.seat, m.roads, m.explored)); }
+      else if (m.t === "ready") { picker.style.display = "none"; if (ready) startView(fromWireMap(m.map), m.players, m.teams, m.seat, m.roads, m.explored, m.sources); else void game.loadAssets(m.players, "all").then(() => startView(fromWireMap(m.map), m.players, m.teams, m.seat, m.roads, m.explored, m.sources)); }
       else if (m.t === "explored") { if (ready) game.mergeExplored(m.seat, m.bits); }
       else if (m.t === "error") { picker.style.display = "flex"; picker.innerHTML = `<h2>${m.message}</h2><a href="${location.pathname}" class="card start">Back to menu</a>`; net.close(); }
     },
@@ -109,7 +119,7 @@ if (online) {
     onState: (s) => { status.textContent = s === "reconnecting" ? "Connection lost: reconnecting…" : ""; status.style.display = s === "reconnecting" ? "block" : "none"; },
   });
   netSend = (m) => net.send(m);
-  window.addEventListener("hoj-rematch", () => { if (ui.spectator) location.reload(); else net.send({ t: "rematch" }); });
+  window.addEventListener("hoj-rematch", (e) => { if (ui.spectator) location.reload(); else net.send({ t: "rematch", ...((e as CustomEvent).detail ?? {}) }); });
   const badge = document.getElementById("specbadge")!;
   send = (m) => {
     if (m.t === "cmd") { if (!ui.spectator) net.send({ t: "cmd", cmd: m.cmd }); }
@@ -130,7 +140,7 @@ if (online) {
     else if (ready) game.applySnap(m);
   };
   const bots = params.get("bots") === "0" || SANDBOX ? [] : Array.from({ length: PLAYERS - 1 }, (_, i) => i + 1);
-  send({ t: "init", seed: SEED, players: PLAYERS, map: MAP_ID, sandbox: SANDBOX, bots, speed: SPEED, commanders: offline.commanders, levels: offline.levels, flood: offline.flood, storm: offline.storm });
+  send({ t: "init", seed: SEED, players: PLAYERS, map: MAP_ID, sandbox: SANDBOX, bots, speed: SPEED, commanders: offline.commanders, levels: offline.levels, flood: offline.flood, storm: offline.storm, regicide: offline.regicide, handicaps: offline.handicaps });
 }
 
 const tut = tutorial ? initTutorial(game) : null;

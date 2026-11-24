@@ -7,6 +7,8 @@ export * from "./data/world";
 export * from "./data/terrain";
 export * from "./data/buildings";
 export * from "./data/combat";
+export * from "./data/territory";
+export * from "./territory";
 export * from "./formations";
 export * from "./types";
 export * from "./mapgen/generate";

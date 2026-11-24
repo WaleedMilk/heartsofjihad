@@ -137,7 +137,7 @@ export class MapBuilder {
     if (clear) this.level(x, y, 2.5);
   }
   /** a single (non-mirrored) point, for things that sit on the map centre */
-  pointOnce(kind: PointKind, x: number, y: number): void { this.points.push({ kind, x, y }); }
+  pointOnce(kind: PointKind, x: number, y: number, clear = false): void { this.points.push({ kind, x, y }); if (clear) this.level(x, y, 2.5); }
   feature(kind: string, x: number, y: number): void { for (const [cx, cy] of this.copies(x, y)) this.features.push({ kind, x: cx, y: cy }); }
 
   build(): GameMap {

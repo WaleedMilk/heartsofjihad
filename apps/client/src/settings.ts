@@ -2,24 +2,28 @@ import { audio } from "./audio";
 import { runTerminal } from "./unlocks";
 import { ICON } from "./menus/icons";
 import { esc, toggle } from "./menus/parts";
+import { ambientOn } from "./ambient";
+import { RELEASES } from "./changelog";
+import { KEY_ACTIONS, RESERVED, keyLabel, rebind, resetKeys } from "./keys";
 
-type Tab = "audio" | "controls" | "graphics" | "secrets";
-const TABS: Array<[Tab, string, string]> = [["audio", "Audio", ICON.sound], ["controls", "Controls", ICON.keys], ["graphics", "Graphics", ICON.screen], ["secrets", "Secrets", ICON.lock]];
+type Tab = "audio" | "controls" | "graphics" | "news" | "secrets";
+const TABS: Array<[Tab, string, string]> = [["audio", "Audio", ICON.sound], ["controls", "Controls", ICON.keys], ["graphics", "Graphics", ICON.screen], ["news", "What's new", ICON.book], ["secrets", "Secrets", ICON.lock]];
 
 const KEYS: Array<[string, string]> = [
   ["Select", "Drag a box; double-click selects all of a kind; Ctrl/Cmd+click adds to the selection"],
   ["Orders", "Right-click or Shift+click to move, attack or gather"],
-  ["Quick select", "E soldiers, V settlers, I idle settlers, Ctrl+A everything"],
+  ["Quick select", "Soldiers, settlers and idle settlers have remappable keys above; Ctrl+A selects everything"],
   ["Control groups", "Ctrl+1..9 sets a group, 1..9 recalls it (double-tap centres on it)"],
-  ["Commands", "C attack-move, X stop, F torch, Q commander ability, U unload / leave pyramid, Z cycle formation"],
   ["Game", "P pause (offline), Space jump to last alert, . centre on selection, Tab switch view (offline)"],
-  ["Camera", "WASD, screen edge or middle-mouse to pan; wheel zooms (trackpad: turn on Trackpad scrolling in Graphics for two-finger pan); H goes home"],
+  ["Camera", "Camera keys (remappable above), arrow keys, screen edge or middle-mouse to pan; wheel zooms (trackpad: turn on Trackpad scrolling in Graphics for two-finger pan); H goes home"],
 ];
 
 const get = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
 const put = (k: string, v: string): void => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
 const scaleNow = (): number => { const n = Number(get("hoj-ui-scale")); return Number.isFinite(n) && n >= 0.8 && n <= 1.4 ? n : 1; };
-const applyScale = (n: number): void => { document.documentElement.style.setProperty("--ui-scale", String(n)); };
+/** The HUD shrinks on short screens (laptops) so the bottom bar never swallows the map; the Settings slider multiplies this. */
+const autoFit = (): number => Math.min(1, Math.max(0.78, window.innerHeight / 900));
+const applyScale = (n: number): void => { document.documentElement.style.setProperty("--ui-scale", String(+(n * autoFit()).toFixed(3))); };
 const pct = (v: number, min: number, max: number): string => `${Math.round(((v - min) / (max - min)) * 100)}%`;
 
 const slider = (label: string, attrs: string, v: number, min: number, max: number, step: number, show: string): string =>
@@ -32,7 +36,11 @@ export function initSettings(): void {
   const log: string[] = ["Age of Sultanate terminal. Type help."];
   let tab: Tab = "audio";
   let fresh = false;
+  /** the action waiting for its new key, and a message about the last attempt */
+  let capture: string | null = null;
+  let keyMsg = "";
   applyScale(scaleNow());
+  window.addEventListener("resize", () => applyScale(scaleNow()));
 
   const pane = (): string => {
     if (tab === "audio") {
@@ -40,11 +48,18 @@ export function initSettings(): void {
       return `<div class="mn-sliders">${slider("Master", 'data-snd="master"', p.master, 0, 1, 0.05, `${Math.round(p.master * 100)}%`)}${slider("Effects", 'data-snd="sfx"', p.sfx, 0, 1, 0.05, `${Math.round(p.sfx * 100)}%`)}${slider("Music", 'data-snd="music"', p.music, 0, 1, 0.05, `${Math.round(p.music * 100)}%`)}</div>
         <div class="mn-togs">${toggle('data-snd="musicOn"', p.musicOn, "Music on", "Background music while you play")}</div>`;
     }
-    if (tab === "controls") return `<dl class="mn-keys">${KEYS.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
+    if (tab === "controls") {
+      const rows = KEY_ACTIONS.map((a) => `<button type="button" class="mn-keyrow${capture === a.id ? " on" : ""}" data-remap="${a.id}"><span>${esc(a.label)}</span><kbd>${capture === a.id ? "press a key…" : esc(keyLabel(a.id))}</kbd></button>`).join("");
+      return `<p class="mn-lead">Click an action, then press the key you want (Esc cancels). ${esc(keyMsg)}</p><div class="mn-remap">${rows}</div><button type="button" class="mn-keyreset" data-keyreset="1">Reset keys to defaults</button>
+        <dl class="mn-keys">${KEYS.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
+    }
     if (tab === "graphics") {
       const sc = scaleNow();
       return `<div class="mn-sliders">${slider("UI scale", 'data-gfx="scale"', sc, 0.8, 1.4, 0.05, `${Math.round(sc * 100)}%`)}</div>
-        <div class="mn-togs">${toggle('data-gfx="help"', get("hoj-help") !== "0", "Show help", "Control hints on the map while you play")}${toggle('data-gfx="edge"', get("hoj-edge") !== "0", "Edge scrolling", "Move the mouse to the screen edge to pan")}${toggle('data-gfx="trackpad"', get("hoj-trackpad") === "1", "Trackpad scrolling", "Two-finger scroll pans the map and pinch zooms. Leave off if you use a mouse wheel")}</div>`;
+        <div class="mn-togs">${toggle('data-gfx="help"', get("hoj-help") !== "0", "Show help", "Control hints on the map while you play")}${toggle('data-gfx="edge"', get("hoj-edge") !== "0", "Edge scrolling", "Move the mouse to the screen edge to pan")}${toggle('data-gfx="ambient"', ambientOn(), "Ambient effects", "Drifting cloud shadows and sparkling water. Turn off to save battery")}${toggle('data-gfx="trackpad"', get("hoj-trackpad") === "1", "Trackpad scrolling", "Two-finger scroll pans the map and pinch zooms. Leave off if you use a mouse wheel")}</div>`;
+    }
+    if (tab === "news") {
+      return RELEASES.map((r) => `<h3 class="mn-rel">Version ${esc(r.version)} <small>${esc(r.title)}</small></h3>${r.groups.map((g) => `<h4 class="mn-relg">${esc(g.name)}</h4><ul class="mn-relist">${g.items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>`).join("")}`).join("");
     }
     return `<p class="mn-lead">A terminal for cheat codes. Type help for commands.</p><pre class="mn-term">${log.map(esc).join("\n")}</pre>
       <form class="mn-termform"><span>&gt;</span><input id="termin" autocomplete="off" spellcheck="false" placeholder="type a command or cheat code"></form>`;
@@ -65,6 +80,9 @@ export function initSettings(): void {
   btn.addEventListener("click", () => (panel.style.display === "flex" ? close() : open()));
   panel.addEventListener("click", (e) => {
     const t = e.target as HTMLElement;
+    const rm = t.closest<HTMLElement>("[data-remap]")?.dataset["remap"];
+    if (rm) { capture = capture === rm ? null : rm; keyMsg = ""; render(); return; }
+    if (t.closest("[data-keyreset]")) { resetKeys(); capture = null; keyMsg = "Keys reset."; render(); return; }
     const tb = t.closest<HTMLElement>("[data-tab]")?.dataset["tab"] as Tab | undefined;
     if (tb) { tab = tb; render(); }
     else if (t.closest("[data-close]") || t === panel) close();
@@ -86,6 +104,7 @@ export function initSettings(): void {
     } else if (g === "scale") { put("hoj-ui-scale", String(Number(t.value))); applyScale(Number(t.value)); }
     else if (g === "help") put("hoj-help", t.checked ? "1" : "0");
     else if (g === "edge") put("hoj-edge", t.checked ? "1" : "0");
+    else if (g === "ambient") put("hoj-ambient", t.checked ? "1" : "0");
     else if (g === "trackpad") put("hoj-trackpad", t.checked ? "1" : "0");
     if (g) window.dispatchEvent(new CustomEvent("hoj-prefs"));
   });
@@ -98,6 +117,23 @@ export function initSettings(): void {
     render();
   });
   // keep typing in the terminal from steering the game
-  panel.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") close(); });
+  panel.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (capture) {
+      e.preventDefault();
+      const k = e.key.toLowerCase();
+      if (k === "escape") { capture = null; keyMsg = ""; render(); return; }
+      if (["shift", "control", "alt", "meta"].includes(k)) return;
+      if (RESERVED.has(k)) keyMsg = "That key is reserved (digits are control groups).";
+      else {
+        const clash = rebind(capture, k);
+        keyMsg = clash ? `Already used by "${clash}".` : "";
+        if (!clash) capture = null;
+      }
+      render();
+      return;
+    }
+    if (e.key === "Escape") close();
+  });
   panel.addEventListener("keyup", (e) => e.stopPropagation());
 }

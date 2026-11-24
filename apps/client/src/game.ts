@@ -1,12 +1,13 @@
 import {
   ALL_COMMANDER_IDS, COMMANDERS, HERO_FX, POINT_FLOATS, POINT_KINDS, POINTS, unitDef,
-  BUILDING_FLOATS, BUILDING_KINDS, BUILDINGS, canPlace, FLAG, BFLAG, isForest, stormCovers, T, UNIT_FLOATS, UNIT_KINDS, UNITS,
+  BUILDING_FLOATS, BUILDING_KINDS, BUILDINGS, canPlace, computeTerritory, countOwned, sourcesOf, territoryAllows, unitCapFromTiles, type TSource, FLAG, BFLAG, isForest, stormCovers, T, UNIT_FLOATS, UNIT_KINDS, UNITS,
   type BuildingKind, type UnitKind,
 } from "@hoj/sim";
 import { unpackMask, type MapData, type SnapMsg } from "@hoj/protocol";
 import { Application, Container, Graphics, Sprite, Text, Texture } from "pixi.js";
 import { hash01, makeTreeArt, placeTrees, type TreeArt, type TreeSpot } from "./art";
 import { audio } from "./audio";
+import { Ambient } from "./ambient";
 import { Camera } from "./camera";
 import { Effects } from "./fx";
 import { SPRITE_SCALE, TEAM_COLORS, TEAM_NAMES, TILE } from "./config";
@@ -55,6 +56,9 @@ const HERO_SPRITE: Record<string, string> = {
 const SNAP_MS = 100;
 const GHOST_MS = 20000;
 
+/** below this zoom, units get role pips and team rings so crowds stay readable */
+const LOW_ZOOM = 0.75;
+
 export class Game {
   readonly world = new Container();
   readonly units = new Map<number, UView>();
@@ -89,6 +93,8 @@ export class Game {
   nameOf(p: number): string { return esc(this.names[p] || TEAM_NAMES[p % 6]!); }
   tick = 0;
   winner = -2;
+  /** player wearing the crown (clear leader), -1 = nobody */
+  leader = -1;
   /** post-match summary (arrives with the winning snapshot) and the flood / sandstorm state */
   report: SnapMsg["report"] | undefined;
   env: SnapMsg["env"] = { flood: [3, 0], storm: [3, 0, 0, 0, 0, 0] };
@@ -113,6 +119,11 @@ export class Game {
   /** where each unit we ordered was sent, drawn as a faint line while it travels */
   orderTargets = new Map<number, { x: number; y: number; kind: "move" | "attack" | "gather" }>();
   private overlay = new Graphics();
+  /** borders: faint team tint plus an edge line, redrawn only when a Citadel or flag appears or falls */
+  private borderG = new Graphics();
+  private ambient: Ambient | null = null;
+  private citadelHitAt = new Map<number, number>();
+  private terr: { key: string; grid: Int8Array; src: TSource[]; owned: number[] } | null = null;
   private pointGround = new Graphics();
   private pointNodes = new Map<number, { node: Container; art: Graphics; spr: Sprite | null; team: number; looted: boolean }>();
   private veinNodes: Container[] = [];
@@ -142,7 +153,7 @@ export class Game {
 
   constructor(private app: Application) {
     this.entities.sortableChildren = true;
-    this.world.addChild(this.ground, this.decals, this.raised, this.pointGround, this.entities, this.fire, this.fireAdd, this.overlay, this.eventG);
+    this.world.addChild(this.ground, this.decals, this.raised, this.pointGround, this.borderG, this.entities, this.fire, this.fireAdd, this.overlay, this.eventG);
     this.fireAdd.blendMode = "add";
     app.stage.addChild(this.world);
   }
@@ -235,6 +246,8 @@ export class Game {
     this.fogSprite.zIndex = 1e9;
     this.fogSprite.visible = new URLSearchParams(location.search).get("fog") !== "0";
     this.world.addChild(this.fogSprite);
+    this.ambient = new Ambient(map.w, map.h, map.tiles);
+    this.world.addChildAt(this.ambient.layer, this.world.getChildIndex(this.fire));
     this.addPaperEdge(map.w * TILE, map.h * TILE);
 
     this.camera = new Camera(this.world, map.w * TILE, map.h * TILE);
@@ -333,6 +346,7 @@ export class Game {
     const now = performance.now();
     this.tick = m.tick;
     this.winner = m.winner;
+    this.leader = m.leader;
     if (m.report) this.report = m.report;
     this.env = m.env;
     this.wind = m.wind;
@@ -429,13 +443,20 @@ export class Game {
       if (this.isMine(b.owner) && m.buildings[i + 7]! < b.qLen) audio.play("trainDone", 0.7);
       if (m.buildings[i + 5]! < b.hp - 0.5 && b.progress >= 1 && this.isVisible(b.x, b.y)) {
         this.effects.dustPuff((b.x + Math.random() * b.w) * TILE, (b.y + b.h * 0.6) * TILE, true);
-        if (b.kind === "citadel" && this.isMine(b.owner)) this.shakeUntil = Math.max(this.shakeUntil, now + 140);
+        // chips fly off whatever was hit; a struck Citadel also booms (louder when it is ours)
+        const hx = (b.x + Math.random() * b.w) * TILE, hy = (b.y + b.h * (0.3 + Math.random() * 0.5)) * TILE;
+        this.effects.hitSpark(hx, hy);
+        if (Math.random() < 0.5) this.effects.hitSpark(hx + 6, hy - 4);
+        if (b.kind === "citadel") {
+          if (this.isMine(b.owner)) this.shakeUntil = Math.max(this.shakeUntil, now + 140);
+          if (now - (this.citadelHitAt.get(b.id) ?? 0) > 450) { this.citadelHitAt.set(b.id, now); audio.play("citadelHit", this.isMine(b.owner) ? 0.9 : 0.55); }
+        }
       }
       b.hp = m.buildings[i + 5]!; b.progress = m.buildings[i + 6]!; b.qLen = m.buildings[i + 7]!;
       this.updateDamage(b); b.qProg = m.buildings[i + 8]!;
       b.flags = m.buildings[i + 9]!; b.aimX = m.buildings[i + 10]!; b.aimY = m.buildings[i + 11]!;
       b.queue = [];
-      for (let p = m.buildings[i + 12]!; p >= 1; p = Math.floor(p / 9)) { const k = UNIT_KINDS[(p % 9) - 1]; if (k) b.queue.push(k); }
+      for (let p = m.buildings[i + 12]!; p >= 1; p = Math.floor(p / 10)) { const k = UNIT_KINDS[(p % 10) - 1]; if (k) b.queue.push(k); }
       b.stale = false;
     }
     for (const [id, b] of [...this.buildings]) {
@@ -446,6 +467,7 @@ export class Game {
       else b.stale = true;
     }
     this.recomputeBlocked();
+    this.refreshTerritory();
 
     for (const e of m.events) {
       this.eventSound(e.k, e.x, e.y);
@@ -613,7 +635,7 @@ export class Game {
   private spawnCorpse(v: UView, now: number): void {
     const art = this.unitArt(v.kind, v.hero);
     const team = v.owner % art.frames.length;
-    const { dir, flip } = dirFor(v.facing);
+    const { dir, flip } = dirFor(v.facing, art.diag);
     const node = new Container();
     const body = new Sprite(art.frames[team]![dir].die[0]!);
     body.anchor.set(art.ax, art.ay);
@@ -677,8 +699,8 @@ export class Game {
       c.height = horizontal ? 1 : 64;
       const x = c.getContext("2d")!;
       const gr = horizontal ? x.createLinearGradient(0, 0, 64, 0) : x.createLinearGradient(0, 0, 0, 64);
-      gr.addColorStop(0, "rgba(216,201,164,1)");
-      gr.addColorStop(1, "rgba(216,201,164,0)");
+      gr.addColorStop(0, "rgba(23,18,13,1)");
+      gr.addColorStop(1, "rgba(23,18,13,0)");
       x.fillStyle = gr;
       x.fillRect(0, 0, c.width, c.height);
       const t = Texture.from(c);
@@ -842,7 +864,84 @@ export class Game {
     return null;
   }
 
+  /** Enemy Citadels and flags the server says we have explored (restored after a reconnect); dropped once we see the spot is empty. */
+  private remembered = new Map<number, { id: number; owner: number; kind: BuildingKind; x: number; y: number }>();
+  rememberSources(list: number[]): void {
+    for (let i = 0; i + 4 < list.length; i += 5) this.remembered.set(list[i]!, { id: list[i]!, owner: list[i + 1]!, kind: list[i + 2] === 0 ? "citadel" : "flag", x: list[i + 3]!, y: list[i + 4]! });
+    this.terr = null;
+    if (this.map) this.refreshTerritory();
+  }
+
+  /** Border grid from the Citadels and flags we know of (our own are exact; enemy ones where we have seen them). */
+  private refreshTerritory(): void {
+    const known = [...this.buildings.values()].map((b) => ({ id: b.id, owner: b.owner, kind: b.kind, x: b.x, y: b.y, built: b.progress >= 1, dead: false }));
+    for (const [id, r] of this.remembered) {
+      if (this.buildings.has(id) || this.isVisible(r.x, r.y)) { this.remembered.delete(id); continue; } // seen again, or seen to be gone
+      known.push({ ...r, built: true, dead: false });
+    }
+    const src = sourcesOf(known);
+    const key = src.map((s) => s.id).join(",");
+    if (this.terr && this.terr.key === key) return;
+    const grid = computeTerritory(this.map.w, this.map.h, src);
+    this.terr = { key, grid, src, owned: countOwned(grid, this.tiles, this.players) };
+    this.drawBorders();
+  }
+
+  /** Is this tile inside the viewed player's borders? (Always true before any claim is known.) */
+  ownsGround(tx: number, ty: number): boolean {
+    const t = this.terr;
+    if (!t || !t.src.some((s) => s.owner === this.viewer)) return true;
+    return tx >= 0 && ty >= 0 && tx < this.map.w && ty < this.map.h && t.grid[ty * this.map.w + tx] === this.viewer;
+  }
+
+  /** Unit limit for the viewed player: grows with the walkable ground inside their borders. */
+  unitCap(): number {
+    let bonus = 0;
+    const team = this.teamOf(this.viewer);
+    for (let i = 0; i < this.points.length; i += POINT_FLOATS) {
+      const k = POINT_KINDS[this.points[i + 1]!];
+      if ((k === "diwan" || k === "pyramid") && this.points[i + 4] === team) bonus += POINTS.diwan.capBonus;
+    }
+    return unitCapFromTiles(this.terr?.owned[this.viewer] ?? 0, bonus);
+  }
+
+  private drawBorders(): void {
+    const g = this.borderG, t = this.terr!, W = this.map.w, H = this.map.h;
+    g.clear();
+    const at = (x: number, y: number): number => (x < 0 || y < 0 || x >= W || y >= H ? -1 : t.grid[y * W + x]!);
+    for (let o = 0; o < this.players; o++) {
+      const col = TEAM_COLORS[o % 6]!;
+      let any = false;
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          if (at(x, y) !== o) continue;
+          any = true;
+          g.rect(x * TILE, y * TILE, TILE, TILE);
+        }
+      }
+      if (!any) continue;
+      g.fill({ color: col, alpha: 0.12 });
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          if (at(x, y) !== o) continue;
+          if (at(x, y - 1) !== o) g.moveTo(x * TILE, y * TILE).lineTo((x + 1) * TILE, y * TILE);
+          if (at(x, y + 1) !== o) g.moveTo(x * TILE, (y + 1) * TILE).lineTo((x + 1) * TILE, (y + 1) * TILE);
+          if (at(x - 1, y) !== o) g.moveTo(x * TILE, y * TILE).lineTo(x * TILE, (y + 1) * TILE);
+          if (at(x + 1, y) !== o) g.moveTo((x + 1) * TILE, y * TILE).lineTo((x + 1) * TILE, (y + 1) * TILE);
+        }
+      }
+      g.stroke({ width: 3, color: col, alpha: 0.85 });
+    }
+  }
+
+  /** Why a building can't go here, for the toast: "" when it can. */
+  placeWhy(kind: BuildingKind, tx: number, ty: number): string {
+    if (!this.terr) return "";
+    return territoryAllows(this.terr.grid, this.map.w, this.map.h, this.terr.src, this.viewer, kind, tx, ty) ? "" : kind === "flag" ? "A flag must stand inside your borders, connected to your Citadel and 4 tiles from your other flags" : "Outside your borders: build a flag to claim more ground";
+  }
+
   placeOk(kind: BuildingKind, tx: number, ty: number): boolean {
+    if (this.placeWhy(kind, tx, ty)) return false;
     const refs = [...this.buildings.values()].map((b) => ({ kind: b.kind, x: b.x, y: b.y }));
     return canPlace({ w: this.map.w, h: this.map.h, tiles: this.tiles, blocked: this.blocked, gold: this.map.gold }, refs, kind, tx, ty);
   }
@@ -887,6 +986,29 @@ export class Game {
     }
   }
 
+  /** shieldmen: arrows that hit the raised shield stick and pile up; spearmen: a planted-spear brace mark */
+  private arrowsStuck = new Map<number, number>();
+  private stuckAt = new Map<number, number>();
+  private drawDugIn(ov: Graphics, v: UView, x: number, y: number, now: number): void {
+    const active = (v.flags & FLAG.dugIn) !== 0;
+    const col = active ? 0xf2e2b0 : 0xb8a878;
+    ov.ellipse(x, y + 2, 11, 5.5).stroke({ width: 2, color: col, alpha: active ? 0.9 : 0.5 });
+    if (v.kind !== "shieldman" || !active) return;
+    let n = this.arrowsStuck.get(v.id) ?? 0;
+    const slot = Math.floor(now / 450);
+    if (n < 9 && this.stuckAt.get(v.id) !== slot) {
+      this.stuckAt.set(v.id, slot);
+      for (const e of this.units.values()) {
+        if (e.kind === "archer" && e.owner !== v.owner && (e.flags & FLAG.attacking) && Math.hypot(e.cx - v.cx, e.cy - v.cy) < 8) { n++; this.arrowsStuck.set(v.id, n); break; }
+      }
+    }
+    for (let k = 0; k < n; k++) {
+      const a = -1.9 + k * 0.38, r = 6 + (k % 3) * 2;
+      const ax = x + Math.cos(a) * r, ay = y - 16 + Math.sin(a) * r * 0.9;
+      ov.moveTo(ax, ay).lineTo(ax + 1.5 * (k % 2 ? 1 : -1), ay - 6).stroke({ width: 1.2, color: 0x3a2a18, alpha: 0.95 });
+    }
+  }
+
   frame(): void {
     const now = performance.now();
     const t = Math.min(1, (now - this.lastSnapAt) / SNAP_MS);
@@ -895,6 +1017,10 @@ export class Game {
     fireG.clear();
     this.fireAdd.clear();
     ov.clear();
+    if (this.ambient) {
+      const a = this.camera.toWorld(0, 0), b = this.camera.toWorld(window.innerWidth, window.innerHeight);
+      this.ambient.frame(now, this.wind, { x0: a.x, y0: a.y, x1: b.x, y1: b.y });
+    }
     this.framePoints(now);
     this.frameVeins(ov);
     this.frameEvents(now);
@@ -908,16 +1034,20 @@ export class Game {
       v.node.zIndex = p.y * TILE;
       const moving = (v.flags & FLAG.moving) !== 0;
       const art = this.unitArt(v.kind, v.hero);
-      const anim: Anim = v.ghostUntil ? "idle" : v.flags & FLAG.attacking ? "attack" : moving ? "walk" : v.flags & FLAG.working ? "attack" : "idle";
-      const { dir, flip } = dirFor(v.facing);
+      const anim: Anim = v.ghostUntil ? "idle" : v.flags & (FLAG.dugIn | FLAG.digging) ? "stance" : v.flags & FLAG.attacking ? "attack" : moving ? "walk" : v.flags & FLAG.working ? "attack" : "idle";
+      const { dir, flip } = dirFor(v.facing, art.diag);
       const list = art.frames[v.owner % art.frames.length]![dir][anim];
-      const fi = ((Math.floor(((now - v.animT0) / 1000) * art.fps[anim]) % list.length) + list.length) % list.length;
+      // dug-in: frame 0 while settling or standing down, then the held frames breathe
+      const fi = anim === "stance" && list.length > 1
+        ? (v.flags & FLAG.digging ? 0 : 1 + (Math.floor(((now - v.animT0) / 1000) * art.fps[anim]) % (list.length - 1)))
+        : ((Math.floor(((now - v.animT0) / 1000) * art.fps[anim]) % list.length) + list.length) % list.length;
       v.body.texture = list[fi]!;
       const big = v.hero ? SPRITE_SCALE * 1.3 : SPRITE_SCALE;
       v.body.scale.set(flip ? -big : big, big);
       const stunned = (v.flags & FLAG.stunned) !== 0;
       v.node.alpha = v.ghostUntil ? 0.35 : v.flags & FLAG.ghost ? 0.4 : (v.flags & FLAG.ambush) && !this.isMine(v.owner) ? 0.75 : 1;
       v.body.tint = now < v.flashUntil ? 0xffd6c8 : stunned ? 0x9fb4ff : v.flags & FLAG.slowed ? 0x8fd0ff : 0xffffff;
+      if (v.flags & 49152) this.drawDugIn(ov, v, x, y, now);
       if (this.selected.has(v.id)) {
         const tc = TEAM_COLORS[v.owner % TEAM_COLORS.length]!;
         ov.ellipse(x, y + 3, 13.5, 7).stroke({ width: 4.5, color: 0x000000, alpha: 0.45 });
@@ -951,7 +1081,19 @@ export class Game {
         }
       }
       const max = this.maxHp(v);
-      if (!v.ghostUntil && (v.hp < max || this.selected.has(v.id) || (this.hover?.k === "u" && this.hover.id === v.id))) { const hs = Math.max(0.9, Math.min(1.9, 1 / Math.pow(this.camera.zoom, 0.6))); this.hpBar(x - 11 * hs, y - 30, 22 * hs, v.hp / max, this.isMine(v.owner)); }
+      const hs = Math.max(0.9, Math.min(1.9, 1 / Math.pow(this.camera.zoom, 0.6)));
+      const lowZoom = this.camera.zoom < LOW_ZOOM;
+      if (!v.ghostUntil && (v.hp < max || this.selected.has(v.id) || (this.hover?.k === "u" && this.hover.id === v.id))) {
+        this.hpBar(x - 11 * hs, y - 30, 22 * hs, v.hp / max, this.isMine(v.owner));
+        this.rolePip(x - 11 * hs - 5 * hs, y - 28.5, v.kind, hs);
+      } else if (!v.ghostUntil && lowZoom) this.rolePip(x, y - 30, v.kind, hs);
+      const rank = (v.flags >> 16) & 7;
+      if (rank && !v.ghostUntil) this.rankChevrons(x + 11 * hs + 4 * hs, y - 27, rank, hs);
+      if (!v.ghostUntil && lowZoom && !this.selected.has(v.id)) {
+        // zoomed out, units blur into one blob: a team-colour ring underfoot keeps each side readable
+        const tc = TEAM_COLORS[v.owner % TEAM_COLORS.length]!;
+        ov.ellipse(x, y + 3, 11, 5.5).stroke({ width: 3.2, color: 0x000000, alpha: 0.35 }).ellipse(x, y + 3, 11, 5.5).stroke({ width: 1.8, color: tc, alpha: 0.95 });
+      }
       if (v.flags & FLAG.attacking) this.attackFx(v.kind === "archer", x, y - 10, v.aimX * TILE, v.aimY * TILE, now, v.id);
       if (v.flags & (FLAG.carryGold | FLAG.carryWood)) {
         // load on the back: a gold nugget or a bundle of logs
@@ -960,6 +1102,10 @@ export class Game {
         else ov.rect(cx - 6, cy - 2, 12, 3).fill(0x8a5a2b).rect(cx - 6, cy + 1, 12, 3).fill(0x6b4420).stroke({ width: 1, color: 0x3e2a16 });
       }
       if (v.kind === "boat" && v.cd > 0) for (let k = 0; k < v.cd; k++) ov.rect(x - 14 + k * 4, y - 36, 3, 5).fill(0xf2e3b0).stroke({ width: 1, color: 0x3a2a14 });
+      if (v.hero && this.fallen.has(v.owner)) {
+        // a defeated player's commander: a pale ghostly ring marks it as neutral
+        ov.ellipse(x, y + 3, 14, 7).stroke({ width: 2, color: 0xdfe8f2, alpha: 0.55 + 0.25 * Math.sin(now / 400) });
+      }
       if (v.hero) this.heroMark(ov, x, y, v.owner, now);
       if (v.hero && ALL_COMMANDER_IDS[v.hero - 1] === "ahmadRaza") {
         // the force field: a shimmering dome that swallows arrows
@@ -1132,6 +1278,26 @@ export class Game {
     }
   }
 
+  /** A tiny role marker next to the health bar so soldiers can be told apart in a crowd: square infantry, triangle archer, diamond cavalry, hexagon siege, dot settler. */
+  private rolePip(x: number, y: number, kind: UView["kind"], k: number): void {
+    const o = this.overlay, s = 3.2 * k;
+    switch (kind) {
+      case "infantry": case "spearman": case "shieldman": o.rect(x - s, y - s, s * 2, s * 2); break;
+      case "archer": o.poly([x, y - s - 0.6, x + s + 0.6, y + s, x - s - 0.6, y + s]); break;
+      case "cavalry": case "knight": o.poly([x, y - s - 1, x + s + 1, y, x, y + s + 1, x - s - 1, y]); break;
+      case "mangonel": o.poly([x - s, y - s * 0.6, x, y - s * 1.2, x + s, y - s * 0.6, x + s, y + s * 0.6, x, y + s * 1.2, x - s, y + s * 0.6]); break;
+      default: o.circle(x, y, s * 0.85);
+    }
+    o.fill(0xf3e9c8).stroke({ width: 1, color: 0x1a1208 });
+  }
+  /** veteran rank: one or two gold chevrons beside the health bar */
+  private rankChevrons(x: number, y: number, rank: number, k: number): void {
+    const o = this.overlay, s = 2.6 * k;
+    for (let i = 0; i < rank; i++) {
+      const yy = y - i * 3.2 * k;
+      o.moveTo(x - s, yy + s * 0.6).lineTo(x, yy - s * 0.4).lineTo(x + s, yy + s * 0.6).stroke({ width: 1.6 * k, color: 0xf2c230 });
+    }
+  }
   private hpBar(x: number, y: number, w: number, f: number, friendly: boolean): void {
     const c = f > 0.6 ? 0x4cd964 : f > 0.3 ? 0xf2c230 : 0xe24b3b;
     this.overlay.rect(x - 1, y - 1, w + 2, 5).fill({ color: 0x000000, alpha: 0.7 }).rect(x, y, w * Math.max(0, f), 3).fill(friendly ? c : 0xe24b3b);

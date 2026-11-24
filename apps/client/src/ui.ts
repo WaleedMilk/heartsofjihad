@@ -1,3 +1,4 @@
+import { actionFor, keyFor } from "./keys";
 import {
   ALL_COMMANDER_IDS, COMMANDERS, POINT_FLOATS, anchorFor, FORMATIONS, T, type BuildingKind, type Command, type FormationKind, type UnitKind,
 } from "@hoj/sim";
@@ -127,6 +128,7 @@ export class UI {
     const vein = g.veinAt(p.x / TILE, p.y / TILE);
     if (vein >= 0 && sel.some((u) => u.kind === "settler")) {
       if ((g.veins[vein * 2] ?? 1) <= 0) this.toast("That vein has run dry");
+      else if (!g.ownsGround(Math.floor(p.x / TILE), Math.floor(p.y / TILE))) this.toast("Outside your borders: build a flag nearby to mine here");
       else this.cmd({ t: "mine", owner: this.me(), ids: sel.filter((u) => u.kind === "settler").map((u) => u.id), vein });
       return;
     }
@@ -140,6 +142,7 @@ export class UI {
     if (sel.some((u) => u.kind === "settler") && dragLen < 14) {
       // trees are drawn taller than their tile, so also accept a click on the canopy (forest tiles just below)
       const f = this.treeNear(p.x / TILE, p.y / TILE);
+      if (f && !g.ownsGround(f.tx, f.ty)) { this.toast("Outside your borders: build a flag nearby to chop here"); return; }
       if (f) { this.cmd({ t: "chop", owner: this.me(), ids, tx: f.tx, ty: f.ty }); return; }
     }
     this.issueMove(p.x / TILE, p.y / TILE, dragLen > 14 ? { x: (rd.cx - rd.sx) / dragLen, y: (rd.cy - rd.sy) / dragLen } : undefined);
@@ -187,6 +190,15 @@ export class UI {
     }
     if (this.mode.t === "attack") cursor = "crosshair";
     canvas.style.cursor = cursor;
+  }
+
+  /** B: dig the selected spearmen / shieldmen in, or stand them down if any are dug in. */
+  toggleStance(): void {
+    const ds = this.game.selectedUnits().filter((u) => u.kind === "spearman" || u.kind === "shieldman");
+    if (!ds.length) return;
+    const on = !ds.some((u) => u.flags & 49152);
+    this.cmd({ t: "stance", owner: this.me(), ids: ds.map((u) => u.id), on });
+    this.panelSig = "";
   }
 
   cancelMode(): void { this.mode = { t: "none" }; this.game.ghost = null; this.game.roadPreview = []; this.panelSig = ""; }
@@ -266,27 +278,29 @@ export class UI {
         return;
       }
       const k = e.key.toLowerCase();
+      const act = actionFor(k);
       if (e.code.startsWith("Digit") && e.code !== "Digit0") {
         // Ctrl/Cmd or Shift + 1..9 sets a control group (browsers keep Ctrl+digit for tabs on some systems), plain 1..9 recalls it
         e.preventDefault();
         const n = Number(e.code.slice(5));
         if (e.ctrlKey || e.metaKey || e.shiftKey) this.hud.setGroup(n); else this.hud.recallGroup(n);
       }
-      else if (k === "z") this.setFormation(FORMATIONS[(FORMATIONS.indexOf(this.formation) + 1) % FORMATIONS.length]!);
-      else if (k === "p") this.hud.togglePause();
-      else if (k === ".") { const ids = [...g.selected]; if (ids.length) this.hud.centreOn(ids); else if (g.selectedBuilding !== null) { const b = g.buildings.get(g.selectedBuilding); if (b) { g.camera.x = (b.x + b.w / 2) * TILE; g.camera.y = (b.y + b.h / 2) * TILE; } } }
+      else if (act === "formation") this.setFormation(FORMATIONS[(FORMATIONS.indexOf(this.formation) + 1) % FORMATIONS.length]!);
+      else if (act === "pause") this.hud.togglePause();
+      else if (act === "centre") { const ids = [...g.selected]; if (ids.length) this.hud.centreOn(ids); else if (g.selectedBuilding !== null) { const b = g.buildings.get(g.selectedBuilding); if (b) { g.camera.x = (b.x + b.w / 2) * TILE; g.camera.y = (b.y + b.h / 2) * TILE; } } }
       else if (k === "tab") { e.preventDefault(); this.switchViewer(); }
-      else if (k === "h") g.goHome();
+      else if (act === "home") g.goHome();
       else if (k === " ") { e.preventDefault(); const p = g.lastPing; if (p) { g.camera.x = p.x * TILE; g.camera.y = p.y * TILE; } }
       else if (k === "escape") { this.cancelMode(); g.selected.clear(); g.selectedBuilding = null; this.panelSig = ""; }
-      else if (k === "x") { const ids = g.selectedUnits().map((u) => u.id); if (ids.length) this.cmd({ t: "stop", owner: this.me(), ids }); }
-      else if (k === "f") this.startTorch();
-      else if (k === "q") this.startAbility();
-      else if (k === "e") this.selectGroup("military");
-      else if (k === "v") this.selectGroup("settlers");
-      else if (k === "i") this.selectGroup("idle");
-      else if (k === "u") this.leave();
-      else if (k === "c") this.toggleAttack();
+      else if (act === "stop") { const ids = g.selectedUnits().map((u) => u.id); if (ids.length) this.cmd({ t: "stop", owner: this.me(), ids }); }
+      else if (act === "stance") this.toggleStance();
+      else if (act === "torch") this.startTorch();
+      else if (act === "ability") this.startAbility();
+      else if (act === "soldiers") this.selectGroup("military");
+      else if (act === "settlers") this.selectGroup("settlers");
+      else if (act === "idle") this.selectGroup("idle");
+      else if (act === "unload") this.leave();
+      else if (act === "attack") this.toggleAttack();
       else if (k === "delete" || k === "backspace") this.demolish();
       else this.held.add(k);
     });
@@ -395,7 +409,7 @@ export class UI {
     const { tx, ty } = g.worldToTile(sx, sy);
     const a = anchorFor(this.mode.kind, tx, ty);
     const ids = g.selectedUnits().filter((u) => u.kind === "settler").map((u) => u.id);
-    if (!g.placeOk(this.mode.kind, a.x, a.y) || ids.length === 0) { this.toast("Can't build there"); return; }
+    if (!g.placeOk(this.mode.kind, a.x, a.y) || ids.length === 0) { this.toast(g.placeWhy(this.mode.kind, a.x, a.y) || "Can't build there"); return; }
     const kind = this.mode.kind;
     this.cmd({ t: "build", owner: this.me(), ids, kind, x: a.x, y: a.y });
     if (!keep) this.cancelMode();
@@ -603,10 +617,10 @@ export class UI {
   frame(dtMs: number): void {
     const g = this.game;
     const speed = (900 * dtMs) / 1000 / g.camera.zoom;
-    if (this.held.has("w") || this.held.has("arrowup")) g.camera.y -= speed;
-    if (this.held.has("s") || this.held.has("arrowdown")) g.camera.y += speed;
-    if (this.held.has("a") || this.held.has("arrowleft")) g.camera.x -= speed;
-    if (this.held.has("d") || this.held.has("arrowright")) g.camera.x += speed;
+    if (this.held.has(keyFor("camUp")) || this.held.has("arrowup")) g.camera.y -= speed;
+    if (this.held.has(keyFor("camDown")) || this.held.has("arrowdown")) g.camera.y += speed;
+    if (this.held.has(keyFor("camLeft")) || this.held.has("arrowleft")) g.camera.x -= speed;
+    if (this.held.has(keyFor("camRight")) || this.held.has("arrowright")) g.camera.x += speed;
     g.camera.apply(this.app.screen.width, this.app.screen.height);
 
     // selection box and facing arrow (screen space)
@@ -749,6 +763,7 @@ export class UI {
     else if (a === "stop") { const ids = g.selectedUnits().map((u) => u.id); if (ids.length) this.cmd({ t: "stop", owner: this.me(), ids }); }
     else if (a === "sel") this.selectGroup(v as "military" | "settlers" | "idle");
     else if (a === "ability") this.mode.t === "ability" ? this.cancelMode() : this.startAbility();
+    else if (a === "stance") this.toggleStance();
     else if (a === "torch") this.mode.t === "torch" ? this.cancelMode() : this.startTorch();
     else if (a === "build") { this.mode = { t: "build", kind: v as BuildingKind }; this.panelSig = ""; this.toast("Click to place (Shift to place several, Esc/right-click cancels)"); }
     else if (a === "road") { this.mode = { t: "road", tiles: new Set(), painting: false }; this.panelSig = ""; this.toast("Drag to paint a road"); }

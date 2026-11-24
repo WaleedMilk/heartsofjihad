@@ -1,5 +1,5 @@
 import {
-  ALL_COMMANDER_IDS, BOT_LEVELS, botStep, COMMANDER_IDS, createWorld, endSnapshots, EVENT_DEFAULTS, exportWorld, getMapDef, importWorld, MAPS, newBotMem, snapshotFor, step,
+  ALL_COMMANDER_IDS, BOT_LEVELS, botStep, COMMANDER_IDS, createWorld, endSnapshots, EVENT_DEFAULTS, exportWorld, getMapDef, HANDICAP, importWorld, MAPS, newBotMem, snapshotFor, step,
   type BotLevel, type BotMem, type Command, type CommanderId, type World, type WorldSave,
 } from "@hoj/sim";
 import { encodeSnap, packMask, toWireMap, type ClientMsg, type LobbyState, type SeatInfo, type ServerMsg } from "@hoj/protocol";
@@ -11,7 +11,7 @@ export interface Conn { send(msg: ServerMsg | ArrayBuffer): void }
  * Bump when the saved shape (lobby, world, bot memory) changes incompatibly. A save from another version is dropped
  * instead of loaded, so a deploy can never crash a room on state it no longer understands.
  */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 5;
 
 /** Everything a Durable Object needs to bring a room back after a restart or deploy (sockets are not part of it). */
 export interface RoomSave {
@@ -34,7 +34,7 @@ export const GRACE_MS = 30000;
 const MAX_CMDS_PER_TICK = 120;
 const MAX_IDS = 400;
 
-const openSeat = (): SeatInfo => ({ kind: "open", name: "", connected: false, team: 0, commander: "random", level: "normal" });
+const openSeat = (): SeatInfo => ({ kind: "open", name: "", connected: false, team: 0, commander: "random", level: "normal", handicap: 0 });
 
 /**
  * One match room: lobby (seats, teams, commanders, AI difficulty), then the authoritative simulation.
@@ -61,7 +61,7 @@ export class Room {
   private leftAt = new Map<number, number>();
 
   constructor(readonly id: string, private rand: () => number = Math.random, private now: () => number = Date.now) {
-    this.lobby = { room: id, map: "steppe", ...EVENT_DEFAULTS, hostSeat: 0, seats: [openSeat(), openSeat()], phase: "lobby" };
+    this.lobby = { room: id, map: "steppe", ...EVENT_DEFAULTS, regicide: false, hostSeat: 0, seats: [openSeat(), openSeat()], phase: "lobby" };
     this.lobby.seats.forEach((s, i) => (s.team = i));
   }
 
@@ -173,7 +173,7 @@ export class Room {
     // a returning host keeps the role; it only passes to a newcomer when there is no host seat left to wait for
     if (this.lobby.seats[this.lobby.hostSeat]?.kind !== "human") this.lobby.hostSeat = seat;
     conn.send({ t: "welcome", seat, token: this.tokenOf.get(seat)! });
-    if (this.playing && this.world) conn.send({ t: "ready", map: this.mapData(), players: this.world.players, teams: this.world.ps.map((p) => p.team), seat: this.watching.get(seat) ?? seat, roads: this.roadTiles(), explored: this.exploredFor(this.watching.get(seat) ?? seat) });
+    if (this.playing && this.world) conn.send(this.readyMsg(this.watching.get(seat) ?? seat));
     this.broadcastLobby();
   }
   private tokenOf = new Map<number, string>();
@@ -184,7 +184,7 @@ export class Room {
     const follow = this.lobby.seats[host]?.kind === "human" ? host : 0;
     this.specs.set(conn, follow);
     conn.send({ t: "welcome", seat: follow, token: "", spectator: true });
-    if (this.playing && this.world) conn.send({ t: "ready", map: this.mapData(), players: this.world.players, teams: this.world.ps.map((p) => p.team), seat: follow, roads: this.roadTiles(), explored: this.exploredFor(follow) });
+    if (this.playing && this.world) conn.send(this.readyMsg(follow));
     this.broadcastLobby(); // everyone, so the watcher count updates
   }
 
@@ -225,6 +225,7 @@ export class Room {
         if (msg.map !== undefined && MAPS.some((m) => m.id === msg.map)) this.lobby.map = msg.map;
         if (typeof msg.flood === "boolean") this.lobby.flood = msg.flood;
         if (typeof msg.storm === "boolean") this.lobby.storm = msg.storm;
+        if (typeof msg.regicide === "boolean") this.lobby.regicide = msg.regicide;
         const def = getMapDef(this.lobby.map);
         const want = msg.players ?? this.lobby.seats.length;
         const humans = Math.max(...this.lobby.seats.map((s, i) => (s.kind === "human" ? i + 1 : 0)), 1);
@@ -244,6 +245,7 @@ export class Room {
         const set = msg.set;
         if (set.team !== undefined && Number.isInteger(set.team) && set.team >= 0 && set.team < MAX_SEATS) s.team = set.team;
         if (set.commander !== undefined && (set.commander === "" || set.commander === "random" || (ALL_COMMANDER_IDS as readonly string[]).includes(set.commander))) s.commander = set.commander;
+        if (host && set.handicap !== undefined && Number.isInteger(set.handicap) && set.handicap >= HANDICAP.min && set.handicap <= HANDICAP.max && set.handicap % HANDICAP.step === 0) s.handicap = set.handicap;
         if (set.level !== undefined && BOT_LEVELS.includes(set.level)) s.level = set.level;
         if (set.name !== undefined && s.kind === "human" && mine) s.name = String(set.name).slice(0, 16);
         if (host && set.kind !== undefined && (s.kind !== "human" || !s.connected) && (set.kind === "open" || set.kind === "ai")) {
@@ -273,7 +275,10 @@ export class Room {
         return;
       }
       case "rematch": {
-        if (this.lobby.phase === "ended") this.backToLobby();
+        if (this.lobby.phase !== "ended") return;
+        this.backToLobby();
+        if (host) this.applyRematchChanges(msg);
+        this.broadcastLobby();
         return;
       }
       case "start": {
@@ -286,10 +291,29 @@ export class Room {
   }
 
   // ---------- the match ----------
+  /** The one place a `ready` message is built: everything a (re)joining client needs to match the world. */
+  private readyMsg(seat: number): ServerMsg {
+    const w = this.world!;
+    return { t: "ready", map: this.mapData(), players: w.players, teams: w.ps.map((p) => p.team), seat, roads: this.roadTiles(), explored: this.exploredFor(seat), sources: this.sourcesFor(seat) };
+  }
   private exploredFor(seat: number): string {
     const w = this.world!;
+    if (w.ps[seat]?.ghost) return packMask(new Uint8Array(w.map.w * w.map.h).fill(1)); // a ghost sees everything
     return packMask(w.explored[w.ps[seat]?.team ?? 0]!);
   }
+  /** Enemy Citadels and flags the viewer's team has explored the ground of: lets a rejoining client redraw their borders. */
+  private sourcesFor(seat: number): number[] {
+    const w = this.world!;
+    const team = w.ps[seat]?.team ?? 0;
+    const ex = w.explored[team]!;
+    const out: number[] = [];
+    for (const b of w.buildings) {
+      if (b.dead || !b.built || (b.kind !== "citadel" && b.kind !== "flag") || (w.ps[b.owner]?.team ?? -1) === team) continue;
+      if (ex[(b.y + (b.kind === "citadel" ? 1 : 0)) * w.map.w + b.x + (b.kind === "citadel" ? 1 : 0)]) out.push(b.id, b.owner, b.kind === "citadel" ? 0 : 1, b.x, b.y);
+    }
+    return out;
+  }
+
   private roadTiles(): number[] {
     const out: number[] = [];
     this.world!.map.road.forEach((v, i) => { if (v) out.push(i); });
@@ -349,7 +373,8 @@ export class Room {
     const taken = new Set(seats.map((s) => s.commander).filter((c) => c && c !== "random"));
     const pool = COMMANDER_IDS.filter((c) => !taken.has(c)) as CommanderId[];
     const commanders = seats.map((s) => {
-      if (s.commander === "random") return pool.length ? pool.splice(Math.floor(this.rand() * pool.length), 1)[0]! : null;
+      // Regicide needs everyone to have a commander
+      if (s.commander === "random" || (this.lobby.regicide && s.commander === "")) return pool.length ? pool.splice(Math.floor(this.rand() * pool.length), 1)[0]! : null;
       return s.commander === "" ? null : (s.commander as CommanderId);
     });
     // team ids compacted so unused numbers do not create empty teams
@@ -357,14 +382,31 @@ export class Room {
     const teams = seats.map((s) => ids.indexOf(s.team));
     const seed = Math.floor(this.rand() * 2 ** 31);
     this.watching.clear();
-    this.world = createWorld(seed, seats.length, this.lobby.map, { teams, commanders, flood: this.lobby.flood, storm: this.lobby.storm });
+    this.world = createWorld(seed, seats.length, this.lobby.map, { teams, commanders, flood: this.lobby.flood, storm: this.lobby.storm, regicide: this.lobby.regicide, handicaps: seats.map((s) => s.handicap) });
     this.levels = seats.map((s) => s.level);
     this.mems.clear();
     this.queue = [];
     this.lobby.phase = "playing";
-    for (const [conn, seat] of this.conns) conn.send({ t: "ready", map: this.mapData(), players: seats.length, teams, seat, roads: this.roadTiles(), explored: this.exploredFor(seat) });
-    for (const [conn, seat] of this.specs) conn.send({ t: "ready", map: this.mapData(), players: seats.length, teams, seat, roads: this.roadTiles(), explored: this.exploredFor(seat) });
+    for (const [conn, seat] of this.conns) conn.send(this.readyMsg(seat));
+    for (const [conn, seat] of this.specs) conn.send(this.readyMsg(seat));
     this.broadcastLobby();
+  }
+
+  /** Host-chosen tweaks for the next game: the next map that fits, teams shifted one place, fresh random commanders. */
+  private applyRematchChanges(o: { rotateMap?: boolean; swapTeams?: boolean; reroll?: boolean }): void {
+    const seats = this.lobby.seats;
+    if (o.rotateMap === true) {
+      const i = MAPS.findIndex((m) => m.id === this.lobby.map);
+      for (let k = 1; k <= MAPS.length; k++) {
+        const m = MAPS[(i + k) % MAPS.length]!;
+        if (seats.length >= m.minPlayers && seats.length <= m.maxPlayers) { this.lobby.map = m.id; break; }
+      }
+    }
+    if (o.swapTeams === true) {
+      const ids = [...new Set(seats.map((s) => s.team))].sort((a, b) => a - b);
+      for (const s of seats) s.team = ids[(ids.indexOf(s.team) + 1) % ids.length]!;
+    }
+    if (o.reroll === true) for (const s of seats) s.commander = "random";
   }
 
   /** Reset a finished match to the lobby: same people, same settings, AI fill-ins open again. */

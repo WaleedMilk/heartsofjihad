@@ -156,7 +156,7 @@ Two unlockable commanders, entered with cheat codes in the terminal in the ⚙ S
 - **Not done yet:** per-name rivalry records (a local win/loss tally exists), a surrender vote, chat. See `docs/POLISH_REVIEW.md` for the design review.
 
 ## 1.0 polish pass
-- **Name and address:** the game is called Age of Sultanate and lives at cordobatech.ca/war (version 1.0, see `CHANGELOG.md`).
+- **Name and address:** the game is called Age of Sultanate and lives at cordobatech.ca/war (version 1.1 in progress, see `CHANGELOG.md`).
 - **Roster for 1.0:** infantry, archers, cavalry, settlers, plus mangonels (Siege Workshop, range 9, 3.5x damage to buildings) and transport boats. Spearmen and knights stay in the data files but are not trainable (barracks: infantry and archer; stable: cavalry) and the bots never build them.
 - **HUD:** one themed icon set, selection cards with health, a 3-column command grid with hotkey badges and costs (unaffordable costs in red), a production queue with cancel-and-refund and rally flags, a left badge column (soldiers, settlers, idle settlers with a count, control groups), an alert feed (building finished, idle settlers, enemy near base, commander fallen, under attack), hover cards, pause, resign, collapsible help.
 - **Controls:** Shift/Ctrl+1..9 set a control group, 1..9 recall (twice to look), Z cycles formation, P pauses (offline), `.` centres on the selection, Space jumps to the last alert, edge scrolling, middle-mouse pan, eased wheel zoom (a mouse wheel zooms; **Trackpad scrolling** in Settings > Graphics makes two-finger scroll pan and pinch zoom). Touch: tap selects or orders, one finger drags to pan, two fingers pan and pinch-zoom. Players show by name (lobby names, "AI n" or "You") rather than colour, with a players/watching count above the list.
@@ -172,3 +172,32 @@ Two unlockable commanders, entered with cheat codes in the terminal in the ⚙ S
 - **Surviving deploys:** the room (lobby, tokens, world) is saved to Durable Object storage every 5 s and on lobby changes, and restored on restart; saves are versioned (`SAVE_VERSION`) and a mismatched save just resets that room to the lobby. A failing tick is skipped, a bad command dropped.
 - **Mangonel:** sight 9 (it out-sees an archer tower, sight 8, as it out-ranges it, 9 vs 7).
 
+
+## 1.1 (in progress)
+Decided with the owner after playtest feedback ("collecting is too addictive, little reason to fight, turtling works"). Built in milestones; **Shipped** means in the code now.
+
+**Shipped**
+- **Unit damage cut:** everything that damages a unit (melee, arrows, charge impact) is multiplied by `COMBAT.unitDamageMult` = 0.85 (`data/combat.ts`). Damage to buildings is untouched. Mangonel HP is 117.
+- **Speed classes:** a move order caps a group's speed per class (foot / mounted / siege, `speedClassOf` in `data/units.ts`), not at the slowest unit overall. Attack orders and chases clear the cap; the Square formation's speed penalty only applies to units under a move order.
+- **Bottom bar:** building tiles are grouped Production (barracks, stable, siege workshop, dock), Defense (archer tower, watchtower, palisade) and Extra (bridge, road) with colour-coded tile edges; the HUD scale auto-fits screen height; the commander card is beside the minimap; role markers and team rings show when zoomed out.
+
+**Built (sim + client: borders tinted with an edge line, flag tile in Extra, n/cap in the top bar, refusal toasts; not yet playtested)**
+- **Borders and flags** (`data/territory.ts`, `territory.ts`, `systems/territory.ts`): Citadel border radius 13, wood flag (40 wood, 8 s, radius 7, spaced 4 apart, max 14). Nearest source owns a tile. Gathering wood/gold, roads and every building only inside your own borders (bridges are the one exception: they can go anywhere). New flags only where connected back to the Citadel; a cut-off flag keeps its border but cannot found more. A vein outside your border is no longer dug.
+- **Unit cap** 20 + 1 per 20 owned walkable tiles beyond 350, max 80. Over the cap training pauses and units move 10% slower (`TERRITORY.overCapSpeed`).
+- **Gold:** veins hold 1,800; each start has exactly one vein inside its border and at least one more within 26 tiles (all maps and the generator; `validateMap` enforces it). The Citadel trickle stays.
+- **Bots** plant flags toward gold, wood, or the dock shore (profile `flags`: easy 2, normal 6, hard 9).
+- **Archer towers** debuffed: dps 9 to 7, range 7 to 6.5, build 18 s to 28 s. **Allied buildings can no longer be torched.**
+- Alliances already exist: the lobby team button, and no friendly fire for units, towers or orders.
+
+**Built: stances, shieldman, forest cover, smart targeting** (data in `STANCE`, `COVER`, `COUNTER` in `data/combat.ts`; not yet playtested)
+
+**Decided, not built yet** (see `CHANGELOG.md` when each ships; formation marching and no-stacking, centre prize, brigades strip, key remapping remain)
+- **Client for borders:** draw borders, flag placement ghost, sprite, n/cap display in red when over, toasts for refused orders, tutorial step, `SAVE_VERSION` bump.
+- **Battle mechanics (owner's picks):** spearman **brace** stance (extra damage to chargers, most vs cavalry; slow to enter/exit; auto-exits and attacks once charged); new **shield soldier** (costlier infantry) with a **shield stance** (defense bonus, immune to arrows, cannot move or attack, exit only by player, arrows visibly stick); **forest cover** (less arrow damage in trees; palisades give no cover but block arrows); **smart targeting** (counters first); groups **march in formation** and units never stack. Not chosen: flank damage, mangonel splash, retreat penalty, regen.
+- **UI:** brigades strip (named control groups on hotkeys) and key remapping in Settings.
+- **Centre prize:** a neutral point at each map centre that heals, gives vision and +5 unit cap to its holder.
+- **Spoils and veterancy:** kills pay ~20% of the unit's cost; units earn up to two ranks from kills; the 30-minute cap score becomes a Renown score (kills, razed buildings, objectives) instead of Citadel HP.
+- **Defeated players** keep their commander as a neutral ghost in the map centre (hostile only to whoever it attacks, for 30 s), with full-map vision; a crown marks the leader's name.
+- **Retention:** per-seat handicap, Regicide mutator, rematch with changes, rivalry by name, post-match key moments, tutorial skip.
+- **Look:** diagonal facings, ambient world life, combat juice, bundled fonts.
+- **Parked:** doctrines and other ideas are in `docs/FUTURE.md`.

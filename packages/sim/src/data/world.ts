@@ -24,6 +24,22 @@ export const EVENT_DEFAULTS: { flood: boolean; storm: boolean } = { flood: true,
 /** "Most valuable commander" score weights. */
 export const MVP_WEIGHTS = { kill: 2, commanderKill: 10, lost: -0.5 } as const;
 
+/** Spoils of war: a kill pays the killer a share of the victim's gold cost; razing a building refunds a share of its wood. */
+export const SPOILS = { killShare: 0.2, maxPerKill: 25, razeWoodShare: 0.25, razeMax: 60 } as const;
+/** Veterancy: kills needed for each rank (capped at 4 ranks); each rank adds damage and heals a slice of base HP on promotion. */
+export const VETERANCY = { ranks: [3, 8, 15, 25] as readonly number[], damagePerRank: 0.06, healShare: 0.15 } as const;
+/** Time-cap score: kills, razed buildings, commander kills, held points; Citadel HP only breaks ties. */
+export const RENOWN = { kill: 1, commanderKill: 10, razed: 3, point: 8 } as const;
+
+/** Lobby handicap: speed percent per seat, in steps. */
+export const HANDICAP = { min: -30, max: 30, step: 10 } as const;
+/** The defeated player's commander: neutral until it attacks; the attacked team may then fight it for this long. */
+export const GHOST = { provokeSec: 30, spawnSearch: 30 } as const;
+/** Story beats kept for the post-match summary. */
+export const MOMENTS = { max: 40 } as const;
+/** The crown: worn by the clear leader (army and buildings value) in games of 3+ players after a few minutes. */
+export const CROWN = { minPlayers: 3, afterSec: 300, lead: 1.2, citadelValue: 400, checkEvery: 20 } as const;
+
 export const EVENTS = {
   flood: {
     earliestSec: 8 * 60,
@@ -73,6 +89,16 @@ export const MOVEMENT = {
   minMult: 0.3,
   /** unit body radius in tiles, used by separation */
   radius: 0.35,
+  /** settled units overlapping closer than this fraction of body width are eased apart (no stacking) */
+  /** share of an overlap a marching unit resolves itself when it meets a settled one (the settled unit steps aside for the rest) */
+  moverYield: 0.15,
+  /** sideways slip (share of the overlap) two marching units take to pass each other */
+  slipSide: 0.6,
+  settleOverlap: 0.7,
+  /** share of the overlap removed per tick between settled units */
+  settleRelax: 0.25,
+  /** a unit marching in formation never slows below this share of its class pace to arrive together with the rest */
+  formationPaceFloor: 0.4,
 };
 
 export const SANDBOX_SPAWN = { settler: 3, infantry: 8, archer: 6, cavalry: 3 } as const;

@@ -1,10 +1,11 @@
 import { ALL_COMMANDER_IDS, MAPS, type BotLevel, type CommanderId } from "@hoj/sim";
+import { rivalLine } from "./rivalry";
 import { pickable } from "./unlocks";
 import { TEAM_COLORS, TEAM_NAMES } from "./config";
 import { ICON } from "./menus/icons";
 import { mapPanel } from "./menus/mapPanel";
 import { paintThumbs } from "./menus/mapThumb";
-import { commanderChip, esc, openCommanderPicker, seg, teamHex, toggle } from "./menus/parts";
+import { commanderChip, esc, hcLabel, hcNext, openCommanderPicker, seg, teamHex, toggle } from "./menus/parts";
 import type { ClientMsg, LobbyState } from "@hoj/protocol";
 
 const LEVELS: Array<[string, string]> = [["easy", "Easy"], ["normal", "Normal"], ["hard", "Hard"]];
@@ -18,13 +19,15 @@ export function renderLobby(el: HTMLElement, lobby: LobbyState, mySeat: number, 
     `<button type="button" class="mn-team" data-seat="${i}" data-team="${val}" ${can ? "" : "disabled"} title="${can ? "Click to change team" : "Team"}"><i class="mn-dot" style="background:${teamHex(TEAM_COLORS[val % 6]!)}"></i>${TEAM_NAMES[val % 6]}</button>`;
   const seats = lobby.seats.map((s, i) => {
     const mine = i === mySeat;
+    const rival = mine ? "" : rivalLine(s.name);
     const can = host || mine;
     let head: string;
-    if (s.kind === "human") head = `<div class="mn-sname"><b>${esc(s.name)}${i === lobby.hostSeat ? ` <span class="mn-host" title="Host">${ICON.star}</span>` : ""}${mine ? " (you)" : ""}</b><small>${s.connected ? "Connected" : "Reconnecting..."}</small></div>${mine ? `<button type="button" class="mn-btn mini" data-rename="1" title="Change your name">Rename</button>` : ""}${host && !mine ? `<button type="button" class="mn-btn mini" data-kick="${i}" title="Remove this player from the room">Kick</button>` : ""}`;
+    if (s.kind === "human") head = `<div class="mn-sname"><b>${esc(s.name)}${i === lobby.hostSeat ? ` <span class="mn-host" title="Host">${ICON.star}</span>` : ""}${mine ? " (you)" : ""}</b><small>${s.connected ? "Connected" : "Reconnecting..."}${rival ? ` &middot; ${esc(rival)}` : ""}</small></div>${mine ? `<button type="button" class="mn-btn mini" data-rename="1" title="Change your name">Rename</button>` : ""}${host && !mine ? `<button type="button" class="mn-btn mini" data-kick="${i}" title="Remove this player from the room">Kick</button>` : ""}`;
     else if (s.kind === "ai") head = `<div class="mn-sname"><b>AI</b><small>${s.level[0]!.toUpperCase()}${s.level.slice(1)}</small></div>${host ? seg(LEVELS, s.level, `data-seat="${i}" data-f="level"`) : ""}`;
     else head = `<div class="mn-sname"><b>Open seat</b><small>Waiting for a player...</small></div>`;
     const toggleKind = host && (s.kind !== "human" || !s.connected) ? `<button type="button" class="mn-btn mini" data-seat="${i}" data-kind="${s.kind === "ai" || s.kind === "human" ? "open" : "ai"}">${s.kind === "ai" || s.kind === "human" ? "Make open" : "Make AI"}</button>` : "";
-    const body = s.kind !== "open" ? `${teamBtn(i, s.team, can)}${commanderChip(s.commander, `data-seat="${i}" data-f="commander"`, can)}` : "";
+        const hcBtn = s.kind !== "open" ? `<button type="button" class="mn-btn mini hc${s.handicap ? " on" : ""}" data-hc="${i}" ${host ? "" : "disabled"} title="Handicap: speed of gathering, building and training${host ? " (click to change)" : ""}">${hcLabel(s.handicap)}</button>` : "";
+    const body = s.kind !== "open" ? `${hcBtn}${teamBtn(i, s.team, can)}${commanderChip(s.commander, `data-seat="${i}" data-f="commander"`, can)}` : "";
     const over = i >= map.maxPlayers;
     return `<div class="mn-seat lob${s.kind === "open" ? " open" : ""}${over ? " over" : ""}" ${over ? `title="${esc(map.name)} fits ${map.maxPlayers} players: this seat will watch"` : ""}><i class="mn-dot" style="background:${teamHex(TEAM_COLORS[i % 6]!)}"></i>${head}<span class="mn-sgrow"></span>${over ? `<span class="mn-tag" title="${esc(map.name)} fits ${map.maxPlayers} players">Spectates</span>` : body}${toggleKind}</div>`;
   }).join("");
@@ -39,7 +42,8 @@ export function renderLobby(el: HTMLElement, lobby: LobbyState, mySeat: number, 
       <section class="mn-panel mn-side">
         ${host && counts.length > 1 ? `<div class="mn-row"><span class="mn-lbl">Seats</span>${seg(counts.map((n) => [String(n), String(n)]), String(lobby.seats.length), 'data-count="1"')}</div>` : ""}
         <div class="mn-seats">${seats}</div>
-        <div class="mn-rules"><span class="mn-lbl">Map events</span><div class="mn-togs">${toggle('data-cfg="flood"', lobby.flood, "River flood", "", !host)}${toggle('data-cfg="storm"', lobby.storm, "Sandstorm", "", !host)}</div></div>
+        <div class="mn-rules"><span class="mn-lbl">Map events</span><div class="mn-togs">${toggle('data-cfg="flood"', lobby.flood, "River flood", "", !host)}${toggle('data-cfg="storm"', lobby.storm, "Sandstorm", "", !host)}</div>
+        <span class="mn-lbl">Mutator</span><div class="mn-togs">${toggle('data-cfg="regicide"', lobby.regicide, "Regicide: lose your commander, lose the game", "", !host)}</div></div>
       </section></div>
     <footer class="mn-foot"><span class="mn-hint">${host ? "Open seats are filled by AI when the game starts." : "Waiting for the host to start..."}</span>${host ? `<button type="button" class="mn-btn primary big" data-start="1">${ICON.play}<span>Start game</span></button>` : ""}</footer></div>`;
   paintThumbs(el, lobby.seats.length, lobby.map);
@@ -47,6 +51,7 @@ export function renderLobby(el: HTMLElement, lobby: LobbyState, mySeat: number, 
     const t = e.target as HTMLInputElement;
     if (t.dataset["cfg"] === "flood") send({ t: "config", flood: t.checked });
     else if (t.dataset["cfg"] === "storm") send({ t: "config", storm: t.checked });
+    else if (t.dataset["cfg"] === "regicide") send({ t: "config", regicide: t.checked });
   };
   el.onclick = (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("button");
@@ -68,6 +73,7 @@ export function renderLobby(el: HTMLElement, lobby: LobbyState, mySeat: number, 
       if (navigator.clipboard?.writeText) navigator.clipboard.writeText(link).then(done, () => { /* clipboard blocked */ });
     }
     else if (d["start"]) send({ t: "start" });
+    else if (d["hc"] !== undefined) { const i = Number(d["hc"]); const cur = lobby.seats[i]?.handicap ?? 0; send({ t: "seat", seat: i, set: { handicap: hcNext(cur) } }); }
     else if (d["kick"]) send({ t: "kick", seat: Number(d["kick"]) });
     else if (d["rename"]) {
       const cur = lobby.seats[mySeat]?.name ?? "";

@@ -4,12 +4,15 @@ import { ECONOMY, FIRE, VISION } from "./data/combat";
 import { POINT_KINDS } from "./data/points";
 import { isForest, T } from "./data/terrain";
 import { isMounted, UNIT_KINDS, type UnitKind } from "./data/units";
-import { SANDBOX_SPAWN } from "./data/world";
+import { HANDICAP, SANDBOX_SPAWN } from "./data/world";
 import { DEFAULT_MAP_ID, getMapDef } from "./maps";
 import { nearestPassable } from "./pathfinding";
 import { Rng } from "./rng";
-import { acquire, attackStep, disengage, stepBuildingArrows } from "./systems/combat";
-import { DT, isMilitary, tileAt } from "./systems/common";
+import { stepStance } from "./systems/stance";
+import { acquire, attackStep, braceStep, disengage, stepBuildingArrows } from "./systems/combat";
+import { DT, isMilitary, rankOf, tileAt } from "./systems/common";
+import { stepTerritory } from "./systems/territory";
+import { stepCrown } from "./systems/crown";
 import { addBuilding, buildStep, chopStep, mineStep, roadStep, spawnUnit, stepConstruction, stepIncome, stepProduction, veinAssigned } from "./systems/economy";
 import { stepTiles, stepUnitFire, stepWind, torchBridge, torchForest, torchPalisade } from "./systems/fire";
 import { pathTo, separate, stepMovement, stopUnit } from "./systems/movement";
@@ -39,6 +42,10 @@ export interface WorldOptions {
   /** false = no river flood / no sandstorm this match (both default on) */
   flood?: boolean;
   storm?: boolean;
+  /** per-player speed handicap in percent (-30..+30) */
+  handicaps?: number[];
+  /** losing your commander eliminates you */
+  regicide?: boolean;
 }
 
 export function createWorld(seed: number, players: number, mapId: string = DEFAULT_MAP_ID, opts: WorldOptions = {}): World {
@@ -55,9 +62,9 @@ export function worldFromMap(map: GameMap, seed: number, players: number, opts: 
   const rng = new Rng(seed ^ 0x9e3779b9);
   const world: World = {
     tick: 0, map, players,
-    ps: teams.map((team) => ({
-      team, alive: true, commander: null, heroRespawn: 0, heroDeaths: 0, gold: ECONOMY.startGold, wood: ECONOMY.startWood,
-      stats: { kills: 0, lost: 0, treesBurned: 0, bridgesBurned: 0, goldMined: 0, woodChopped: 0, commanderKills: 0, ababilHits: 0 },
+    ps: teams.map((team, i) => ({
+      team, alive: true, rate: 1 + Math.max(HANDICAP.min, Math.min(HANDICAP.max, opts.handicaps?.[i] ?? 0)) / 100, ghost: false, ghostHostile: {}, commander: null, heroRespawn: 0, heroDeaths: 0, gold: ECONOMY.startGold, wood: ECONOMY.startWood,
+      stats: { kills: 0, lost: 0, treesBurned: 0, bridgesBurned: 0, goldMined: 0, woodChopped: 0, commanderKills: 0, ababilHits: 0, razed: 0, spoils: 0 },
     })),
     units: [], buildings: [], unitById: new Map(), buildingById: new Map(),
     occ: new Int32Array(n), sightBlock: new Uint8Array(n), woodLeft: new Float32Array(n), tileTimer: new Float32Array(n),
@@ -74,6 +81,7 @@ export function worldFromMap(map: GameMap, seed: number, players: number, opts: 
     points: map.points.map((pt, i) => ({ id: POINT_ID_BASE + i, kind: pt.kind, x: pt.x, y: pt.y, team: -1, prog: 0, claimant: -1, looted: false, garrison: 0, hadGarrison: false, swarm: new Array<number>(teamCount).fill(0) })),
     spies: [], auras: [], shields: [], strikes: [],
     ...planEvents(map, seed), recentDeaths: [], bestFight: null,
+    territory: new Int8Array(n).fill(-1), leader: -1, regicide: opts.regicide === true, moments: [], terrKey: "", terrSrc: [], terrCount: new Array<number>(players).fill(0), overCap: new Array<boolean>(players).fill(false),
   };
   if (opts.flood === false) world.flood.phase = 3;
   if (opts.storm === false) world.storm.phase = 3;
@@ -146,6 +154,7 @@ function torchStep(w: World, u: Unit): void {
 }
 
 export function step(w: World, cmds: readonly Command[] = []): void {
+  stepTerritory(w);
   if (w.winnerTeam === null) {
     // one bad command (a stale id, a malformed message) is dropped; it must never take the whole match down
     for (const c of cmds) { try { applyCommand(w, c); } catch { /* ignore this command */ } }
@@ -162,7 +171,9 @@ export function step(w: World, cmds: readonly Command[] = []): void {
     if (u.charge > 0) u.charge -= DT;
     if (u.ambushT > 0) u.ambushT -= DT;
     if (u.atkT > 0) u.atkT -= DT;
-    if (u.stun <= 0) {
+    if (u.stance) stepStance(u);
+    if (u.stance === 2 && u.kind === "spearman") braceStep(w, u);
+    if (u.stun <= 0 && !u.stance) {
       switch (u.order.t) {
         case "idle":
           if (isMilitary(u) && (w.tick + u.id) % 3 === 0) {
@@ -189,7 +200,7 @@ export function step(w: World, cmds: readonly Command[] = []): void {
         case "road": roadStep(w, u); break;
       }
     }
-    if (stepMovement(w, u)) { moving.add(u.id); u.still = 0; }
+    if (!u.stance && stepMovement(w, u)) { moving.add(u.id); u.still = 0; }
     else {
       u.still += DT;
       if (isMounted(u.kind) && u.order.t !== "attack") u.runDist = 0;
@@ -220,15 +231,16 @@ export function step(w: World, cmds: readonly Command[] = []): void {
   }
   if (w.tick % VISION.everyTicks === 0) updateVision(w);
   if (w.tick % 10 === 0) stepVictory(w);
+  stepCrown(w);
   w.tick++;
 }
 
 // ---------------- snapshots ----------------
 export const UNIT_FLOATS = 12;
 export const POINT_FLOATS = 9;
-/** per building: id, owner, kind, x, y, hp, built/progress, queue length, head progress, flags, aimX, aimY, queued kinds packed base 9 (kind index + 1 per slot) */
+/** per building: id, owner, kind, x, y, hp, built/progress, queue length, head progress, flags, aimX, aimY, queued kinds packed base 10 (kind index + 1 per slot) */
 export const BUILDING_FLOATS = 13;
-export const FLAG = { moving: 1, attacking: 2, burning: 4, stunned: 8, charging: 16, ambush: 32, working: 64, carryWood: 128, carryGold: 256, ghost: 512, slowed: 1024, hasted: 2048, inside: 4096, healing: 8192 } as const;
+export const FLAG = { moving: 1, attacking: 2, burning: 4, stunned: 8, charging: 16, ambush: 32, working: 64, carryWood: 128, carryGold: 256, ghost: 512, slowed: 1024, hasted: 2048, inside: 4096, healing: 8192, dugIn: 16384, digging: 32768, rank: 65536 } as const;
 export const BFLAG = { burning: 1, built: 2, attacking: 4 } as const;
 
 export interface Snapshot {
@@ -252,6 +264,8 @@ export interface Snapshot {
   /** visibility bitmask for the viewer's team (row-major, LSB first) */
   vis: Uint8Array;
   winner: number;
+  /** player wearing the crown, -1 = nobody */
+  leader: number;
   wind: [number, number];
   events: Array<{ k: string; x: number; y: number }>;
   /** flood [phase, seconds left in the phase]; storm [phase, x, y, radius, dirX, dirY] */
@@ -266,7 +280,8 @@ export interface Snapshot {
  */
 export function snapshotFor(w: World, viewer: number, clear = true): Snapshot {
   const team = w.ps[viewer]?.team ?? 0;
-  const units = w.units.filter((u) => w.ps[u.owner]!.team === team || w.seenUnits[team]!.has(u.id));
+  const ghostView = w.ps[viewer]?.ghost === true; // a defeated player's commander sees the whole map
+  const units = w.units.filter((u) => ghostView || w.ps[u.owner]!.team === team || w.seenUnits[team]!.has(u.id));
   const ua = new Float32Array(units.length * UNIT_FLOATS);
   units.forEach((u, i) => {
     const o = i * UNIT_FLOATS;
@@ -281,6 +296,8 @@ export function snapshotFor(w: World, viewer: number, clear = true): Snapshot {
     if (u.order.t === "build" || u.order.t === "chop" || u.order.t === "mine" || u.order.t === "torch" || u.order.t === "road") f |= FLAG.working;
     if (u.inside) f |= FLAG.inside;
     if (u.healT > 0) f |= FLAG.healing;
+    if (u.stance === 2) f |= FLAG.dugIn; else if (u.stance) f |= FLAG.digging;
+    f |= rankOf(u) * FLAG.rank; // rank 0..4 in bits 16-18
     if (u.ghostT > 0) f |= FLAG.ghost;
     if (u.slowT > 0) f |= FLAG.slowed;
     if (u.hasteT > 0) f |= FLAG.hasted;
@@ -289,7 +306,7 @@ export function snapshotFor(w: World, viewer: number, clear = true): Snapshot {
     ua[o] = u.id; ua[o + 1] = u.owner; ua[o + 2] = UNIT_KINDS.indexOf(u.kind); ua[o + 3] = u.x; ua[o + 4] = u.y;
     ua[o + 5] = u.hp; ua[o + 6] = u.facing; ua[o + 7] = f; ua[o + 8] = u.aimX; ua[o + 9] = u.aimY;
   });
-  const blds = w.buildings.filter((b) => w.ps[b.owner]!.team === team || w.seenBuildings[team]!.has(b.id));
+  const blds = w.buildings.filter((b) => ghostView || w.ps[b.owner]!.team === team || w.seenBuildings[team]!.has(b.id));
   const ba = new Float32Array(blds.length * BUILDING_FLOATS);
   blds.forEach((b, i) => {
     const o = i * BUILDING_FLOATS;
@@ -301,7 +318,7 @@ export function snapshotFor(w: World, viewer: number, clear = true): Snapshot {
     ba[o + 9] = (b.burning > 0 ? BFLAG.burning : 0) | (b.built ? BFLAG.built : 0) | (b.atkT > 0 ? BFLAG.attacking : 0);
     ba[o + 10] = b.aimX; ba[o + 11] = b.aimY;
     let packed = 0;
-    for (let q = Math.min(b.queue.length, 5) - 1; q >= 0; q--) packed = packed * 9 + UNIT_KINDS.indexOf(b.queue[q]!.kind) + 1;
+    for (let q = Math.min(b.queue.length, 5) - 1; q >= 0; q--) packed = packed * 10 + UNIT_KINDS.indexOf(b.queue[q]!.kind) + 1;
     ba[o + 12] = packed;
   });
   const tiles = new Int32Array(w.dirty.size * 2);
@@ -327,10 +344,10 @@ export function snapshotFor(w: World, viewer: number, clear = true): Snapshot {
   w.ps.forEach((p, i) => { heroes[i * 3] = p.commander ? ALL_COMMANDER_IDS.indexOf(p.commander) + 1 : 0; heroes[i * 3 + 1] = Math.max(0, p.heroRespawn); heroes[i * 3 + 2] = p.heroDeaths; });
   const fog = w.fog[team]!;
   const vis = new Uint8Array(Math.ceil(fog.length / 8));
-  for (let i = 0; i < fog.length; i++) if (fog[i]) vis[i >> 3] = vis[i >> 3]! | (1 << (i & 7));
+  for (let i = 0; i < fog.length; i++) if (ghostView || fog[i]) vis[i >> 3] = vis[i >> 3]! | (1 << (i & 7));
   const events = w.events;
   if (clear) w.events = [];
-  return { tick: w.tick, viewer, units: ua, buildings: ba, tiles, roads, res, pop, points: pa, veins, heroes, vis, winner: w.winnerTeam ?? -2, wind: [w.wind.x, w.wind.y], events,
+  return { tick: w.tick, viewer, units: ua, buildings: ba, tiles, roads, res, pop, points: pa, veins, heroes, vis, winner: w.winnerTeam ?? -2, leader: w.leader, wind: [w.wind.x, w.wind.y], events,
     env: { flood: [w.flood.phase, Math.max(0, w.flood.t)], storm: [w.storm.phase, w.storm.x, w.storm.y, w.storm.r, w.storm.dx, w.storm.dy] },
     ...(w.winnerTeam !== null ? { report: reportOf(w) } : {}) };
 }

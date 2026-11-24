@@ -19,7 +19,7 @@ export function hattin(seed: number, players: number): GameMap {
   b.start(14, 14);
   b.clear(14, 14, 7);
   b.goldAt(7, 21);
-  b.goldAt(21, 7);
+  b.goldAt(27, 5);
   b.goldAt(36, 36);
   b.blob(23, 24, 4, 3, T.FOREST, 0.2, 5);
   b.blob(8, 8, 3, 3, T.FOREST, 0.2, 6);
@@ -39,7 +39,7 @@ export function alamut(seed: number, players: number): GameMap {
   b.start(48, 12);
   b.clear(48, 12, 3, T.HILL);
   b.goldAt(40, 8);
-  b.goldAt(57, 9);
+  b.goldAt(52, 28);
   b.blob(38, 26, 4, 3, T.FOREST, 0.2, 5);
   b.blob(60, 28, 4, 3, T.FOREST, 0.2, 6);
   // rock ridges funnel the valley into two lanes
@@ -65,7 +65,7 @@ export function granada(seed: number, players: number): GameMap {
   b.start(14, 14);
   b.clear(14, 14, 7);
   b.goldAt(8, 22);
-  b.goldAt(22, 8);
+  b.goldAt(27, 6);
   b.goldAt(36, 34);
   b.blob(24, 22, 5, 4, T.FOREST, 0.2, 5);
   b.point("mosque", 48, 48, false);
@@ -95,10 +95,10 @@ export function baghdad(seed: number, players: number): GameMap {
   b.start(100, 30);
   b.clear(100, 30, 7);
   b.goldAt(12, 22); // two veins about ten tiles from every base, a third out toward the middle
-  b.goldAt(28, 10);
+  b.goldAt(36, 12);
   b.goldAt(44, 34);
   b.goldAt(108, 24);
-  b.goldAt(92, 22);
+  b.goldAt(84, 26);
   b.goldAt(80, 42);
   b.blob(27, 22, 4, 3, T.FOREST, 0.2, 5); // and a grove at the same distance, so wood is close too
   b.blob(12, 8, 3, 3, T.FOREST, 0.2, 7);
@@ -108,6 +108,7 @@ export function baghdad(seed: number, players: number): GameMap {
   b.point("ruins", 26, 40);
   b.point("ruinTower", 46, 24);
   b.point("oasis", 72, 26);
+  b.pointOnce("diwan", BIG / 2, BIG / 2, true); // the contested centre prize
   return pickStarts(faceOff(b.build()), players);
 }
 
@@ -120,7 +121,7 @@ export function cairo(seed: number, players: number): GameMap {
   b.start(14, 14);
   b.clear(14, 14, 7);
   b.goldAt(7, 21);
-  b.goldAt(21, 7);
+  b.goldAt(27, 5);
   b.goldAt(38, 38);
   b.blob(22, 24, 4, 3, T.FOREST, 0.2, 5);
   b.blob(8, 8, 3, 3, T.FOREST, 0.2, 6);
@@ -149,9 +150,9 @@ export function constantinople(seed: number, players: number): GameMap {
   b.start(82, 18);
   b.clear(82, 18, 7);
   b.goldAt(24, 40); // two veins about ten tiles from every base, a third further out
-  b.goldAt(40, 52);
+  b.goldAt(28, 62);
   b.goldAt(74, 12);
-  b.goldAt(90, 24);
+  b.goldAt(96, 28);
   b.goldAt(36, 76);
   b.blob(24, 52, 4, 3, T.FOREST, 0.2, 5); // and a grove at the same distance, so wood is close too
   b.blob(38, 38, 3, 3, T.FOREST, 0.2, 7);

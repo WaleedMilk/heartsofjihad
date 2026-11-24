@@ -1,5 +1,5 @@
 // ALL balance numbers live in src/data. Starting values from design research; tune via sim-run.
-export type UnitKind = "settler" | "infantry" | "archer" | "cavalry" | "boat" | "spearman" | "knight" | "mangonel";
+export type UnitKind = "settler" | "infantry" | "archer" | "cavalry" | "boat" | "spearman" | "knight" | "mangonel" | "shieldman";
 
 export interface UnitDef {
   hp: number;
@@ -24,7 +24,9 @@ export const UNITS: Record<UnitKind, UnitDef> = {
   /** Knight (heavy Mamluk cavalry): tough, hard-hitting, a little slower than light cavalry */
   knight: { hp: 220, dps: 16, range: 1, speed: 11, costGold: 200, costWood: 0, bonusVs: { archer: 1.5, mangonel: 1.6, infantry: 1.1 } },
   /** Mangonel: slow siege engine that outranges everything but flattens buildings */
-  mangonel: { hp: 130, dps: 14, range: 9, speed: 2.5, costGold: 150, costWood: 100, bonusVs: {} },
+  mangonel: { hp: 117, dps: 14, range: 9, speed: 2.5, costGold: 150, costWood: 100, bonusVs: {} },
+  /** Shieldman: slow, tough infantry with a tower shield; its shield stance shrugs off arrows but pins it in place */
+  shieldman: { hp: 150, dps: 7, range: 1, speed: 3.6, costGold: 90, costWood: 40, bonusVs: {} },
   /** Transport Boat: carries land units across water; unarmed, sinks with its cargo */
   boat: { hp: 160, dps: 0, range: 1, speed: 5, costGold: 40, costWood: 120, bonusVs: {} },
 };
@@ -33,7 +35,17 @@ export const UNITS: Record<UnitKind, UnitDef> = {
 export const BOAT_CAPACITY = 8;
 
 /** Index order used in snapshots. */
-export const UNIT_KINDS: readonly UnitKind[] = ["settler", "infantry", "archer", "cavalry", "boat", "spearman", "knight", "mangonel"];
+export const UNIT_KINDS: readonly UnitKind[] = ["settler", "infantry", "archer", "cavalry", "boat", "spearman", "knight", "mangonel", "shieldman"];
 
 /** Mounted units: they charge and are cut down by spears. */
 export const isMounted = (k: UnitKind): boolean => k === "cavalry" || k === "knight";
+
+/**
+ * A group ordered to move marches together only within its own speed class, so a mangonel (2.5) in the selection
+ * no longer drags cavalry (14) down to its pace. Commanders belong to the class of their body kind.
+ */
+export type SpeedClass = "foot" | "mounted" | "siege";
+export const speedClassOf = (k: UnitKind): SpeedClass => (isMounted(k) ? "mounted" : k === "mangonel" ? "siege" : "foot");
+
+/** Units that can dig in: spearmen brace against charges, shieldmen raise their shields against arrows. */
+export const stanceKindOf = (k: UnitKind): "brace" | "shield" | null => (k === "spearman" ? "brace" : k === "shieldman" ? "shield" : null);

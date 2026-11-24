@@ -24,7 +24,8 @@ describe("authored maps", () => {
       const m = MAPS.find((d) => d.id === id)!.build(5, 4);
       expect(m.starts).toHaveLength(4);
       for (const s of m.starts) {
-        expect(m.gold.filter((g) => Math.hypot(g.x - s.x, g.y - s.y) <= 12).length).toBeGreaterThanOrEqual(2);
+        expect(m.gold.filter((g) => Math.hypot(g.x - s.x, g.y - s.y) <= 12).length).toBeGreaterThanOrEqual(1); // one vein inside the border
+        expect(m.gold.filter((g) => Math.hypot(g.x - s.x, g.y - s.y) > 13 && Math.hypot(g.x - s.x, g.y - s.y) <= 26).length).toBeGreaterThanOrEqual(1); // more beyond it
         let trees = 0;
         for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) if (m.tiles[y * m.w + x] === T.FOREST && Math.hypot(x - s.x, y - s.y) <= 12) trees++;
         expect(trees).toBeGreaterThanOrEqual(50);

@@ -25,6 +25,7 @@ export declare class Hud {
     private building;
     private idleSince;
     private heroWas;
+    private fellShown;
     private groups;
     private lastGroup;
     paused: boolean;

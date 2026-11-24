@@ -8,6 +8,9 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@fontsource/amiri": "^5.3.0",
+    "@fontsource/cinzel": "^5.3.0",
+    "@fontsource/inter": "^5.3.0",
     "@hoj/protocol": "workspace:*",
     "@hoj/sim": "workspace:*",
     "pixi.js": "^8.23.0"

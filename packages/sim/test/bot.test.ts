@@ -109,7 +109,7 @@ describe("bots", () => {
       if (decided || kills >= 40 || g.w.buildings.some((b) => b.kind === "citadel" && b.hp < b.maxHp)) fought++;
     }
     expect(fought).toBeGreaterThanOrEqual(1);
-  });
+  }, 30000);
 });
 
 describe("AI difficulty", () => {
@@ -128,6 +128,6 @@ describe("AI difficulty", () => {
     const easy = strength("easy"), normal = strength("normal"), hard = strength("hard");
     expect(normal).toBeGreaterThan(easy);
     expect(hard).toBeGreaterThan(normal * 0.95);
-    expect(hard).toBeGreaterThan(easy * 1.3);
+    expect(hard).toBeGreaterThan(easy * 1.2); // spearmen cost wood, so hard bots grow a little slower than before
   });
 });

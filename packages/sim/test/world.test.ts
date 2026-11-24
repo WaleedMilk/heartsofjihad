@@ -36,7 +36,7 @@ describe("world", () => {
     run(w, 20, [{ t: "move", owner: 0, ids: theirs.map((u) => u.id), x: 5, y: 5, formation: "line" }]);
     expect(theirs.map((u) => [u.x, u.y])).toEqual(before);
   });
-  it("group moves at the slowest member's pace (cavalry does not outrun infantry)", () => {
+  it("a mixed group marches per speed class: cavalry keeps its own pace instead of crawling at infantry speed", () => {
     const w = createWorld(3, 2, "steppe", { sandbox: true });
     const mine = w.units.filter((u) => u.owner === 0 && (u.kind === "cavalry" || u.kind === "infantry"));
     const cav = mine.find((u) => u.kind === "cavalry")!;
@@ -46,7 +46,8 @@ describe("world", () => {
     run(w, 30, [{ t: "move", owner: 0, ids: mine.map((u) => u.id), x: w.map.w / 2, y: w.map.h / 2, formation: "square" }]);
     const dc = Math.hypot(cav.x - c0.x, cav.y - c0.y);
     const di = Math.hypot(inf.x - i0.x, inf.y - i0.y);
-    expect(dc).toBeLessThan(di * 1.6 + 1);
+    // (square marches at 60% for both, so the ratio is the raw speed ratio, 14 vs 4 before terrain)
+    expect(dc).toBeGreaterThan(di * 1.6);
   });
   it("stop clears paths", () => {
     const w = createWorld(3, 2, "steppe", { sandbox: true });

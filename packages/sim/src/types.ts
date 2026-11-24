@@ -52,6 +52,11 @@ export interface Unit {
   /** what this unit is inside: a capture-point id (garrison) or a boat unit id (0 = in the open) */
   inside: number;
   formation: FormationKind;
+  /** dug-in stance: 0 none, 1 entering, 2 active, 3 leaving; seconds left in the current change */
+  stance: 0 | 1 | 2 | 3;
+  /** kills scored (veterancy rank derives from it) */
+  kills: number;
+  stanceT: number;
   /** remaining seconds stunned / on fire / charge bonus */
   stun: number;
   burn: number;
@@ -103,16 +108,33 @@ export interface Building {
   atkT: number;
 }
 
+export interface Moment {
+  tick: number;
+  /** commanderKill | citadelFall | firstBlood | bigFight */
+  k: "commanderKill" | "citadelFall" | "firstBlood" | "bigFight";
+  /** who did it (-1 none) and who suffered it */
+  by: number;
+  to: number;
+  x: number;
+  y: number;
+}
+
 export interface PlayerState {
   team: number;
   alive: boolean;
+  /** handicap multiplier on gather, build and train speed (1 = even) */
+  rate: number;
+  /** eliminated but their commander walks the map as a neutral ghost */
+  ghost: boolean;
+  /** ghost only: team id -> tick until which the ghost and that team are enemies */
+  ghostHostile: Record<number, number>;
   /** chosen commander (null = none) and its respawn bookkeeping */
   commander: CommanderId | null;
   heroRespawn: number;
   heroDeaths: number;
   gold: number;
   wood: number;
-  stats: { kills: number; lost: number; treesBurned: number; bridgesBurned: number; goldMined: number; woodChopped: number; commanderKills: number; ababilHits: number };
+  stats: { kills: number; lost: number; treesBurned: number; bridgesBurned: number; goldMined: number; woodChopped: number; commanderKills: number; ababilHits: number; razed: number; spoils: number };
 }
 
 export interface WorldEvent {
@@ -147,6 +169,8 @@ export type Command =
   | { t: "board"; owner: number; ids: number[]; boat: number }
   | { t: "unload"; owner: number; boat: number }
   | { t: "follow"; owner: number; ids: number[]; leader: number }
+  /** spearmen brace / shieldmen raise shields (on) or stand down (off) */
+  | { t: "stance"; owner: number; ids: number[]; on: boolean }
   | { t: "ability"; owner: number; id: number; target?: number; x?: number; y?: number };
 
 export interface CapturePoint {
@@ -239,4 +263,21 @@ export interface World {
   /** recent deaths (tick, x, y) and the deadliest moment so far, for the post-match "biggest fight" */
   recentDeaths: Array<[number, number, number]>;
   bestFight: FightRecord | null;
+  /** owner of every tile (-1 none), derived from built Citadels and flags; rebuilt when `terrKey` changes */
+  territory: Int8Array;
+  terrKey: string;
+  /** cached border sources, refreshed with the grid */
+  terrSrc: Array<{ id: number; owner: number; x: number; y: number; r: number; citadel: boolean }>;
+  /** player wearing the crown (the clear leader), -1 = nobody */
+  leader: number;
+  /** Regicide: losing your commander eliminates you */
+  regicide: boolean;
+  /** notable events for the post-match story (bounded) */
+  moments: Moment[];
+  /** hand-made test worlds only: switch the gather/build border rules off */
+  noBorders?: boolean;
+  /** walkable tiles each player owns */
+  terrCount: number[];
+  /** per player: more units than the territory cap allows */
+  overCap: boolean[];
 }

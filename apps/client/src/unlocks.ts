@@ -12,6 +12,17 @@ export function unlocked(): CommanderId[] {
 function save(list: CommanderId[]): void {
   try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { /* storage unavailable: unlock lasts until reload */ }
 }
+const MET = "hoj-met";
+/** Commanders this player has played with or against (their codex entry unlocks). */
+export function met(): string[] {
+  try { return JSON.parse(localStorage.getItem(MET) ?? "[]") as string[]; } catch { return []; }
+}
+export function markMet(ids: string[]): void {
+  const have = met();
+  const next = [...new Set([...have, ...ids.filter(Boolean)])];
+  if (next.length === have.length) return;
+  try { localStorage.setItem(MET, JSON.stringify(next)); } catch { /* storage unavailable */ }
+}
 /** Everyone the player may pick: the public nine plus whatever they unlocked. */
 export const pickable = (): CommanderId[] => [...COMMANDER_IDS, ...unlocked()];
 

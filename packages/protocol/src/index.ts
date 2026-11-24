@@ -60,6 +60,8 @@ export interface SnapMsg {
   vis: Uint8Array;
   /** winning team, -1 draw, -2 none yet */
   winner: number;
+  /** player wearing the crown (clear leader), -1 = nobody */
+  leader: number;
   wind: [number, number];
   events: Array<{ k: string; x: number; y: number; x2?: number; y2?: number }>;
   /** flood [phase 0 waiting|1 warning|2 flooding|3 over, seconds left]; storm [phase, x, y, radius, dirX, dirY] */
@@ -70,7 +72,7 @@ export interface SnapMsg {
 
 // ---- local mode: client <-> sim Web Worker ----
 export type SimIn =
-  | { t: "init"; seed: number; players: number; map?: string; sandbox?: boolean; teams?: number[]; commanders?: Array<string | null>; /** false = no river flood / no sandstorm */ flood?: boolean; storm?: boolean; /** AI difficulty per player index (easy | normal | hard) */ levels?: string[]; /** players run by scripted bots */ bots?: number[]; speed?: number }
+  | { t: "init"; seed: number; players: number; map?: string; sandbox?: boolean; teams?: number[]; commanders?: Array<string | null>; /** false = no river flood / no sandstorm */ flood?: boolean; storm?: boolean; /** Regicide mutator */ regicide?: boolean; /** per-player speed handicap, percent */ handicaps?: number[]; /** AI difficulty per player index (easy | normal | hard) */ levels?: string[]; /** players run by scripted bots */ bots?: number[]; speed?: number }
   | { t: "cmd"; cmd: Command }
   | { t: "viewer"; player: number }
   | { t: "speed"; speed: number }
@@ -92,6 +94,8 @@ export interface SeatInfo {
   commander: string;
   /** AI difficulty */
   level: "easy" | "normal" | "hard";
+  /** speed handicap in percent for gathering, building and training (-30..+30, steps of 10) */
+  handicap: number;
 }
 export interface LobbyState {
   room: string;
@@ -99,6 +103,8 @@ export interface LobbyState {
   /** map events switched on for this match */
   flood: boolean;
   storm: boolean;
+  /** Regicide: losing your commander eliminates you */
+  regicide: boolean;
   hostSeat: number;
   seats: SeatInfo[];
   /** people watching without a seat */
@@ -108,13 +114,13 @@ export interface LobbyState {
 
 export type ClientMsg =
   | { t: "join"; name: string; token?: string }
-  | { t: "config"; map?: string; players?: number; flood?: boolean; storm?: boolean }
-  | { t: "seat"; seat: number; set: Partial<Pick<SeatInfo, "kind" | "team" | "commander" | "level" | "name">> }
+  | { t: "config"; map?: string; players?: number; flood?: boolean; storm?: boolean; regicide?: boolean }
+  | { t: "seat"; seat: number; set: Partial<Pick<SeatInfo, "kind" | "team" | "commander" | "level" | "name" | "handicap">> }
   | { t: "start" }
   /** host only, in the lobby: remove another player from their seat */
   | { t: "kick"; seat: number }
   /** after the match: everyone back to the lobby for another game */
-  | { t: "rematch" }
+  | { t: "rematch"; /** host only: next map that fits */ rotateMap?: boolean; /** host only: shift everyone to the next team */ swapTeams?: boolean; /** host only: everyone picks a random commander */ reroll?: boolean }
   | { t: "cmd"; cmd: Command }
   /** spectators only: whose view to follow (a seat index) */
   | { t: "watch"; seat: number }
@@ -124,7 +130,7 @@ export type ServerMsg =
   /** `spectator`: no seat (seat is the player whose view you follow); you can watch but not command */
   | { t: "welcome"; seat: number; token: string; spectator?: boolean }
   | { t: "lobby"; lobby: LobbyState }
-  | { t: "ready"; map: WireMap; players: number; teams: number[]; seat: number; /** built road tile indices, so a reconnecting or late client matches the world */ roads?: number[]; /** tiles the team has already explored (packMask), so a rejoin keeps its map memory */ explored?: string }
+  | { t: "ready"; map: WireMap; players: number; teams: number[]; seat: number; /** built road tile indices, so a reconnecting or late client matches the world */ roads?: number[]; /** tiles the team has already explored (packMask), so a rejoin keeps its map memory */ explored?: string; /** enemy Citadels and flags on tiles the team has explored, flat [id, owner, kind (0 citadel, 1 flag), x, y], so a rejoin remembers their borders */ sources?: number[] }
   /** the explored map of the team that `seat` belongs to, sent when a watcher switches to that view */
   | { t: "explored"; seat: number; bits: string }
   | { t: "pong"; ts: number }

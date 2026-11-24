@@ -69,6 +69,7 @@ export function updateVision(w: World): void {
     viewers.push({ team: w.ps[b.owner]!.team, x: cx, y: cy, r: d.vision + (hill && b.kind !== "watchtower" ? VISION.hillBonus : 0), hill, forest: false });
   }
   for (const pt of w.points) {
+    if (pt.kind === "diwan" && pt.team >= 0) viewers.push({ team: pt.team, x: pt.x, y: pt.y, r: POINTS.diwan.vision, hill: true, forest: false });
     if (pt.kind === "ruinTower" && pt.team >= 0) viewers.push({ team: pt.team, x: pt.x, y: pt.y, r: POINTS.ruinTower.vision, hill: true, forest: false });
   }
   for (const pt of w.points) {

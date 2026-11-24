@@ -1,3 +1,4 @@
+import { TERRITORY } from "../data/territory";
 import { FORMATION_MODS } from "../data/combat";
 import { isMounted } from "../data/units";
 import { HERO_FX, unitDef } from "../data/commanders";
@@ -49,7 +50,9 @@ export function stepMovement(w: World, u: Unit): boolean {
   const dy = ny - u.y;
   const d = Math.hypot(dx, dy);
   const m = Math.max(tileMult(w.map, u.kind, Math.floor(u.x), Math.floor(u.y)), MOVEMENT.minMult);
-  const sp = Math.min(unitDef(u).speed, u.speedCap) * MOVEMENT.tilesPerSpeedUnit * m * FORMATION_MODS[u.formation].speed * heroSpeed(w, u) * DT;
+  // a formation's speed penalty (Square) applies while marching under a move order, not while chasing or fighting
+  const formSpeed = u.order.t === "move" ? FORMATION_MODS[u.formation].speed : 1;
+  const sp = Math.min(unitDef(u).speed, u.speedCap) * MOVEMENT.tilesPerSpeedUnit * m * formSpeed * heroSpeed(w, u) * (w.overCap[u.owner] ? TERRITORY.overCapSpeed : 1) * DT;
   if (d > 0.001) u.facing = Math.atan2(dy, dx);
   const step = Math.min(d, sp);
   // crowds jostling for the same corner never quite reach its exact centre: close enough counts for a waypoint that is not the last
@@ -95,15 +98,25 @@ export function separate(w: World, moving: Set<number>): void {
           if (d >= minD) continue;
           const am = moving.has(a.id);
           const bm = moving.has(b.id);
-          if (!am && !bm && d > minD * 0.5) continue;
+          if (!am && !bm && d > minD * MOVEMENT.settleOverlap) continue;
           if (d < 0.001) { dx = 1; dy = 0; d = 1; }
-          const push = minD - d;
-          const wa = am && !bm ? 0.7 : bm && !am ? 0.3 : 0.5;
+          const push = (minD - d) * (am || bm ? 1 : MOVEMENT.settleRelax);
+          // a dug-in unit is a solid wall: others flow around it
+          const fixA = a.stance === 2, fixB = b.stance === 2;
+          // a marching unit barely gives way; a settled one steps aside for it, so columns slip through standing groups
+          let wa = am && !bm ? MOVEMENT.moverYield : bm && !am ? 1 - MOVEMENT.moverYield : 0.5;
+          if (fixA && !fixB) wa = 0; else if (fixB && !fixA) wa = 1; else if (fixA && fixB) continue;
           const wb = 1 - wa;
           const nx = dx / d;
           const ny = dy / d;
           tryShift(w, a, -nx * push * wa, -ny * push * wa);
           tryShift(w, b, nx * push * wb, ny * push * wb);
+          // two marching units slide past on their own right-hand side instead of shoving head-on
+          if (am && bm && !fixA && !fixB) {
+            const sa = push * MOVEMENT.slipSide, sb = push * MOVEMENT.slipSide;
+            tryShift(w, a, -Math.sin(a.facing) * sa, Math.cos(a.facing) * sa);
+            tryShift(w, b, -Math.sin(b.facing) * sb, Math.cos(b.facing) * sb);
+          }
         }
       }
     }

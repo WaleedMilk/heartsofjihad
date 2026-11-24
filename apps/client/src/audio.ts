@@ -31,12 +31,12 @@ const DEFAULTS: Prefs = { master: 0.7, sfx: 0.8, music: 0.4, musicOn: true };
 const KEY = "hoj-audio";
 const MAX_VOICES = 28;
 /** key moments are never dropped by the voice cap */
-const PRIORITY = new Set<SfxName>(["win", "lose", "alert", "floodWarn", "stormWarn", "flood", "blast", "collapse"]);
+const PRIORITY = new Set<SfxName>(["win", "lose", "alert", "floodWarn", "stormWarn", "flood", "blast", "collapse", "citadelHit"]);
 /** minimum ms between two plays of the same effect, so a big fight doesn't become a wall of noise */
 const GAP: Partial<Record<SfxName, number>> = {
   death: 70, sword: 90, arrow: 90, click: 40, select: 60, order: 80, coin: 300, alert: 3000, collapse: 200,
   spearTap: 60, shieldTap: 60, toolClink: 60, bowCreak: 80, hoofClop: 120, boatCreak: 150, splash: 100, timberGroan: 200,
-  floodWarn: 2000, stormWarn: 2000,
+  floodWarn: 2000, stormWarn: 2000, citadelHit: 450,
 };
 
 class AudioEngine {

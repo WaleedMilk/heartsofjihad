@@ -11,6 +11,7 @@ import { bCenter, DT, distToBuilding, heroAlive, setOcc, setTile } from "./commo
 import { oasisMult } from "./points";
 import { activate } from "./fire";
 import { pathTo, stopUnit } from "./movement";
+import { ensureTerritory, mayBuild, ownsTileAt, unitCapFor } from "./territory";
 
 export function spawnUnit(w: World, owner: number, kind: UnitKind, x: number, y: number): Unit {
   const snap = nearestPassable(w.map, kind, Math.floor(x), Math.floor(y));
@@ -19,12 +20,24 @@ export function spawnUnit(w: World, owner: number, kind: UnitKind, x: number, y:
   const u: Unit = {
     id: w.nextId++, owner, kind, x: inTile ? x : tx + 0.5, y: inTile ? y : ty + 0.5,
     hp: UNITS[kind].hp, dead: false, path: [], pi: 0, speedCap: Infinity, facing: Math.PI / 2,
-    order: { t: "idle" }, carryK: "", carry: 0, hero: "", cd: 0, hasteT: 0, slowT: 0, markT: 0, markMult: 1, ghostT: 0, healT: 0, inside: 0, formation: "line", stun: 0, burn: 0, charge: 0, runDist: 0, still: 0, repath: 0,
+    order: { t: "idle" }, carryK: "", carry: 0, hero: "", cd: 0, hasteT: 0, slowT: 0, markT: 0, markMult: 1, ghostT: 0, healT: 0, inside: 0, formation: "line", stance: 0, stanceT: 0, kills: 0, stun: 0, burn: 0, charge: 0, runDist: 0, still: 0, repath: 0,
     aimX: 0, aimY: 0, atkT: 0, ambushT: 0, goal: null, follow: 0, guard: null, amove: null,
   };
   w.units.push(u);
   w.unitById.set(u.id, u);
   return u;
+}
+
+/** A gatherer re-plans when its path has run out (or its timer is up), unless its last plan could not get it to the goal: then it backs off. */
+const UNREACHABLE_BACKOFF = 40;
+function repathDue(u: Unit): boolean {
+  return u.repath <= 0 || (u.pi * 2 >= u.path.length && u.repath <= 10);
+}
+/** Call right after `pathTo`: if the route ends further than `reach` from the goal (an unreachable tree or vein) wait before trying again, instead of re-running A* every tick. */
+function repathed(u: Unit, gx: number, gy: number, reach: number, every: number): void {
+  const n = u.path.length;
+  const arrives = n >= 2 && Math.hypot(u.path[n - 2]! - gx, u.path[n - 1]! - gy) <= reach;
+  u.repath = arrives ? every : UNREACHABLE_BACKOFF;
 }
 
 export function addBuilding(w: World, owner: number, kind: BuildingKind, x: number, y: number, built: boolean): Building {
@@ -47,7 +60,8 @@ export function startBuilding(w: World, owner: number, kind: BuildingKind, x: nu
   if (!d.buildable || !p.alive || p.gold < d.costGold || p.wood < d.costWood) return null;
   const existing = w.buildings.filter((b) => !b.dead);
   if (d.maxPerPlayer !== undefined && existing.filter((b) => b.owner === owner && b.kind === kind).length >= d.maxPerPlayer) return null;
-  if (!canPlace(w.map, existing, kind, x, y)) return null;
+  ensureTerritory(w);
+  if (!canPlace(w.map, existing, kind, x, y) || !mayBuild(w, owner, kind, x, y)) return null;
   p.gold -= d.costGold;
   p.wood -= d.costWood;
   return addBuilding(w, owner, kind, x, y, false);
@@ -64,9 +78,9 @@ export function stepIncome(w: World): void {
 
 export function stepProduction(w: World): void {
   for (const b of w.buildings) {
-    if (b.dead || !b.built || b.queue.length === 0) continue;
+    if (b.dead || !b.built || b.queue.length === 0 || w.overCap[b.owner]) continue; // over the cap: training waits
     const head = b.queue[0]!;
-    head.left -= DT;
+    head.left -= DT * w.ps[b.owner]!.rate;
     if (head.left > 0) continue;
     b.queue.shift();
     const d = BUILDINGS[b.kind];
@@ -84,7 +98,7 @@ export function queueTrain(w: World, owner: number, buildingId: number, kind: Un
   if (!b || b.dead || b.owner !== owner || !b.built || !p.alive) return false;
   if (!BUILDINGS[b.kind].trains.includes(kind) || b.queue.length >= MAX_QUEUE) return false;
   const def = UNITS[kind];
-  if (unitCount(w, owner) >= ECONOMY.unitCap) return false;
+  if (unitCount(w, owner) >= unitCapFor(w, owner)) return false;
   const gold = kind === "cavalry" && heroAlive(w, owner, "ertugrul") ? def.costGold * HERO_FX.cavalryGoldMult : def.costGold;
   if (p.gold < gold || p.wood < def.costWood) return false;
   p.gold -= gold;
@@ -98,7 +112,7 @@ export function stepConstruction(w: World): void {
     if (b.dead || b.built) { b.workers = 0; continue; }
     const d = BUILDINGS[b.kind];
     if (b.workers > 0) {
-      b.progress += DT * Math.pow(b.workers, ECONOMY.buildScalePow);
+      b.progress += DT * w.ps[b.owner]!.rate * Math.pow(b.workers, ECONOMY.buildScalePow);
       b.hp = b.maxHp * (0.1 + 0.9 * Math.min(1, b.progress / d.buildSec));
       if (b.progress >= d.buildSec) {
         b.built = true;
@@ -136,7 +150,7 @@ function nizamNear(w: World, u: Unit): boolean {
   return false;
 }
 
-export function nearestForest(w: World, x: number, y: number, r: number): [number, number] | null {
+export function nearestForest(w: World, x: number, y: number, r: number, owner = -1): [number, number] | null {
   let best: [number, number] | null = null;
   let bd = Infinity;
   const cx = Math.floor(x);
@@ -144,6 +158,7 @@ export function nearestForest(w: World, x: number, y: number, r: number): [numbe
   for (let ty = Math.max(0, cy - r); ty <= Math.min(w.map.h - 1, cy + r); ty++) {
     for (let tx = Math.max(0, cx - r); tx <= Math.min(w.map.w - 1, cx + r); tx++) {
       if (w.map.tiles[ty * w.map.w + tx] !== T.FOREST) continue;
+      if (owner >= 0 && !ownsTileAt(w, owner, tx, ty)) continue;
       const d = (tx + 0.5 - x) ** 2 + (ty + 0.5 - y) ** 2;
       if (d < bd) { bd = d; best = [tx, ty]; }
     }
@@ -170,10 +185,10 @@ function deliver(w: World, u: Unit): boolean {
   }
   if (!best) { u.order = { t: "idle" }; stopUnit(u); return false; }
   if (bd > ECONOMY.depositRange) {
-    if (u.repath <= 0 || u.pi * 2 >= u.path.length) {
+    if (repathDue(u)) {
       const c = bCenter(best);
       pathTo(w, u, c.x, c.y);
-      u.repath = 10;
+      repathed(u, c.x, c.y, 3.2, 10);
     } else u.repath--;
     return false;
   }
@@ -195,8 +210,8 @@ export function chopStep(w: World, u: Unit): void {
     return;
   }
   const i = order.ty * w.map.w + order.tx;
-  if (w.map.tiles[i] !== T.FOREST) {
-    const next = nearestForest(w, u.x, u.y, 7);
+  if (w.map.tiles[i] !== T.FOREST || !ownsTileAt(w, u.owner, order.tx, order.ty)) {
+    const next = nearestForest(w, u.x, u.y, 7, u.owner);
     if (!next) {
       // nothing left to cut: bank what we hold, then rest
       if (u.carry > 0) { order.back = true; return; }
@@ -207,15 +222,15 @@ export function chopStep(w: World, u: Unit): void {
     return;
   }
   if (Math.hypot(u.x - (order.tx + 0.5), u.y - (order.ty + 0.5)) > 1.1) {
-    if (u.repath <= 0 || u.pi * 2 >= u.path.length) {
+    if (repathDue(u)) {
       pathTo(w, u, order.tx + 0.5, order.ty + 0.5);
-      u.repath = 10;
+      repathed(u, order.tx + 0.5, order.ty + 0.5, 1.1, 10);
     } else u.repath--;
     return;
   }
   u.path = [];
   u.pi = 0;
-  const amount = Math.min(ECONOMY.chopWoodPerSec * DT, w.woodLeft[i]!);
+  const amount = Math.min(ECONOMY.chopWoodPerSec * w.ps[u.owner]!.rate * DT, w.woodLeft[i]!);
   u.carry += amount;
   w.woodLeft[i] = w.woodLeft[i]! - amount;
   if (w.woodLeft[i]! <= 1e-6) setTile(w, order.tx, order.ty, T.STUMP); // stumps never regrow
@@ -230,11 +245,12 @@ export function veinAssigned(w: World, vein: number): number {
 }
 
 /** Nearest vein to a point that still has a free slot, excluding `skip`. */
-export function freeVein(w: World, x: number, y: number, skip = -1, maxDist = 30): number {
+export function freeVein(w: World, x: number, y: number, skip = -1, maxDist = 30, owner = -1): number {
   let best = -1;
   let bd = maxDist;
   w.map.gold.forEach((g, i) => {
     if (i === skip || w.veinLeft[i]! <= 0 || veinAssigned(w, i) >= ECONOMY.minersPerVein) return;
+    if (owner >= 0 && !ownsTileAt(w, owner, g.x, g.y)) return;
     const d = Math.hypot(g.x + 0.5 - x, g.y + 0.5 - y);
     if (d < bd) { bd = d; best = i; }
   });
@@ -252,15 +268,15 @@ export function mineStep(w: World, u: Unit): void {
     return;
   }
   const vx = v.x + 0.5, vy = v.y + 0.5;
-  if (w.veinLeft[order.vein]! <= 0) {
-    // this vein is dry: bank what we carry, then move to the next vein with room (or rest)
+  if (w.veinLeft[order.vein]! <= 0 || !ownsTileAt(w, u.owner, v.x, v.y)) {
+    // this vein is dry (or no longer inside our borders): bank what we carry, then move to the next vein with room (or rest)
     if (u.carry > 0) { order.back = true; return; }
-    const next = freeVein(w, vx, vy, order.vein);
+    const next = freeVein(w, vx, vy, order.vein, 30, u.owner);
     if (next >= 0) { u.order = { t: "mine", vein: next, back: false }; u.repath = 0; } else { u.order = { t: "idle" }; stopUnit(u); }
     return;
   }
   if (Math.hypot(u.x - vx, u.y - vy) > 1.6) {
-    if (u.repath <= 0 || u.pi * 2 >= u.path.length) { pathTo(w, u, vx, vy); u.repath = 8; } else u.repath--;
+    if (repathDue(u)) { pathTo(w, u, vx, vy); repathed(u, vx, vy, 1.6, 8); } else u.repath--;
     return;
   }
   u.path = [];
@@ -268,7 +284,7 @@ export function mineStep(w: World, u: Unit): void {
   if (w.veinWorkers[order.vein]! >= ECONOMY.minersPerVein) return; // all slots busy this tick: wait a moment
   w.veinWorkers[order.vein]!++;
   const k = oasisMult(w, u.owner, vx, vy) * (heroAlive(w, u.owner, "harun") ? HERO_FX.mineMult : 1) * (w.ps[u.owner]!.commander === "agent" ? HERO_FX.agentMineMult : 1);
-  const dug = Math.min(ECONOMY.mineGoldPerSec * k * DT, w.veinLeft[order.vein]!);
+  const dug = Math.min(ECONOMY.mineGoldPerSec * k * w.ps[u.owner]!.rate * DT, w.veinLeft[order.vein]!);
   w.veinLeft[order.vein]! -= dug;
   u.carry += dug;
   if (u.carry >= ECONOMY.carryCapacity.gold - 1e-6) order.back = true;
@@ -282,7 +298,7 @@ export function roadStep(w: World, u: Unit): void {
     const ty = order.tiles[order.i * 2 + 1]!;
     const idx = ty * w.map.w + tx;
     const t = w.map.tiles[idx];
-    const ok = tx >= 0 && ty >= 0 && tx < w.map.w && ty < w.map.h && !w.map.road[idx] && !w.map.blocked[idx] &&
+    const ok = tx >= 0 && ty >= 0 && tx < w.map.w && ty < w.map.h && ownsTileAt(w, u.owner, tx, ty) && !w.map.road[idx] && !w.map.blocked[idx] &&
       (t === T.STEPPE || t === T.DUNES || t === T.STUMP || t === T.ASH || t === T.HILL);
     if (!ok) { order.i++; continue; }
     if (Math.hypot(u.x - (tx + 0.5), u.y - (ty + 0.5)) > 1.2) {

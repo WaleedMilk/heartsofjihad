@@ -1,15 +1,34 @@
 import { BUILDINGS } from "../data/buildings";
-import { COMBAT } from "../data/combat";
-import { COMMANDER } from "../data/world";
+import { UNITS } from "../data/units";
+import { COMBAT, STANCE } from "../data/combat";
+import { COMMANDER, GHOST, MOMENTS, SPOILS, VETERANCY } from "../data/world";
 import { HERO_FX } from "../data/commanders";
 import { FIGHT, MATCH, SIM_HZ } from "../data/world";
 import { T } from "../data/terrain";
-import type { Building, Unit, World, WorldEvent } from "../types";
+import type { Building, Moment, Unit, World, WorldEvent } from "../types";
 
 export const DT = 1 / SIM_HZ;
 
 export const teamOf = (w: World, owner: number): number => w.ps[owner]!.team;
-export const areEnemies = (w: World, a: number, b: number): boolean => teamOf(w, a) !== teamOf(w, b);
+/**
+ * Hostility between two players. Living players are enemies across teams. A defeated player's ghost commander is neutral to
+ * everyone (allies included) until it attacks someone: that team may then fight it for GHOST.provokeSec.
+ */
+export function areEnemies(w: World, a: number, b: number): boolean {
+  if (a === b) return false;
+  const pa = w.ps[a]!, pb = w.ps[b]!;
+  if (!pa.ghost && !pb.ghost) return pa.team !== pb.team;
+  if (pa.ghost && pb.ghost) return false;
+  return pa.ghost ? (pa.ghostHostile[pb.team] ?? 0) > w.tick : (pb.ghostHostile[pa.team] ?? 0) > w.tick;
+}
+/** May `a` order an attack on `b`? Ghosts may pick a fight with anyone (that provokes them); everyone else needs an enemy. */
+export const canAttack = (w: World, a: number, b: number): boolean => a !== b && (w.ps[a]!.ghost || areEnemies(w, a, b));
+/** A ghost that hurts someone makes that team its enemy for a while. */
+function provoke(w: World, attackerOwner: number | null, victimOwner: number): void {
+  if (attackerOwner === null || attackerOwner === victimOwner) return;
+  const g = w.ps[attackerOwner]!;
+  if (g.ghost) g.ghostHostile[w.ps[victimOwner]!.team] = w.tick + GHOST.provokeSec * SIM_HZ;
+}
 export const tileAt = (w: World, x: number, y: number): number => {
   const tx = Math.floor(x);
   const ty = Math.floor(y);
@@ -66,16 +85,23 @@ export function setOcc(w: World, b: Building, on: boolean): void {
   }
 }
 
+/** Record a story beat (bounded; later beats are dropped once full). */
+export function addMoment(w: World, k: Moment["k"], by: number, to: number, x: number, y: number): void {
+  if (w.moments.length < MOMENTS.max) w.moments.push({ tick: w.tick, k, by, to, x, y });
+}
+
 export function damageUnit(w: World, u: Unit, dmg: number, attackerOwner: number | null, attacker?: Unit, arrow = false): void {
   if (u.dead || dmg <= 0) return;
+  provoke(w, attackerOwner, u.owner);
   const team = teamOf(w, u.owner);
   if (arrow) for (const s of w.shields) if (s.team === team && Math.hypot(s.x - u.x, s.y - u.y) <= HERO_FX.shield.radius) return; // force field
   for (const a of w.auras) {
     if (a.team === team && Math.hypot(a.x - u.x, a.y - u.y) <= HERO_FX.aura.radius) { dmg *= HERO_FX.aura.damageMult; break; }
   }
+  if (u.stance === 2 && u.kind === "shieldman" && !arrow) dmg *= STANCE.shield.otherMult;
   u.hp -= dmg;
   // soldiers that are standing around or marching hit back at whoever is hurting them
-  if (attacker && !attacker.dead && u.hp > 0 && isMilitary(u) && !isCoward(w, u.owner) && (u.order.t === "idle" || (u.order.t === "move" && u.amove))) {
+  if (attacker && !attacker.dead && u.hp > 0 && isMilitary(u) && !u.stance && !isCoward(w, u.owner) && (u.order.t === "idle" || (u.order.t === "move" && u.amove))) {
     u.order = { t: "attack", target: { k: "u", id: attacker.id }, auto: true };
     u.repath = 0;
     if (!u.guard && !u.amove) u.guard = { x: u.x, y: u.y };
@@ -86,18 +112,44 @@ export function damageUnit(w: World, u: Unit, dmg: number, attackerOwner: number
     const p = w.ps[u.owner]!;
     p.stats.lost++;
     if (u.kind === "boat") sinkCargo(w, u, attackerOwner);
-    const foe = attackerOwner !== null && attackerOwner !== u.owner ? w.ps[attackerOwner]! : null;
-    if (foe) foe.stats.kills++;
+    const foe = attackerOwner !== null && attackerOwner !== u.owner && !w.ps[attackerOwner]!.ghost ? w.ps[attackerOwner]! : null; // ghosts earn nothing
+    if (foe) {
+      if (!w.moments.some((m) => m.k === "firstBlood")) addMoment(w, "firstBlood", attackerOwner ?? -1, u.owner, u.x, u.y);
+      foe.stats.kills++;
+      if (!u.hero) {
+        const gain = Math.min(SPOILS.maxPerKill, UNITS[u.kind].costGold * SPOILS.killShare) + (u.carryK === "gold" ? u.carry : 0);
+        foe.gold += gain;
+        if (u.carryK === "wood") foe.wood += u.carry;
+        foe.stats.spoils += gain;
+      }
+      if (attacker && !attacker.dead && attacker.owner === attackerOwner && !attacker.hero) promote(attacker);
+    }
     if (u.hero) {
       p.heroDeaths++;
       p.heroRespawn = COMMANDER.respawnBaseSec + COMMANDER.respawnPerDeathSec * (p.heroDeaths - 1);
       if (foe) { foe.gold += COMMANDER.killBountyGold; foe.stats.commanderKills++; }
+      addMoment(w, "commanderKill", foe ? attackerOwner! : -1, u.owner, u.x, u.y);
     }
   }
 }
 
+/** Count a kill for the unit; crossing a rank threshold heals it a little. */
+function promote(a: Unit): void {
+  a.kills++;
+  if (VETERANCY.ranks.includes(a.kills)) a.hp = Math.min(UNITS[a.kind].hp, a.hp + UNITS[a.kind].hp * VETERANCY.healShare);
+}
+
+/** Damage multiplier from the attacker's veteran rank. */
+export const rankOf = (u: Unit): number => {
+  let r = 0;
+  for (const k of VETERANCY.ranks) if (u.kills >= k) r++;
+  return r;
+};
+export const rankMult = (u: Unit): number => 1 + VETERANCY.damagePerRank * rankOf(u);
+
 export function damageBuilding(w: World, b: Building, dmg: number, attackerOwner: number | null): void {
   if (b.dead || dmg <= 0) return;
+  provoke(w, attackerOwner, b.owner);
   if (b.kind === "citadel" && w.tick >= MATCH.suddenSiegeAtSec * SIM_HZ) dmg *= MATCH.suddenSiegeCitadelDamageMult;
   if (b.fortT > 0) dmg *= HERO_FX.fortify.damageMult;
   if (heroAlive(w, b.owner, "suleiman")) dmg *= HERO_FX.buildingDamageMult;
@@ -112,7 +164,15 @@ export function destroyBuilding(w: World, b: Building, attackerOwner: number | n
   b.hp = 0;
   setOcc(w, b, false);
   addEvent(w, "death", b.x + 0.5, b.y + 0.5);
-  if (attackerOwner !== null && attackerOwner !== b.owner) w.ps[attackerOwner]!.stats.kills++;
+  if (attackerOwner !== null && attackerOwner !== b.owner && !w.ps[attackerOwner]!.ghost) {
+    const f = w.ps[attackerOwner]!;
+    f.stats.kills++;
+    f.stats.razed++;
+    const refund = Math.min(SPOILS.razeMax, BUILDINGS[b.kind].costWood * SPOILS.razeWoodShare);
+    f.wood += refund;
+    f.stats.spoils += refund;
+  }
+  if (b.kind === "citadel") addMoment(w, "citadelFall", attackerOwner ?? -1, b.owner, b.x + 1.5, b.y + 1.5);
   if (b.kind === "bridge") collapseHook.fn?.(w, b);
 }
 

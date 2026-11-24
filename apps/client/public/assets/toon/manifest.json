@@ -40,7 +40,9 @@
    "dirs": [
     "south",
     "east",
-    "north"
+    "north",
+    "southeast",
+    "northeast"
    ]
   },
   "infantry": {
@@ -74,7 +76,9 @@
    "dirs": [
     "south",
     "east",
-    "north"
+    "north",
+    "southeast",
+    "northeast"
    ]
   },
   "archer": {
@@ -108,7 +112,9 @@
    "dirs": [
     "south",
     "east",
-    "north"
+    "north",
+    "southeast",
+    "northeast"
    ]
   },
   "cavalry": {
@@ -179,12 +185,12 @@
     "north"
    ]
   },
-  "spearman": {
+  "shieldman": {
    "w": 64,
    "h": 64,
    "ax": 32,
    "ay": 58,
-   "frames": 22,
+   "frames": 25,
    "anims": {
     "idle": {
      "start": 0,
@@ -205,12 +211,60 @@
      "start": 16,
      "n": 6,
      "fps": 8
+    },
+    "stance": {
+     "start": 22,
+     "n": 3,
+     "fps": 3
     }
    },
    "dirs": [
     "south",
     "east",
-    "north"
+    "north",
+    "southeast",
+    "northeast"
+   ]
+  },
+  "spearman": {
+   "w": 96,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
+   "frames": 25,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    },
+    "stance": {
+     "start": 22,
+     "n": 3,
+     "fps": 3
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north",
+    "southeast",
+    "northeast"
    ]
   },
   "knight": {
@@ -312,7 +366,9 @@
    "dirs": [
     "south",
     "east",
-    "north"
+    "north",
+    "southeast",
+    "northeast"
    ]
   },
   "hero_ahmad": {
@@ -516,7 +572,9 @@
    "dirs": [
     "south",
     "east",
-    "north"
+    "north",
+    "southeast",
+    "northeast"
    ]
   },
   "hero_ibnTaymiyyah": {
@@ -550,7 +608,9 @@
    "dirs": [
     "south",
     "east",
-    "north"
+    "north",
+    "southeast",
+    "northeast"
    ]
   },
   "hero_nizam": {
@@ -584,7 +644,9 @@
    "dirs": [
     "south",
     "east",
-    "north"
+    "north",
+    "southeast",
+    "northeast"
    ]
   },
   "hero_alpArslan": {
@@ -618,7 +680,9 @@
    "dirs": [
     "south",
     "east",
-    "north"
+    "north",
+    "southeast",
+    "northeast"
    ]
   },
   "hero_umarMukhtar": {
@@ -652,7 +716,9 @@
    "dirs": [
     "south",
     "east",
-    "north"
+    "north",
+    "southeast",
+    "northeast"
    ]
   }
  },
@@ -718,6 +784,13 @@
    "h": 80,
    "ax": 42,
    "ay": 70,
+   "team": true
+  },
+  "flag": {
+   "w": 32,
+   "h": 60,
+   "ax": 16,
+   "ay": 52,
    "team": true
   }
  },

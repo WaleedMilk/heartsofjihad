@@ -98,6 +98,8 @@ export declare class Game {
     nameOf(p: number): string;
     tick: number;
     winner: number;
+    /** player wearing the crown (clear leader), -1 = nobody */
+    leader: number;
     /** post-match summary (arrives with the winning snapshot) and the flood / sandstorm state */
     report: SnapMsg["report"] | undefined;
     env: SnapMsg["env"];
@@ -137,6 +139,11 @@ export declare class Game {
         kind: "move" | "attack" | "gather";
     }>;
     private overlay;
+    /** borders: faint team tint plus an edge line, redrawn only when a Citadel or flag appears or falls */
+    private borderG;
+    private ambient;
+    private citadelHitAt;
+    private terr;
     private pointGround;
     private pointNodes;
     private veinNodes;
@@ -253,11 +260,31 @@ export declare class Game {
     /** index of the gold vein under a world point (tiles), or -1 */
     veinAt(x: number, y: number): number;
     buildingAtTile(tx: number, ty: number): BView | null;
+    /** Enemy Citadels and flags the server says we have explored (restored after a reconnect); dropped once we see the spot is empty. */
+    private remembered;
+    rememberSources(list: number[]): void;
+    /** Border grid from the Citadels and flags we know of (our own are exact; enemy ones where we have seen them). */
+    private refreshTerritory;
+    /** Is this tile inside the viewed player's borders? (Always true before any claim is known.) */
+    ownsGround(tx: number, ty: number): boolean;
+    /** Unit limit for the viewed player: grows with the walkable ground inside their borders. */
+    unitCap(): number;
+    private drawBorders;
+    /** Why a building can't go here, for the toast: "" when it can. */
+    placeWhy(kind: BuildingKind, tx: number, ty: number): string;
     placeOk(kind: BuildingKind, tx: number, ty: number): boolean;
     /** Ford warning pulses before the flood, and the sandstorm dust (soft-edged, never over a Citadel). */
     private frameEvents;
+    /** shieldmen: arrows that hit the raised shield stick and pile up; spearmen: a planted-spear brace mark */
+    private arrowsStuck;
+    private stuckAt;
+    private drawDugIn;
     frame(): void;
     private drawBigFx;
+    /** A tiny role marker next to the health bar so soldiers can be told apart in a crowd: square infantry, triangle archer, diamond cavalry, hexagon siege, dot settler. */
+    private rolePip;
+    /** veteran rank: one or two gold chevrons beside the health bar */
+    private rankChevrons;
     private hpBar;
     private flame;
     private attackFx;

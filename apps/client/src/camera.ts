@@ -10,7 +10,7 @@ export class Camera {
   constructor(private world: Container, private worldW: number, private worldH: number) {}
 
   /** Screen px the map edge may be dragged inward, so the map's corners can clear the HUD (minimap, bottom bar, resource bar). */
-  static readonly OVERSCROLL = { l: 60, r: 210, t: 70, b: 180 };
+  static readonly OVERSCROLL = { l: 160, r: 320, t: 160, b: 280 };
 
   apply(sw: number, sh: number): void {
     // keep the view near the map: it may drift past each edge by the HUD margin (centre it when the map is smaller than the screen)

@@ -40,17 +40,18 @@ export type SfxName =
   | "hoofClop"
   | "boatCreak"
   | "splash"
-  | "timberGroan";
+  | "timberGroan"
+  | "citadelHit";
 
 export const SFX: Record<SfxName, number[]> = {
   // Very short dry wood tick, like a fingernail on a table. UI feedback for button presses.
   click: [0.35, 0, 520, 0, 0.002, 0.03, 1, 0, -20, 0, 0, 0, 0, 0.1],
 
   // Soft higher wooden knock, a little rounder than click. Unit or building selection.
-  select: [0.4, 0, 680, 0.003, 0.02, 0.08, 0, 0.5, 4, 0, 0, 0, 0, 0.2],
+  select: [0.35, 0.05, 300, 0, 0.004, 0.06, 1, 0.4, 0, 0, 0, 0, 0, 0.45],
 
   // Short brass-ish horn call with an upward slide. Acknowledging a move or attack order.
-  order: [0.5, 0, 330, 0.01, 0.1, 0.15, 2, 0.5, 8, 0, 0, 0, 0, 0, 0.1],
+  order: [0.45, 0.05, 210, 0, 0.02, 0.08, 4, 0.5, 0, 0, 0, 0, 0, 0.55],
 
   // Pair of hammer thunks on timber: low noisy knocks repeated twice. Construction starting or progressing.
   build: [0.6, 0.05, 180, 0.005, 0.05, 0.12, 4, 0, 0, 0, 0, 0, 0.18, 0.6, 0, 0, 0, 0, 0.2],
@@ -59,7 +60,7 @@ export const SFX: Record<SfxName, number[]> = {
   trainDone: [0.5, 0, 523, 0.01, 0.2, 0.4, 1, 0.6, 0, 0, 0, 0, 0, 0, 0.2],
 
   // Tiny metallic clink with a quick pitch hop up. Gold income.
-  coin: [0.45, 0, 880, 0, 0.02, 0.2, 1, 0, 0, 0, 400, 0.05, 0, 0],
+  coin: [0.3, 0.1, 1250, 0, 0.005, 0.09, 2, 0.2, 0, 0, 300, 0.02, 0.05, 0.35],
 
   // Woody axe thock: noisy, short, with a decaying low body. Wood gathering.
   chop: [0.6, 0.05, 200, 0, 0.01, 0.1, 4, 0.8, 0, 0, 0, 0, 0, 0.7],
@@ -110,7 +111,7 @@ export const SFX: Record<SfxName, number[]> = {
   stormWarn: [0.5, 0, 220, 0.05, 0.2, 0.4, 2, 1, 0, 0, 0, 0, 0, 0.1],
 
   // Two wooden bell strikes in quick succession. General attention alert.
-  alert: [0.5, 0, 660, 0, 0.05, 0.1, 1, 0, 0, 0, 0, 0, 0.12],
+  alert: [0.6, 0.05, 105, 0, 0.03, 0.2, 4, 0.7, 0, 0, 0, 0, 0.16, 0.4],
 
   // Low buzzy thunk with a dull sawtooth edge. Invalid action or command rejected.
   error: [0.4, 0, 140, 0, 0.05, 0.15, 2, 1, 0, 0, 0, 0, 0, 0.1],
@@ -130,6 +131,7 @@ export const SFX: Record<SfxName, number[]> = {
   boatCreak: [0.35, 0.05, 90, 0.1, 0.25, 0.3, 2, 1, -15, 0, 0, 0, 0, 0.4, 6],
   splash: [0.4, 0, 600, 0.02, 0.1, 0.35, 4, 0, -100, 0, 0, 0, 0, 0.9],
   timberGroan: [0.5, 0, 70, 0.15, 0.4, 0.5, 2, 1, -10, 0, 0, 0, 0, 0.3, 3],
+  citadelHit: [0.6, 0.05, 70, 0, 0.04, 0.4, 4, 0.8, -8, 0, 0, 0, 0, 0.9],
 };
 
 /** Extra variations per frequent event; the engine picks randomly among SFX[name] and these. */
@@ -147,12 +149,12 @@ export const SFX_VARIANTS: Partial<Record<SfxName, number[][]>> = {
     [0.55, 0.05, 130, 0.03, 0.25, 0.6, 1, 1, -30, 0, 0, 0, 0, 0.25],
   ],
   select: [
-    [0.4, 0, 760, 0.003, 0.02, 0.07, 0, 0.5, 3, 0, 0, 0, 0, 0.25],
-    [0.4, 0, 600, 0.003, 0.02, 0.09, 0, 0.5, 5, 0, 0, 0, 0, 0.15],
+    [0.35, 0.05, 340, 0, 0.004, 0.06, 1, 0.4, 0, 0, 0, 0, 0, 0.4],
+    [0.35, 0.05, 260, 0, 0.004, 0.07, 1, 0.4, 0, 0, 0, 0, 0, 0.5],
   ],
   order: [
-    [0.5, 0, 370, 0.01, 0.09, 0.14, 2, 0.5, 10, 0, 0, 0, 0, 0, 0.1],
-    [0.5, 0, 294, 0.01, 0.12, 0.16, 2, 0.5, 6, 0, 0, 0, 0, 0, 0.12],
+    [0.45, 0.05, 250, 0, 0.02, 0.07, 4, 0.5, 0, 0, 0, 0, 0, 0.5],
+    [0.45, 0.05, 180, 0, 0.02, 0.09, 4, 0.5, 0, 0, 0, 0, 0, 0.6],
   ],
   click: [
     [0.35, 0, 600, 0, 0.002, 0.03, 1, 0, -25, 0, 0, 0, 0, 0.12],
@@ -177,22 +179,28 @@ export interface SfxSeqNote { at: number; p: number[]; gain?: number }
  * (note onsets in seconds) instead of using SFX[name] / SFX_VARIANTS.
  */
 export const SFX_SEQUENCES: Partial<Record<SfxName, SfxSeqNote[]>> = {
+  // A finished unit: soft wood knock then two plucked-string notes (oud-like: short sawtooth with a little noise), not a bell.
+  trainDone: [
+    { at: 0, p: [0.4, 0.05, 260, 0, 0.01, 0.07, 4, 0.5, 0, 0, 0, 0, 0, 0.5] },
+    { at: 0.06, p: [0.3, 0.03, 392, 0, 0.02, 0.16, 2, 0.4, 0, 0, 0, 0, 0, 0.12] },
+    { at: 0.17, p: [0.3, 0.03, 523, 0, 0.02, 0.22, 2, 0.4, 0, 0, 0, 0, 0, 0.12] },
+  ],
   // Victory: rising Hijaz-flavoured phrase D F# G A D' with a bright octave shimmer on the last note.
   win: [
-    { at: 0, p: [0.45, 0, 293.66, 0.01, 0.1, 0.25, 1, 0.5] },
-    { at: 0.16, p: [0.45, 0, 369.99, 0.01, 0.1, 0.25, 1, 0.5] },
-    { at: 0.32, p: [0.45, 0, 392, 0.01, 0.1, 0.25, 1, 0.5] },
-    { at: 0.48, p: [0.45, 0, 440, 0.01, 0.12, 0.3, 1, 0.5] },
-    { at: 0.68, p: [0.5, 0, 587.33, 0.01, 0.35, 0.8, 1, 0.5] },
+    { at: 0, p: [0.3, 0, 293.66, 0.01, 0.1, 0.25, 2, 0.4, 0, 0, 0, 0, 0, 0.1] },
+    { at: 0.16, p: [0.3, 0, 369.99, 0.01, 0.1, 0.25, 2, 0.4, 0, 0, 0, 0, 0, 0.1] },
+    { at: 0.32, p: [0.3, 0, 392, 0.01, 0.1, 0.25, 2, 0.4, 0, 0, 0, 0, 0, 0.1] },
+    { at: 0.48, p: [0.3, 0, 440, 0.01, 0.12, 0.3, 2, 0.4, 0, 0, 0, 0, 0, 0.1] },
+    { at: 0.68, p: [0.5, 0, 587.33, 0.01, 0.35, 0.8, 2, 0.4, 0, 0, 0, 0, 0, 0.1] },
     { at: 0.68, p: [0.3, 0, 293.66, 0.02, 0.35, 0.8, 0, 1] },
     { at: 0.68, p: [0.18, 0, 1174.66, 0.01, 0.2, 0.7, 0, 1], gain: 0.8 },
   ],
   // Defeat: slow falling phrase A G F E ... settling on a low D with a rough sawtooth tail.
   lose: [
-    { at: 0, p: [0.45, 0, 440, 0.02, 0.18, 0.3, 1, 0.6] },
-    { at: 0.3, p: [0.45, 0, 392, 0.02, 0.18, 0.3, 1, 0.6] },
-    { at: 0.6, p: [0.45, 0, 329.63, 0.02, 0.2, 0.35, 1, 0.6] },
-    { at: 0.95, p: [0.45, 0, 293.66, 0.03, 0.4, 0.9, 1, 0.6] },
+    { at: 0, p: [0.3, 0, 440, 0.02, 0.18, 0.3, 2, 0.5, 0, 0, 0, 0, 0, 0.12] },
+    { at: 0.3, p: [0.3, 0, 392, 0.02, 0.18, 0.3, 2, 0.5, 0, 0, 0, 0, 0, 0.12] },
+    { at: 0.6, p: [0.3, 0, 329.63, 0.02, 0.2, 0.35, 2, 0.5, 0, 0, 0, 0, 0, 0.12] },
+    { at: 0.95, p: [0.3, 0, 293.66, 0.03, 0.4, 0.9, 2, 0.5, 0, 0, 0, 0, 0, 0.12] },
     { at: 0.95, p: [0.3, 0, 146.83, 0.05, 0.5, 1, 2, 1, -0.2] },
   ],
   // Horn blast: two long brassy blasts a fifth apart (low and a touch nasal). Flood incoming.
@@ -219,6 +227,12 @@ export const SFX_SEQUENCES: Partial<Record<SfxName, SfxSeqNote[]>> = {
     { at: 0, p: [0.7, 0.1, 80, 0, 0.05, 0.6, 4, 1, -20, 0, 0, 0, 0, 1] },
     { at: 0, p: [0.55, 0, 60, 0, 0.1, 0.7, 0, 1, -0.1] },
     { at: 0.02, p: [0.3, 0, 1200, 0, 0.01, 0.12, 4, 0, 0, 0, 0, 0, 0, 1] },
+  ],
+  // Citadel struck: deep stone boom, a short rubble crack and a low timber groan.
+  citadelHit: [
+    { at: 0, p: [0.6, 0.05, 60, 0, 0.05, 0.5, 0, 1, -0.2] },
+    { at: 0, p: [0.5, 0.08, 95, 0, 0.03, 0.3, 4, 0.8, 0, 0, 0, 0, 0, 0.9] },
+    { at: 0.05, p: [0.25, 0.1, 700, 0, 0.01, 0.1, 4, 0, 0, 0, 0, 0, 0, 1] },
   ],
   // Three hoof clops (galloping-ish).
   hoofClop: [

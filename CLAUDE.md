@@ -2,14 +2,14 @@
 
 Browser RTS for friends, hosted on Cloudflare. Light economy (gold/wood), 4 units, Muslim historical commanders as heroes, terrain + fire tactics, destroy the Citadel to win. Matches 15-25 min.
 
-**Read first:** `docs/GDD.md` (design, source of truth), `docs/PLAN.md` (architecture + milestones), `docs/STYLE_GUIDE.md` (assets). Do not duplicate them here.
+**Read first:** `docs/GDD.md` (design, source of truth), `docs/PLAN.md` (architecture + milestones), `docs/STYLE_GUIDE.md` (assets), `docs/FUTURE.md` (parked ideas, not to be built unprompted). Do not duplicate them here.
 
 ## Commands
 - `pnpm check` — typecheck + all tests (run before declaring anything done)
 - `pnpm test` — Vitest (sim + asset pipeline)
 - `pnpm dev` — client dev server · `pnpm worker:dev` — Wrangler (Worker + room Durable Object on port 8787)
-- `pnpm assets` — render all low-poly 3D models (`tools/assets/src/models/*.ts`) into animated 8-direction sprite sheets in `apps/client/public/assets`; one model: `pnpm --filter @hoj/assets check-model src/models/<file>.ts` then Read `tools/assets/out/<id>.preview.png`; viewer at `/models.html`
-- `pnpm sim-run [seeds] [players] [map]` — headless bot-vs-bot batches (winner, length, kills, wood/gold)
+- `pnpm assets` — render the shipped cartoon sprites (`tools/assets/src/toon/gen.mjs`) into `apps/client/public/assets/toon`. The older low-poly 3D kit (`tools/assets/src/models/*.ts`, 8-direction sheets, not used by the game) builds with `pnpm --filter @hoj/assets models`; one model: `pnpm --filter @hoj/assets check-model src/models/<file>.ts` then Read `tools/assets/out/<id>.preview.png`; viewer at `/models.html`
+- `pnpm sim-run [seeds] [players] [map] [easy|normal|hard]` — headless bot-vs-bot batches (winner, length, kills, wood/gold, lowest Citadel HP; resolves the 30-minute cap)
 - `pnpm deploy` — build + `wrangler deploy` (user runs `wrangler login` themselves). Production URL is https://cordobatech.ca/war (Worker route in `apps/worker/wrangler.toml`). The client builds with base `/war/` into `apps/client/dist/war/` so static files are served straight from the asset store without invoking the Worker (they don't count against the free request limit); the Worker only handles `/war/ws/<room>` WebSockets and fallbacks. Don't re-add `run_worker_first`. Dev stays at the root; never hard-code root-absolute asset URLs, use `import.meta.env.BASE_URL`.
 
 ## Layout
@@ -41,3 +41,4 @@ Browser RTS for friends, hosted on Cloudflare. Light economy (gold/wood), 4 unit
 - Check in with the user on design questions instead of guessing; they want to be involved.
 - Delegate cheap, parallel, well-specified work to the subagents in `AGENTS.md` (Haiku). Keep design and integration in the main agent.
 - Commit only when asked.
+- Player-facing release notes live in `apps/client/src/changelog.ts` (Settings > What's new): add a short line there whenever a change players would notice ships, alongside `CHANGELOG.md`.

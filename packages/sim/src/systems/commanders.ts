@@ -1,11 +1,12 @@
 import { COMMANDERS, FOLLOW, HERO_FX, unitDef, type CommanderId } from "../data/commanders";
 import { BUILDINGS } from "../data/buildings";
 import { UNITS } from "../data/units";
+import { GHOST } from "../data/world";
 const BUILDING_W = (b: { kind: keyof typeof BUILDINGS }): number => BUILDINGS[b.kind].w;
 const BUILDING_H = (b: { kind: keyof typeof BUILDINGS }): number => BUILDINGS[b.kind].h;
 import { nearestPassable } from "../pathfinding";
 import type { Command, Unit, World } from "../types";
-import { addEvent, areEnemies, damageBuilding, damageUnit, distToBuilding, DT, isCoward, teamOf } from "./common";
+import { addEvent, areEnemies, canAttack, damageBuilding, damageUnit, distToBuilding, DT, isCoward, teamOf } from "./common";
 import { torchForest } from "./fire";
 import { T } from "../data/terrain";
 import { unitVisibleTo } from "./vision";
@@ -26,10 +27,18 @@ export function heroOf(w: World, owner: number): Unit | null {
 export function spawnHero(w: World, owner: number): Unit | null {
   const id = w.ps[owner]!.commander;
   if (!id) return null;
-  const c = w.buildings.find((b) => !b.dead && b.built && b.owner === owner && b.kind === "citadel");
-  if (!c) return null;
   const def = COMMANDERS[id];
-  const u = spawnUnit(w, owner, def.body, c.x + 1.5, c.y + 3.6);
+  let at: [number, number] | null = null;
+  if (w.ps[owner]!.ghost) {
+    // a defeated player's commander returns at the middle of the map
+    const g = nearestPassable(w.map, def.body, Math.floor(w.map.w / 2), Math.floor(w.map.h / 2), GHOST.spawnSearch);
+    if (g) at = [g[0] + 0.5, g[1] + 0.5];
+  } else {
+    const c = w.buildings.find((b) => !b.dead && b.built && b.owner === owner && b.kind === "citadel");
+    if (c) at = [c.x + 1.5, c.y + 3.6];
+  }
+  if (!at) return null;
+  const u = spawnUnit(w, owner, def.body, at[0], at[1]);
   u.hero = id;
   u.hp = def.hp;
   u.formation = "line";
@@ -73,7 +82,7 @@ export function stepHeroes(w: World): void {
   }
   for (let o = 0; o < w.ps.length; o++) {
     const p = w.ps[o]!;
-    if (!p.alive || !p.commander || p.heroRespawn <= 0) continue;
+    if ((!p.alive && !p.ghost) || !p.commander || p.heroRespawn <= 0) continue;
     if (w.units.some((u) => u.owner === o && u.hero === p.commander && !u.dead)) { p.heroRespawn = 0; continue; }
     p.heroRespawn -= DT;
     if (p.heroRespawn <= 0 && spawnHero(w, o)) p.heroRespawn = 0;
@@ -109,7 +118,7 @@ export function castAbility(w: World, c: AbilityCmd): void {
   const within = (x: number, y: number, r: number): boolean => Math.hypot(x - u.x, y - u.y) <= r;
   const foe = (): Unit | null => {
     const t = c.target === undefined ? undefined : w.unitById.get(c.target);
-    return t && !t.dead && areEnemies(w, c.owner, t.owner) && within(t.x, t.y, def.range) ? t : null;
+    return t && !t.dead && canAttack(w, c.owner, t.owner) && within(t.x, t.y, def.range) ? t : null;
   };
   const friend = (): Unit | null => {
     const t = c.target === undefined ? undefined : w.unitById.get(c.target);

@@ -440,3 +440,49 @@ describe("spectator count", () => {
     expect(a.last("lobby")!.lobby.spectators).toBe(1);
   });
 });
+
+describe("lobby extras", () => {
+  it("only the host sets handicap (steps of 10, within 30) and the Regicide toggle", () => {
+    const { room, a, b } = mk();
+    room.message(b, { t: "seat", seat: 1, set: { handicap: 20 } });
+    expect(room.lobby.seats[1]!.handicap).toBe(0);
+    room.message(a, { t: "seat", seat: 1, set: { handicap: 20 } });
+    expect(room.lobby.seats[1]!.handicap).toBe(20);
+    room.message(a, { t: "seat", seat: 1, set: { handicap: 25 } });
+    room.message(a, { t: "seat", seat: 1, set: { handicap: 90 } });
+    expect(room.lobby.seats[1]!.handicap).toBe(20);
+    room.message(b, { t: "config", regicide: true });
+    expect(room.lobby.regicide).toBe(false);
+    room.message(a, { t: "config", regicide: true });
+    expect(room.lobby.regicide).toBe(true);
+  });
+  it("the match carries handicap and Regicide, and Regicide gives everyone a commander", () => {
+    const { room, a } = mk();
+    room.message(a, { t: "seat", seat: 0, set: { commander: "" } });
+    room.message(a, { t: "seat", seat: 1, set: { handicap: -30 } });
+    room.message(a, { t: "config", regicide: true });
+    room.message(a, { t: "start" });
+    const w = room.world!;
+    expect(w.regicide).toBe(true);
+    expect(w.ps[1]!.rate).toBeCloseTo(0.7);
+    expect(w.ps.every((p) => p.commander)).toBe(true);
+  });
+  it("a host rematch can rotate the map, shift teams and reroll commanders; others cannot", () => {
+    const { room, a, b } = mk();
+    room.message(a, { t: "seat", seat: 0, set: { commander: "salahuddin" } });
+    room.message(a, { t: "start" });
+    room.world!.winnerTeam = 0;
+    room.tick();
+    const map = room.lobby.map, teams = room.lobby.seats.map((x) => x.team);
+    room.message(b, { t: "rematch", rotateMap: true, reroll: true, swapTeams: true });
+    expect(room.lobby.map).toBe(map);
+    expect(room.lobby.seats[0]!.commander).toBe("salahuddin");
+    room.message(a, { t: "start" });
+    room.world!.winnerTeam = 0;
+    room.tick();
+    room.message(a, { t: "rematch", rotateMap: true, reroll: true, swapTeams: true });
+    expect(room.lobby.map).not.toBe(map);
+    expect(room.lobby.seats[0]!.commander).toBe("random");
+    expect(room.lobby.seats.map((x) => x.team)).toEqual([teams[1], teams[0]]);
+  });
+});

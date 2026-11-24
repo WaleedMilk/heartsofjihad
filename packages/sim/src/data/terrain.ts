@@ -27,21 +27,21 @@ export const TERRAIN_NAMES: Record<Terrain, string> = {
 
 /** Movement speed multiplier per terrain per unit kind. 0 = blocked. */
 export const MOVE_MULT: Record<Terrain, Record<UnitKind, number>> = {
-  [T.STEPPE]: { settler: 1, infantry: 1, archer: 1, cavalry: 1.1, boat: 0, spearman: 1, knight: 1.1, mangonel: 1 },
-  [T.DUNES]: { settler: 0.75, infantry: 0.75, archer: 0.75, cavalry: 0.6, boat: 0, spearman: 0.75, knight: 0.6, mangonel: 0.6 },
-  [T.FOREST]: { settler: 0.8, infantry: 0.8, archer: 0.8, cavalry: 0.5, boat: 0, spearman: 0.8, knight: 0.5, mangonel: 0.4 },
-  [T.WATER]: { settler: 0, infantry: 0, archer: 0, cavalry: 0, boat: 1, spearman: 0, knight: 0, mangonel: 0 },
-  [T.FORD]: { settler: 0.6, infantry: 0.6, archer: 0.6, cavalry: 0.5, boat: 0, spearman: 0.6, knight: 0.5, mangonel: 0.4 },
-  [T.ROCK]: { settler: 0, infantry: 0, archer: 0, cavalry: 0, boat: 0, spearman: 0, knight: 0, mangonel: 0 },
-  [T.MOUNTAIN]: { settler: 0.5, infantry: 0.5, archer: 0.5, cavalry: 0, boat: 0, spearman: 0.5, knight: 0, mangonel: 0.5 },
-  [T.HILL]: { settler: 0.95, infantry: 0.95, archer: 0.95, cavalry: 0.9, boat: 0, spearman: 0.95, knight: 0.9, mangonel: 0.95 },
-  [T.STUMP]: { settler: 1, infantry: 1, archer: 1, cavalry: 1.1, boat: 0, spearman: 1, knight: 1.1, mangonel: 1 },
-  [T.SMOLDER]: { settler: 0.8, infantry: 0.8, archer: 0.8, cavalry: 0.5, boat: 0, spearman: 0.8, knight: 0.5, mangonel: 0.4 },
-  [T.BURNING]: { settler: 0.5, infantry: 0.5, archer: 0.5, cavalry: 0.3, boat: 0, spearman: 0.5, knight: 0.3, mangonel: 0.3 },
-  [T.ASH]: { settler: 0.95, infantry: 0.95, archer: 0.95, cavalry: 1, boat: 0, spearman: 0.95, knight: 1, mangonel: 0.95 },
-  [T.BRIDGE]: { settler: 1, infantry: 1, archer: 1, cavalry: 1, boat: 0, spearman: 1, knight: 1, mangonel: 1 },
-  [T.FLOODED]: { settler: 0, infantry: 0, archer: 0, cavalry: 0, boat: 0, spearman: 0, knight: 0, mangonel: 0 },
-  [T.BURNING_BRIDGE]: { settler: 0.6, infantry: 0.6, archer: 0.6, cavalry: 0.5, boat: 0, spearman: 0.6, knight: 0.5, mangonel: 0.6 },
+  [T.STEPPE]: { settler: 1, infantry: 1, archer: 1, cavalry: 1.1, boat: 0, spearman: 1, knight: 1.1, shieldman: 1, mangonel: 1 },
+  [T.DUNES]: { settler: 0.75, infantry: 0.75, archer: 0.75, cavalry: 0.6, boat: 0, spearman: 0.75, knight: 0.6, shieldman: 0.75, mangonel: 0.6 },
+  [T.FOREST]: { settler: 0.8, infantry: 0.8, archer: 0.8, cavalry: 0.5, boat: 0, spearman: 0.8, knight: 0.5, shieldman: 0.8, mangonel: 0.4 },
+  [T.WATER]: { settler: 0, infantry: 0, archer: 0, cavalry: 0, boat: 1, spearman: 0, knight: 0, shieldman: 0, mangonel: 0 },
+  [T.FORD]: { settler: 0.6, infantry: 0.6, archer: 0.6, cavalry: 0.5, boat: 0, spearman: 0.6, knight: 0.5, shieldman: 0.6, mangonel: 0.4 },
+  [T.ROCK]: { settler: 0, infantry: 0, archer: 0, cavalry: 0, boat: 0, spearman: 0, knight: 0, shieldman: 0, mangonel: 0 },
+  [T.MOUNTAIN]: { settler: 0.5, infantry: 0.5, archer: 0.5, cavalry: 0, boat: 0, spearman: 0.5, knight: 0, shieldman: 0.5, mangonel: 0.5 },
+  [T.HILL]: { settler: 0.95, infantry: 0.95, archer: 0.95, cavalry: 0.9, boat: 0, spearman: 0.95, knight: 0.9, shieldman: 0.95, mangonel: 0.95 },
+  [T.STUMP]: { settler: 1, infantry: 1, archer: 1, cavalry: 1.1, boat: 0, spearman: 1, knight: 1.1, shieldman: 1, mangonel: 1 },
+  [T.SMOLDER]: { settler: 0.8, infantry: 0.8, archer: 0.8, cavalry: 0.5, boat: 0, spearman: 0.8, knight: 0.5, shieldman: 0.8, mangonel: 0.4 },
+  [T.BURNING]: { settler: 0.5, infantry: 0.5, archer: 0.5, cavalry: 0.3, boat: 0, spearman: 0.5, knight: 0.3, shieldman: 0.5, mangonel: 0.3 },
+  [T.ASH]: { settler: 0.95, infantry: 0.95, archer: 0.95, cavalry: 1, boat: 0, spearman: 0.95, knight: 1, shieldman: 0.95, mangonel: 0.95 },
+  [T.BRIDGE]: { settler: 1, infantry: 1, archer: 1, cavalry: 1, boat: 0, spearman: 1, knight: 1, shieldman: 1, mangonel: 1 },
+  [T.FLOODED]: { settler: 0, infantry: 0, archer: 0, cavalry: 0, boat: 0, spearman: 0, knight: 0, shieldman: 0, mangonel: 0 },
+  [T.BURNING_BRIDGE]: { settler: 0.6, infantry: 0.6, archer: 0.6, cavalry: 0.5, boat: 0, spearman: 0.6, knight: 0.5, shieldman: 0.6, mangonel: 0.6 },
 };
 
 /** tiles a boat floats on or a unit wades through: water, fords, flood and bridge decks */
@@ -66,6 +66,9 @@ export const MAPGEN = {
   startForestOuter: 15,
   goldOffset: 9,
   goldAngle: 0.9,
+  /** the second vein of each start sits beyond the Citadel's border, so a flag is needed to dig it */
+  goldFarOffset: 19,
+  goldFarAngle: Math.PI + 0.6,
   midGoldRadiusFrac: 0.17,
   elevFreq: 0.05,
   /** stretches fbm elevation (which clusters near 0.5) so cliffs/plateaus/mountains actually occur */

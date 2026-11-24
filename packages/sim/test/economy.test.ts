@@ -294,6 +294,26 @@ describe("production", () => {
   });
 });
 
+describe("unreachable gather targets", () => {
+  it("a settler sent to a tree walled in by rock does not re-run pathfinding every tick", () => {
+    const r = rows(40, 20);
+    // a forest tile at (14,10) sealed in by a ring of rock
+    for (const [x, y] of [[13, 9], [14, 9], [15, 9], [13, 10], [15, 10], [13, 11], [14, 11], [15, 11]] as const) r[y] = r[y]!.slice(0, x) + "r" + r[y]!.slice(x + 1);
+    r[10] = r[10]!.slice(0, 14) + "t" + r[10]!.slice(15);
+    const w = testWorld(r);
+    const s = spawnUnit(w, 0, "settler", 6, 10.5);
+    step(w, [{ t: "chop", owner: 0, ids: [s.id], tx: 14, ty: 10 }]);
+    let replans = 0;
+    let last = s.path;
+    for (let i = 0; i < 300; i++) {
+      step(w);
+      if (s.path !== last) { replans++; last = s.path; }
+    }
+    // it backs off between attempts instead of replanning on every one of the 300 ticks
+    expect(replans).toBeLessThan(30);
+  });
+});
+
 describe("chopping", () => {
   const forestMap = (): string[] => {
     const r = rows(40, 20);

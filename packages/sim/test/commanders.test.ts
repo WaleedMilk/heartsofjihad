@@ -215,7 +215,7 @@ describe("full matches with commanders and capture points", () => {
         w.ps.forEach((_, o) => cmds.push(...botStep(w, o, mems[o]!)));
         step(w, cmds);
       }
-      expect(w.points.length).toBe(12);
+      expect(w.points.length).toBe(13); // 4 per player plus the centre Diwan
       return JSON.stringify([w.units.length, w.points.map((p) => p.team), Math.round(w.ps[0]!.gold)]);
     };
     expect(play()).toBe(play());

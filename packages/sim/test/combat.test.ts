@@ -34,11 +34,11 @@ const T20 = secs / DT;
 
 describe("damage multipliers", () => {
   const cases: Array<[UnitKind, UnitKind, number]> = [
-    ["infantry", "cavalry", UNITS.infantry.dps * 1.3],
-    ["cavalry", "archer", UNITS.cavalry.dps * 1.5],
-    ["archer", "infantry", UNITS.archer.dps * 1.4 * FORMATION_MODS.line.archerDealt],
-    ["infantry", "infantry", UNITS.infantry.dps],
-    ["archer", "archer", UNITS.archer.dps * FORMATION_MODS.line.archerDealt],
+    ["infantry", "cavalry", UNITS.infantry.dps * 1.3 * COMBAT.unitDamageMult],
+    ["cavalry", "archer", UNITS.cavalry.dps * 1.5 * COMBAT.unitDamageMult],
+    ["archer", "infantry", UNITS.archer.dps * 1.4 * FORMATION_MODS.line.archerDealt * COMBAT.unitDamageMult],
+    ["infantry", "infantry", UNITS.infantry.dps * COMBAT.unitDamageMult],
+    ["archer", "archer", UNITS.archer.dps * FORMATION_MODS.line.archerDealt * COMBAT.unitDamageMult],
   ];
   for (const [a, t, dps] of cases) {
     it(`${a} vs ${t} deals ${dps.toFixed(2)} dps`, () => {
@@ -47,10 +47,32 @@ describe("damage multipliers", () => {
     });
   }
   it("the counter triangle holds: infantry > cavalry > archers > infantry in damage dealt", () => {
-    const inf = duel("infantry", "cavalry", T20).loss / UNITS.infantry.dps;
-    const cav = duel("cavalry", "archer", T20).loss / UNITS.cavalry.dps;
-    const arc = duel("archer", "infantry", T20).loss / UNITS.archer.dps;
+    const inf = duel("infantry", "cavalry", T20).loss / UNITS.infantry.dps / COMBAT.unitDamageMult;
+    const cav = duel("cavalry", "archer", T20).loss / UNITS.cavalry.dps / COMBAT.unitDamageMult;
+    const arc = duel("archer", "infantry", T20).loss / UNITS.archer.dps / COMBAT.unitDamageMult;
     for (const m of [inf, cav, arc]) expect(m).toBeGreaterThan(1.3 * secs - 0.01);
+  });
+  it("damage to units is cut by unitDamageMult, but damage to buildings is not", () => {
+    expect(COMBAT.unitDamageMult).toBeLessThan(1);
+    const vsUnit = duel("infantry", "infantry", T20).loss / secs;
+    expect(vsUnit).toBeCloseTo(UNITS.infantry.dps * COMBAT.unitDamageMult, 3);
+    const w = testWorld(rows(40, 20));
+    const att = spawnUnit(w, 0, "infantry", 20, 10.5);
+    const b = addBuilding(w, 1, "barracks", 21, 10, true);
+    b.hp = BIG;
+    run(w, T20, [{ t: "attack", owner: 0, ids: [att.id], target: { k: "b", id: b.id } }]);
+    expect(BIG - b.hp).toBeCloseTo(UNITS.infantry.dps * COMBAT.vsBuildings.infantry * secs, 1);
+  });
+  it("citadel and tower arrows against units are cut too", () => {
+    const w = testWorld(rows(40, 20));
+    addBuilding(w, 0, "archerTower", 20, 10, true);
+    const e = spawnUnit(w, 1, "infantry", 23, 10.5);
+    e.hp = BIG;
+    e.order = { t: "idle" };
+    run(w, T20);
+    const arrow = BUILDINGS.archerTower.arrow!.dps;
+    expect(BIG - e.hp).toBeLessThanOrEqual(arrow * COMBAT.unitDamageMult * secs + 0.01);
+    expect(BIG - e.hp).toBeGreaterThan(0);
   });
   it("settlers can be ordered to attack but hit weakly, and never pick fights on their own", () => {
     const w = testWorld(rows(40, 20));
@@ -118,16 +140,17 @@ describe("cavalry charge", () => {
     for (let i = 1; i < ticks; i++) { step(w); out.push(prev - tgt.hp); prev = tgt.hp; }
     return out;
   };
-  const base = UNITS.cavalry.dps * 1.5 * DT;
+  const base = UNITS.cavalry.dps * 1.5 * COMBAT.unitDamageMult * DT;
+  const impact = COMBAT.charge.impactDmg * COMBAT.unitDamageMult;
   it("hitting after a long run deals one impact blow, then a bonus that decays to nothing", () => {
     const d = perTick(COMBAT.charge.minRunTiles + 1, 120);
-    expect(d[0]).toBeCloseTo(COMBAT.charge.impactDmg + base, 3);
+    expect(d[0]).toBeCloseTo(impact + base, 3);
     expect(d[1]).toBeGreaterThan(base * 1.4); // bonus ~ +50% right after impact
     expect(d[1]).toBeLessThan(base * 1.51);
     expect(d[40]).toBeGreaterThan(base * 1.2);
     expect(d[40]).toBeLessThan(d[1]!);
     expect(d[110]).toBeCloseTo(base, 4); // fully decayed after decaySec
-    expect(d.slice(1).every((x) => x < COMBAT.charge.impactDmg)).toBe(true); // impact happens once
+    expect(d.slice(1).every((x) => x < impact)).toBe(true); // impact happens once
   });
   it("a short run gives no charge at all", () => {
     const d = perTick(COMBAT.charge.minRunTiles - 1, 10);
@@ -148,7 +171,7 @@ describe("cavalry charge", () => {
     step(w, [{ t: "attack", owner: 0, ids: [att.id], target: { k: "u", id: tgt.id } }]);
     for (let i = 1; i < 150; i++) {
       step(w);
-      if (prev - tgt.hp >= COMBAT.charge.impactDmg) hits.push(i);
+      if (prev - tgt.hp >= COMBAT.charge.impactDmg * COMBAT.unitDamageMult) hits.push(i);
       prev = tgt.hp;
     }
     expect(hits).toHaveLength(1);
@@ -166,7 +189,7 @@ describe("terrain in combat", () => {
   });
   it("downhill attackers aren't penalised", () => {
     const down = duel("infantry", "infantry", T20, { rows: hillRows(), ax: 21.5, tx: 20.7 }).loss;
-    expect(down).toBeCloseTo(UNITS.infantry.dps * secs, 3);
+    expect(down).toBeCloseTo(UNITS.infantry.dps * COMBAT.unitDamageMult * secs, 3);
   });
   it("archers on a plateau out-range archers on the flat", () => {
     const high = duel("archer", "infantry", 1, { rows: hillRows(), ax: 24.5, tx: 18 });
@@ -181,7 +204,7 @@ describe("terrain in combat", () => {
   const forestRows = (): string[] => rows(40, 20).map((r, y) => (y === 10 ? r.slice(0, 18) + "tttttt" + r.slice(24) : r));
   it("a unit that stood still in forest gets an ambush bonus for its first fight, which then wears off", () => {
     const hidden = (still: number, ticks: number) => duel("infantry", "infantry", ticks, { rows: forestRows(), setup: (a) => { a.still = still; } }).loss;
-    const open = UNITS.infantry.dps;
+    const open = UNITS.infantry.dps * COMBAT.unitDamageMult;
     expect(hidden(5, T20)).toBeCloseTo(open * COMBAT.ambushMult * secs, 3);
     expect(hidden(0, T20)).toBeCloseTo(open * secs, 3); // no time to hide, no bonus
     // bonus lasts ~3 s: 30 ticks boosted + 20 ticks normal
@@ -189,7 +212,7 @@ describe("terrain in combat", () => {
   });
   it("standing still in the open gives no ambush bonus", () => {
     const d = duel("infantry", "infantry", T20, { setup: (a) => { a.still = 10; } });
-    expect(d.loss).toBeCloseTo(UNITS.infantry.dps * secs, 3);
+    expect(d.loss).toBeCloseTo(UNITS.infantry.dps * COMBAT.unitDamageMult * secs, 3);
   });
 });
 
@@ -358,6 +381,16 @@ describe("victory", () => {
       expect(a.hp).toBe(UNITS.infantry.hp);
       expect(b.hp).toBe(UNITS.infantry.hp);
     });
+    it("a torch order on an ally's building is refused, on an enemy's it is accepted", () => {
+      const w = teamWorld();
+      const ally = addBuilding(w, 1, "palisade", 20, 10, true);
+      const foe = addBuilding(w, 2, "palisade", 25, 10, true);
+      const s = spawnUnit(w, 0, "infantry", 22, 12);
+      step(w, [{ t: "torch", owner: 0, ids: [s.id], tx: ally.x, ty: ally.y }]);
+      expect(s.order.t).not.toBe("torch");
+      step(w, [{ t: "torch", owner: 0, ids: [s.id], tx: foe.x, ty: foe.y }]);
+      expect(s.order.t).toBe("torch");
+    });
     it("one ally falling does not end the match", () => {
       const w = teamWorld();
       damageBuilding(w, cit(w, 0), 1e5, 2);
@@ -382,7 +415,7 @@ describe("victory", () => {
       expect(w.winnerTeam).toBe(1);
     });
   });
-  it("at the hard time cap the stronger team wins on citadel health and army size", () => {
+  it("at the hard time cap a renown tie is broken by Citadel health", () => {
     const w = testWorld(rows(40, 20));
     w.tick = MATCH.hardCapSec * SIM_HZ - 1;
     enemyCitadel(w).hp = 300;

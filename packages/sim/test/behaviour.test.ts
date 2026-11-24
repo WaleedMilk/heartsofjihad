@@ -1,3 +1,4 @@
+import { TERRITORY } from "../src/data/territory";
 import { describe, expect, it } from "vitest";
 import { COMBAT, ECONOMY, VISION } from "../src/data/combat";
 import { BUILDINGS } from "../src/data/buildings";
@@ -131,11 +132,11 @@ describe("units and economy rules", () => {
     const w = field();
     const c = w.buildings.find((b) => b.owner === 0 && b.kind === "citadel")!;
     w.ps[0]!.gold = 1e6;
-    for (let i = 0; i < ECONOMY.unitCap - 1; i++) spawnUnit(w, 0, "settler", 5 + (i % 40), 5 + Math.floor(i / 40));
+    for (let i = 0; i < TERRITORY.baseCap - 1; i++) spawnUnit(w, 0, "settler", 5 + (i % 40), 5 + Math.floor(i / 40));
     run(w, 1, [{ t: "train", owner: 0, building: c.id, unit: "settler" }]);
-    expect(unitCount(w, 0)).toBe(ECONOMY.unitCap);
+    expect(unitCount(w, 0)).toBe(TERRITORY.baseCap);
     run(w, 1, [{ t: "train", owner: 0, building: c.id, unit: "settler" }]);
-    expect(unitCount(w, 0)).toBe(ECONOMY.unitCap);
+    expect(unitCount(w, 0)).toBe(TERRITORY.baseCap);
   });
   it("more builders build nearly in proportion", () => {
     const time = (n: number): number => {
@@ -217,3 +218,70 @@ describe("escorting a commander", () => {
     expect(escorts[0]!.follow).toBe(0);
   });
 });
+
+describe("army march speed", () => {
+  const move = (ids: number[], x: number, formation: "line" | "square" = "line"): Command => ({ t: "move", owner: 0, ids, x, y: 15.5, formation });
+  it("each speed class marches at its own pace, so a mangonel does not drag cavalry down", () => {
+    const w = field();
+    const cav = spawnUnit(w, 0, "cavalry", 5, 10);
+    const inf = spawnUnit(w, 0, "infantry", 5, 12);
+    const man = spawnUnit(w, 0, "mangonel", 5, 14);
+    run(w, 1, [move([cav.id, inf.id, man.id], 50.5)]);
+    expect(cav.speedCap).toBe(UNITS.cavalry.speed);
+    expect(inf.speedCap).toBe(UNITS.infantry.speed);
+    expect(man.speedCap).toBe(UNITS.mangonel.speed);
+    run(w, 40);
+    // after 4 s the cavalry has gone far further than the siege engine
+    expect(cav.x - 5).toBeGreaterThan((man.x - 5) * 4);
+  });
+  it("a class marches together at its slowest member (infantry holds back archers; cavalry and knights too)", () => {
+    const w = field();
+    const inf = spawnUnit(w, 0, "infantry", 5, 10);
+    const arc = spawnUnit(w, 0, "archer", 5, 12);
+    run(w, 1, [move([inf.id, arc.id], 50.5)]);
+    const cls = Math.min(UNITS.infantry.speed, UNITS.archer.speed);
+    expect(arc.speedCap).toBeLessThanOrEqual(cls);
+    expect(arc.speedCap).toBeGreaterThan(cls * 0.9); // paced a touch so the group arrives together
+  });
+  it("the march cap is dropped as soon as a unit engages, so chases run at the unit's own speed", () => {
+    const w = field();
+    const cav = spawnUnit(w, 0, "cavalry", 5, 10.5);
+    const inf = spawnUnit(w, 0, "infantry", 5, 12);
+    const foe = spawnUnit(w, 1, "archer", 30, 10.5);
+    foe.order = { t: "idle" };
+    foe.hp = BIGHP;
+    run(w, 1, [{ t: "move", owner: 0, ids: [cav.id, inf.id], x: 45.5, y: 10.5, formation: "line", attackMove: true }]);
+    expect(cav.speedCap).toBe(UNITS.cavalry.speed);
+    run(w, 80);
+    expect(cav.order.t).toBe("attack");
+    expect(cav.speedCap).toBe(Infinity);
+  });
+  it("Square's speed penalty only applies while marching, not while fighting", () => {
+    const w = field();
+    const u = spawnUnit(w, 0, "infantry", 5, 15.5);
+    run(w, 1, [move([u.id], 50.5, "square")]);
+    const x0 = u.x;
+    run(w, 10);
+    const marched = u.x - x0;
+    const w2 = field();
+    const v = spawnUnit(w2, 0, "infantry", 5, 15.5);
+    run(w2, 1, [move([v.id], 50.5, "line")]);
+    const y0 = v.x;
+    run(w2, 10);
+    expect((u.x - x0) / (v.x - y0)).toBeCloseTo(0.6, 1);
+    expect(marched).toBeGreaterThan(0);
+    // same square unit ordered to chase: full speed
+    const w3 = field();
+    const s = spawnUnit(w3, 0, "infantry", 5, 15.5);
+    s.formation = "square";
+    const e = spawnUnit(w3, 1, "archer", 40, 15.5);
+    e.hp = BIGHP;
+    e.order = { t: "idle" };
+    run(w3, 1, [{ t: "attack", owner: 0, ids: [s.id], target: { k: "u", id: e.id } }]);
+    const z0 = s.x;
+    run(w3, 10);
+    expect((s.x - z0) / (v.x - y0)).toBeGreaterThan(0.95);
+  });
+});
+
+const BIGHP = 1e6;

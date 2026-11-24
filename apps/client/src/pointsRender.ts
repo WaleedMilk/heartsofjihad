@@ -46,6 +46,17 @@ export function drawPointArt(g: Graphics, kind: PointKind, flag: number | null, 
       g.rect(-7, -8, 14, 14).fill(0x2c2a26);
       break;
     }
+    case "diwan": {
+      // the Sultan's Diwan: a stepped dais under an open domed pavilion, ringed by arches (no figures)
+      g.ellipse(0, 2, 46, 18).fill(SAND_D).stroke({ width: 2, color: STONE_D });
+      g.ellipse(0, -2, 38, 14).fill(SAND);
+      for (const x of [-26, -9, 9, 26]) g.rect(x - 3, -34, 6, 34).fill(STONE).stroke({ width: 1.5, color: STONE_D });
+      g.rect(-30, -38, 60, 6).fill(SAND_D).stroke({ width: 1.5, color: STONE_D });
+      g.arc(0, -38, 26, Math.PI, 2 * Math.PI).lineTo(26, -38).lineTo(-26, -38).fill(TEAL).stroke({ width: 1.5, color: 0x24605b });
+      g.rect(-2, -68, 4, 8).fill(GOLD);
+      g.circle(0, -70, 3).fill(GOLD);
+      break;
+    }
     case "ruins": {
       const c = looted ? STONE_D : STONE;
       for (const [x, h] of [[-18, 24], [-4, 32], [12, 16]] as const) g.rect(x, -h, 9, h).fill(c).stroke({ width: 1.5, color: STONE_D }).rect(x - 2, -h - 3, 13, 4).fill(SAND);
@@ -65,6 +76,7 @@ export function drawPointArt(g: Graphics, kind: PointKind, flag: number | null, 
 export function drawPointGround(g: Graphics, x: number, y: number, kind: PointKind, holder: number | null, claim: number | null, prog: number, swarm: boolean, now: number, seed: number, garrison = 0): void {
   const R = (kind === "pyramid" ? POINTS.pyramid.captureRadius : POINTS.captureRadius) * TILE;
   g.ellipse(x, y, R, R * 0.5).stroke({ width: 2, color: holder ?? 0xffffff, alpha: holder === null ? 0.25 : 0.7 });
+  if (kind === "diwan") g.ellipse(x, y, POINTS.diwan.healRadius * TILE, POINTS.diwan.healRadius * TILE * 0.5).fill({ color: 0xf2e2a0, alpha: holder === null ? 0.03 : 0.07 });
   if (kind === "mosque") g.ellipse(x, y, POINTS.mosque.healRadius * TILE, POINTS.mosque.healRadius * TILE * 0.5).fill({ color: 0x9be8c9, alpha: holder === null ? 0.03 : 0.07 });
   if (claim !== null && prog > 0) {
     const a0 = -Math.PI / 2, a1 = a0 + Math.PI * 2 * Math.min(1, prog);

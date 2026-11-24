@@ -1,12 +1,14 @@
 import { MVP_WEIGHTS } from "../data/world";
-import type { World } from "../types";
+import type { Moment, World } from "../types";
 
 export interface Award { id: string; title: string; player: number; value: number }
 export interface MatchReport {
   ticks: number;
-  players: Array<{ team: number; alive: boolean; kills: number; lost: number; treesBurned: number; bridgesBurned: number; goldMined: number; woodChopped: number; commanderKills: number; ababilHits: number }>;
+  players: Array<{ team: number; alive: boolean; kills: number; lost: number; treesBurned: number; bridgesBurned: number; goldMined: number; woodChopped: number; commanderKills: number; ababilHits: number; razed: number; spoils: number }>;
   awards: Award[];
   biggestFight: { deaths: number; x: number; y: number; tick: number } | null;
+  /** the story: first blood, commander kills, Citadel falls, the biggest fight (in time order) */
+  moments: Moment[];
 }
 
 const AWARDS: Array<{ id: string; title: string; pick: (s: MatchReport["players"][number]) => number }> = [
@@ -33,5 +35,8 @@ export function buildReport(w: World): MatchReport {
     });
     if (best >= 0 && !tie) awards.push({ id: a.id, title: a.title, player: best, value: Math.round(value) });
   }
-  return { ticks: w.tick, players, awards, biggestFight: w.bestFight };
+  const moments = [...w.moments];
+  if (w.bestFight) moments.push({ tick: w.bestFight.tick, k: "bigFight", by: -1, to: -1, x: w.bestFight.x, y: w.bestFight.y });
+  moments.sort((a, b) => a.tick - b.tick);
+  return { ticks: w.tick, players, awards, biggestFight: w.bestFight, moments };
 }

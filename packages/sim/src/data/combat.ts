@@ -11,10 +11,8 @@ export const ECONOMY = {
   mineGoldPerSec: 1,
   /** settlers that can dig one gold vein at once (hard limit: extra settlers are sent elsewhere) */
   minersPerVein: 4,
-  /** gold in each vein at the start; it runs dry (about 14 minutes with a full crew) */
-  veinGold: 3500,
-  /** most units one player may have (alive plus in training queues) */
-  unitCap: 40,
+  /** gold in each vein at the start; it runs dry (about 7.5 minutes with a full crew of four) */
+  veinGold: 1800,
   /** builders scale almost linearly: progress per second = workers ^ this */
   buildScalePow: 0.9,
   /** speed bonus on road tiles */
@@ -37,7 +35,9 @@ export const COMBAT = {
   leash: 14,
   meleeReach: 1.1,
   /** damage multipliers vs buildings */
-  vsBuildings: { settler: 0.3, infantry: 1, archer: 0.5, cavalry: 0.5, boat: 0, spearman: 0.8, knight: 0.7, mangonel: 3.5 } as Record<UnitKind, number>,
+  vsBuildings: { settler: 0.3, infantry: 1, archer: 0.5, cavalry: 0.5, boat: 0, spearman: 0.8, knight: 0.7, mangonel: 3.5, shieldman: 0.8 } as Record<UnitKind, number>,
+  /** all damage dealt to UNITS (melee, arrows, charge impact) is scaled by this so fights breathe; damage to buildings is untouched */
+  unitDamageMult: 0.85,
   hillRangeMult: 1.3,
   /** attacker below, target on plateau */
   uphillDamageMult: 0.8,
@@ -46,6 +46,22 @@ export const COMBAT = {
   ambushStillSec: 2,
   charge: { minRunTiles: 4, bonus: 0.5, decaySec: 8, impactDmg: 25 },
 };
+
+/** Stances: a unit digs in (cannot move or fight), takes a few seconds to enter and leave, and gets a defensive edge. */
+export const STANCE = {
+  enterSec: 2.5,
+  exitSec: 2,
+  /** spearman brace: a mounted charge into it hurts the charger and ends the brace at once (the spearman fights back) */
+  brace: { chargeTakenMult: 0.4, counterDmg: 45, /** a braced spearman jabs anything this close (tiles) without moving: the spear is held out long */ reach: 1.9 },
+  /** shieldman shield wall: arrows do nothing, melee and siege hits are reduced */
+  shield: { arrowMult: 0, otherMult: 0.6, /** a shield wall also catches arrows aimed at friends standing behind it, within this many tiles of the line of fire */ coverRadius: 0.9 },
+};
+
+/** Smart targeting: a soldier picks an enemy it counters (bonus at least this) over a closer one, by this many tiles. */
+export const COUNTER = { minBonus: 1.3, preferTiles: 4 };
+
+/** Ranged-fire cover: units in forest take less arrow damage (unless a palisade stands next to them); enemy palisades in the line of fire stop arrows. */
+export const COVER = { forestMult: 0.7 };
 
 export interface FormationMods {
   /** movement speed multiplier */
@@ -87,7 +103,7 @@ export const FIRE = {
 };
 
 export const VISION = {
-  unit: { settler: 6, infantry: 7, archer: 8, cavalry: 9, boat: 8, spearman: 7, knight: 9, mangonel: 9 } as Record<UnitKind, number>,
+  unit: { settler: 6, infantry: 7, archer: 8, cavalry: 9, boat: 8, spearman: 7, knight: 9, mangonel: 9, shieldman: 7 } as Record<UnitKind, number>,
   hillBonus: 4,
   /** a viewer standing inside forest sees only this far */
   forestViewer: 2,

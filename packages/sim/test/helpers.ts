@@ -22,6 +22,7 @@ import type { World } from "../src/types";
 export function testWorld(rows: string[], players = 2, citadels = true): World {
   const map = mapFrom(rows);
   const w = worldFromMap(map, 1, players);
+  w.noBorders = true;
   if (citadels) {
     for (let o = 0; o < players; o++) {
       const x = o % 2 === 0 ? 0 : map.w - 3;

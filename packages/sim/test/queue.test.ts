@@ -45,11 +45,11 @@ describe("resigning", () => {
   });
 });
 
-describe("first-release roster", () => {
-  it("only infantry, archers, cavalry and (at the workshop) mangonels are trainable; spearmen and knights are held back", async () => {
+describe("roster", () => {
+  it("spearmen and shieldmen join infantry and archers at the barracks; knights are still held back", async () => {
     const { BUILDINGS } = await import("../src/data/buildings");
     const trainable = new Set(Object.values(BUILDINGS).flatMap((b) => b.trains));
-    expect(trainable.has("spearman")).toBe(false);
+    expect(BUILDINGS.barracks.trains).toEqual(["infantry", "archer", "spearman", "shieldman"]);
     expect(trainable.has("knight")).toBe(false);
     expect(BUILDINGS.workshop.trains).toEqual(["mangonel"]);
   });

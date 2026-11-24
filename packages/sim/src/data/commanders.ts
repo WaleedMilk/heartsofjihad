@@ -114,6 +114,8 @@ export const COMMANDER_IDS: readonly CommanderId[] = [
 ];
 /** Index order used in snapshots: the public nine, then the unlockable easter eggs. */
 export const ALL_COMMANDER_IDS: readonly CommanderId[] = [...COMMANDER_IDS, "agent", "ahmadRaza"];
+/** Commander for a 1-based snapshot index (0 = none). */
+export const commanderIdOf = (idx: number): CommanderId | undefined => ALL_COMMANDER_IDS[idx - 1];
 
 /** Escort behaviour: units assigned to a commander stay within `near` tiles of them, forming up `ring` tiles behind */
 export const FOLLOW = { near: 3.2, ring: 2.4 };

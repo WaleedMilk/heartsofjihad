@@ -1,0 +1,90 @@
+/** Short player-facing release notes shown in Settings > What's new. Newest first. Keep each line to one short sentence. Full detail lives in CHANGELOG.md. */
+export interface ReleaseNotes { version: string; title: string; groups: Array<{ name: string; items: string[] }> }
+
+export const RELEASES: readonly ReleaseNotes[] = [
+  {
+    version: "1.1",
+    title: "Borders, tactics and polish",
+    groups: [
+      {
+        name: "Territory",
+        items: [
+          "Every Citadel claims a border. Wood, gold, roads and buildings only work inside your own border.",
+          "Build Border Flags (40 wood) to push your border outward; flags must connect back to your Citadel.",
+          "A contested prize sits at the centre of most maps (the Sultan's Diwan, or the Cairo pyramid). Hold it to heal nearby, see far and gain +5 unit limit.",
+          "Bridges are the only building you can place outside your border.",
+          "Your unit limit now grows with the ground you hold (20 up to 80). Over the limit, training pauses and units slow down.",
+          "One gold vein sits inside each start; more are further out, so you must expand. Veins hold 1,800 gold.",
+        ],
+      },
+      {
+        name: "Battle tactics",
+        items: [
+          "New Shield Soldier. Press B to raise the shield wall: immune to arrows, blocks arrows aimed at friends behind it, but cannot move or fight.",
+          "Spearmen are trainable. Press B to brace: a charge into them hurts the charger, and they jab enemies in a long reach.",
+          "Standing in forest cuts arrow damage. Palisades block arrows. Soldiers prefer enemies they counter.",
+          "Standard infantry are now Brutes (sword, no shield).",
+          "Groups march together and arrive together. Units no longer stack, and moving units slip past each other.",
+          "Unit damage is 15% lower, so fights last longer. Archer towers are weaker and slower to build.",
+        ],
+      },
+      {
+        name: "Interface",
+        items: [
+          "Buildings are grouped Production, Defense and Extra. The bottom bar is smaller and fits short screens.",
+          "Control groups (Ctrl+1..9) show as a brigade strip. Role markers and team rings show when zoomed out.",
+          "Key bindings can be remapped in Settings > Controls.",
+          "Mixed armies keep per-class speeds, so siege no longer drags cavalry.",
+        ],
+      },
+      {
+        name: "Fighting pays",
+        items: [
+          "Spoils of war: a kill pays the killer 20% of the unit's gold cost (a settler's carried load too), and razing a building refunds a quarter of its wood.",
+          "Veterancy: units earn up to four chevrons (3, 8, 15 and 25 kills), each worth +6% damage plus a small heal.",
+          "The 30-minute time cap is now decided by Renown (kills, razed buildings, commander kills, held points); Citadel health only breaks ties.",
+        ],
+      },
+      {
+        name: "Defeat and the crown",
+        items: [
+          "When your Citadel falls, your commander comes back after the usual wait at the middle of the map as a ghost: neutral to everyone, sees the whole map, and fights only if it strikes first (the team it hits can hit back for 30 s). It can't build, train or capture.",
+          "In games of three or more, a crown marks the clear leader (army and buildings) beside their name after the first five minutes.",
+        ],
+      },
+      {
+        name: "Lobby and after the match",
+        items: [
+          "Per-seat handicap (-30% to +30% gathering, building and training speed), set by the host in the lobby.",
+          "Regicide mutator: lose your commander and you are out (everyone gets a commander).",
+          "Rematch with changes: next map, shift teams, new commanders (host's choice).",
+          "Rivalry: the lobby shows your head-to-head record with people you have played before (kept in this browser, by name).",
+          "Regicide and handicap are also in offline match setup.",
+          "Commander history: each commander's entry unlocks once you have played with or against them (shown in the picker).",
+          "New players get a Tutorial nudge with an \"I know RTS\" skip; enemy-near alerts say which way they come from and about when they arrive.",
+          "Foot commanders now have three-quarter (diagonal) views too. When the match ends the camera lingers on the last Citadel fall.",
+          "The end screen tells the story of the match (first blood, commander kills, Citadel falls, the biggest fight) with a Show button for each.",
+        ],
+      },
+      {
+        name: "Fixes and feel",
+        items: [
+          "Fixed the white line that streaked from the corner of the map when melee hits landed.",
+          "Beyond the map edge is now a dark void, and you can scroll further past it.",
+          "Fonts are bundled with the game, so titles and Arabic names look the same on every device.",
+          "Foot soldiers and settlers now have three-quarter (diagonal) views when walking and fighting diagonally.",
+          "Ambient effects: drifting cloud shadows and sparkling water (toggle in Settings > Graphics).",
+          "Buildings throw chips when hit, and a struck Citadel booms.",
+          "Sound effects reworked: fewer pure bell and horn tones, more wood, drum and plucked-string sounds.",
+        ],
+      },
+      {
+        name: "Online and maps",
+        items: [
+          "Spectators, rematch, rename, host kick, and seats held for 30 s after a disconnect. Rooms survive server updates.",
+          "Baghdad and Constantinople are bigger and take 2 to 4 players.",
+        ],
+      },
+    ],
+  },
+];

@@ -172,8 +172,10 @@ function sword(G, ang) {
   s += limb([add(add(G, d, 3.2), n, 4.4), add(add(G, d, 3.2), n, -4.4)], 2.4, GOLD);
   return s;
 }
+let SHIELD_SCALE = 1;
 function shield(x, y, r, T, face = true) {
   if (KIT.noShield) return '';
+  r *= SHIELD_SCALE;
   if (!face) {
     return (
       cel(C(x, y, r), WOOD[0], WOOD[1], -2, -2) +
@@ -521,7 +523,21 @@ const INF_ATK = [
   { ang: 46, g: [11, 5], sh: [11, 3], sy: 0.95, sx: 1.04, lean: 3.4 },
   { ang: -52, g: [8, -1], sh: [8, 4], sy: 1.02, sx: 0.99, lean: 1 },
 ];
+// dug-in pose frames: 0 = settling (half crouch), 1-2 = held. k scales how far into the pose the body is.
 function infantryPose(dir, anim, i, n) {
+  if (anim === 'stance') {
+    const k = i === 0 ? 0.5 : 1;
+    const P = loco(dir, 'idle', i % 2, 2);
+    const east = dir === 'east';
+    P.sw = { ang: 70, g: gm(dir, 6, 2) };
+    // shield raised and brought in front of the face and chest
+    P.sh = east ? [8 - 3 * k, 4 - 9 * k] : [8 + 26 * k, 4 - 10 * k];
+    P.sy = 1 - 0.07 * k;
+    P.sx = 1 + 0.03 * k;
+    P.lean = east ? 2 * k : 0;
+    P.big = true; // the raised wall shield is drawn larger than the carried one
+    return P;
+  }
   const P = loco(dir, anim, i, n);
   if (anim === 'idle') {
     P.sw = { ang: -62 + i * 3, g: gm(dir, 7, -2 - i * 0.5) };
@@ -542,6 +558,12 @@ function infantryPose(dir, anim, i, n) {
       P.fb = [-5, GR];
     }
   }
+  return P;
+}
+// Brute: same footman, shield hand relaxed at the side since he carries none
+function brutePose(dir, anim, i, n) {
+  const P = infantryPose(dir, anim, i, n);
+  P.sh = dir === 'east' ? [P.sh[0] - 6, P.sh[1] + 5] : [P.sh[0], P.sh[1] + 4];
   return P;
 }
 function drawInfantry(dir, P, T) {
@@ -630,6 +652,21 @@ const SPEAR_ATK = {
   ],
 };
 function spearmanPose(dir, anim, i, n) {
+  if (anim === 'stance') {
+    const k = i === 0 ? 0.5 : 1;
+    const P = loco(dir, 'idle', i % 2, 2);
+    const east = dir === 'east';
+    // braced: crouched, spear levelled low and forward with the butt set against the ground, shield forward
+    const aim = east ? { ang: -72 + 68 * k, g: [4 + 6 * k, -7 + 9 * k], ext: 17 * k } : dir === 'south' ? { ang: -80 + 130 * k, g: [1 + 4 * k, -8 + 7 * k], ext: 8 * k } : { ang: -80 + 18 * k, g: [-1 + 2 * k, -8 + 3 * k], ext: 9 * k };
+    P.sp = aim;
+    P.sh = east ? [8 + 3 * k, 4 - 1 * k] : [8 + 8 * k, 4];
+    P.sy = 1 - 0.09 * k;
+    P.sx = 1 + 0.04 * k;
+    P.lean = east ? 3 * k : 0;
+    P.bob = 0;
+    if (east) { P.fa = [8, GR]; P.fb = [-6, GR]; }
+    return P;
+  }
   const P = loco(dir, anim, i, n);
   const idle = SPEAR_IDLE[dir];
   if (anim === 'idle') {
@@ -656,16 +693,16 @@ function spearmanPose(dir, anim, i, n) {
   return P;
 }
 let SPEAR_TEAM = TEAMS.red;
-function spearShaft(G, ang) {
+function spearShaft(G, ang, ext = 0) {
   const d = dirv(ang);
   const n = [-d[1], d[0]];
   const pt = (p) => `${f(p[0])} ${f(p[1])}`;
-  const tipBase = add(G, d, 16);
-  const tip = add(G, d, 23);
-  let s = limb([add(G, d, -18), tipBase], 2.4, WOOD[0]);
+  const tipBase = add(G, d, 16 + ext);
+  const tip = add(G, d, 23 + ext);
+  let s = limb([add(G, d, -18 + ext * 0.3), tipBase], 2.4, WOOD[0]);
   s += limb([add(G, d, -2), add(G, d, 3)], 3.4, LEATH[0]); // grip binding
   // team pennant streaming from below the blade: reads as "spear" at a glance
-  const a0 = add(G, d, 14);
+  const a0 = add(G, d, 14 + ext);
   const pen = [a0, add(add(a0, d, -3), n, 7.5), add(add(a0, d, -9), n, 6.2), add(add(a0, d, -12), n, 9.2), add(add(a0, d, -13), n, 3)];
   s += cel(PA(`M${pen.map(pt).join(' L')}Z`), SPEAR_TEAM.m, SPEAR_TEAM.d, -0.6, -0.6);
   s += cel(PA(`M${pt(add(tipBase, n, 3.4))} L${pt(tip)} L${pt(add(tipBase, n, -3.4))}Z`), METAL[0], METAL[1], -0.5, -0.5);
@@ -692,7 +729,7 @@ function drawSpearman(dir, P, T) {
     s += af.svg;
     s += shield(sc[0], sc[1], 8.4, T);
     s += hand(add(sc, [-4.5, 1.2]), 2.8);
-    s += spearShaft(G, w.ang);
+    s += spearShaft(G, w.ang, w.ext ?? 0);
     s += hand(ab.end);
     return s;
   }
@@ -706,7 +743,7 @@ function drawSpearman(dir, P, T) {
     s += head('south', CX, hy, 'lcap', T, P.flap);
     const ar = limb2(Sr, G, 6, 6, -1, 4.8, tun[0]);
     s += ar.svg;
-    s += spearShaft(G, w.ang);
+    s += spearShaft(G, w.ang, w.ext ?? 0);
     s += hand(ar.end);
     s += limb([Sl, [scx + 2, scy - 3]], 4.8, tun[1]);
     s += shield(scx, scy, 8.4, T);
@@ -717,7 +754,7 @@ function drawSpearman(dir, P, T) {
     s += head('north', CX, hy, 'lcap', T, P.flap);
     const ar = limb2(Sr, G, 6, 6, -1, 4.8, tun[0]);
     s += ar.svg;
-    s += spearShaft(G, w.ang);
+    s += spearShaft(G, w.ang, w.ext ?? 0);
     s += hand(ar.end);
     s += limb([Sl, [CX - 8, 44]], 4.8, tun[1]);
     s += hand([CX - 8.4, 45], 2.8);
@@ -2128,11 +2165,13 @@ for (const [id, K] of Object.entries(HK)) {
 // ---------------------------------------------------------------- unit table
 const UNITS = {
   settler: { W: 64, H: 64, ax: 32, ay: 58, pose: settlerPose, draw: drawSettler, pants: '#7e6140', shell: true },
-  infantry: { W: 64, H: 64, ax: 32, ay: 58, pose: infantryPose, draw: drawInfantry, pants: '#6b5a48', shell: true },
+  // Brute: the standard footman, sword only (no shield) so he is never mistaken for the shield soldier
+  infantry: { W: 64, H: 64, ax: 32, ay: 58, pose: brutePose, draw: (d, P, T) => withKit({ noShield: true }, () => drawInfantry(d, P, T)), pants: '#6b5a48', shell: true },
   archer: { W: 64, H: 64, ax: 32, ay: 58, pose: archerPose, draw: drawArcher, pants: '#6a4f33', shell: true },
   cavalry: { W: CW, H: CH, ax: CCX, ay: CG, pose: cavPose, draw: drawCavalry, shell: false },
   boat: { W: BW, H: BH, ax: BAX, ay: BAY, pose: boatPose, draw: drawBoat, shell: false, die: boatDie },
-  spearman: { W: 64, H: 64, ax: 32, ay: 58, pose: spearmanPose, draw: drawSpearman, pants: '#6b5a48', shell: true },
+  shieldman: { like: 'infantry', W: 64, H: 64, ax: 32, ay: 58, stance: true, pose: infantryPose, draw: (d, P, T) => { SHIELD_SCALE = P.big ? 1.5 : 1; try { return drawInfantry(d, P, T); } finally { SHIELD_SCALE = 1; } }, pants: '#4d4a55', shell: true },
+  spearman: { stance: true, W: 96, H: 64, ax: 32, ay: 58, pose: spearmanPose, draw: drawSpearman, pants: '#6b5a48', shell: true },
   knight: { W: KW, H: KH, ax: KAX, ay: KAY, pose: knightPose, draw: (d, P, T) => withKit(KNIGHT_KIT, () => drawKnight(d, P, T)), shell: false },
   mangonel: { W: MW, H: MH, ax: 48, ay: MAY, pose: mangonelPose, draw: drawMangonel, shell: false, die: mangonelDie },
   hero_agent: { W: 64, H: 64, ax: 32, ay: 58, pose: agentPose, draw: drawAgent, pants: AG.pants, legKit: AG.legs, shell: true, die: agentDie },
@@ -2145,7 +2184,12 @@ const ANIMS = [
   ['attack', 6, 9],
   ['die', 6, 8],
 ];
+const STANCE_ANIM = ['stance', 3, 3];
+const animsOf = (U) => (U.stance ? [...ANIMS, STANCE_ANIM] : ANIMS);
 const DIRS = ['south', 'east', 'north'];
+// foot units (drawn with the shared body shell) also get three-quarter views, so a unit walking diagonally no longer snaps between side and front
+const DIAG = ['southeast', 'northeast'];
+const dirsOf = (U) => (U.shell ? [...DIRS, ...DIAG] : DIRS);
 
 // die: deterministic transform of the idle pose. Figure topples about its feet and lies flat; shadow stays on the ground.
 const DIE_FR = [0.1, 0.32, 0.62, 0.9, 1.05, 1.0];
@@ -2195,6 +2239,13 @@ function frameSvg(unit, dir, anim, i, n, team) {
   const U = UNITS[unit];
   const T = TEAMS[team];
   if (anim === 'die') return U.die ? U.die(dir, i, T) : dieFrame(unit, dir, team, i);
+  if (dir === 'southeast' || dir === 'northeast') {
+    // three-quarter view: the east pose (weapon and shield forward) drawn on the front / back body
+    if (anim === 'die') return frameSvg(unit, 'east', anim, i, n, team);
+    const base = dir === 'southeast' ? 'south' : 'north';
+    const Pd = U.pose('east', anim, i, n);
+    return wrapFigure(Pd, legs(base, Pd, U.pants), U.draw(base, Pd, T), CX);
+  }
   const P = U.pose(dir, anim, i, n);
   if (U.lower) return figure(unit, dir, P, T);
   if (!U.shell) return U.draw(dir, P, T);
@@ -2216,20 +2267,20 @@ const wrapSvg = (W, H, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="
 const manifest = { scale: 2, teams: Object.keys(TEAMS), units: {}, buildings: {} };
 const frameCache = {};
 for (const [unit, U] of Object.entries(UNITS)) {
-  const total = ANIMS.reduce((a, b) => a + b[1], 0);
+  const total = animsOf(U).reduce((a, b) => a + b[1], 0);
   const anims = {};
   let start = 0;
-  for (const [name, n, fps] of ANIMS) {
+  for (const [name, n, fps] of animsOf(U)) {
     anims[name] = { start, n, fps };
     start += n;
   }
-  manifest.units[unit] = { w: U.W, h: U.H, ax: U.ax, ay: U.ay, frames: total, anims, dirs: DIRS };
+  manifest.units[unit] = { w: U.W, h: U.H, ax: U.ax, ay: U.ay, frames: total, anims, dirs: dirsOf(U, unit) };
   for (const team of Object.keys(TEAMS)) {
-    for (const dir of DIRS) {
+    for (const dir of dirsOf(U, unit)) {
       let body = '';
       let idx = 0;
       const frames = [];
-      for (const [name, n] of ANIMS) {
+      for (const [name, n] of animsOf(U)) {
         for (let i = 0; i < n; i++) {
           const inner = frameSvg(unit, dir, name, i, n, team);
           frames.push(inner);
@@ -2527,6 +2578,22 @@ function palisade(T) {
   s += cel(PA('M0 20.4 H32 V25.8 L28 24.6 L24 25.8 L20 24.6 L16 25.8 L12 24.6 L8 25.8 L4 24.6 L0 25.8Z'), T.m, T.d, -3, -0.6);
   return { svg: s, W, H, ax: 16, ay: 34 };
 }
+// border flag: a stake with a stone cairn at its foot and a big team cloth banner (no figures, no script)
+function flagPost(T) {
+  const W = 32;
+  const H = 60;
+  let s = SHADOW(16, 52, 12, 3.4);
+  // stone cairn
+  s += cel(PA('M6 52 Q6 44 12 42 L20 42 Q26 44 26 52Z'), STONE[0], STONE[1], -1.6, -0.6);
+  s += cel(PA('M10 44 Q10 40 16 39 Q22 40 22 44Z'), STONE2[0], STONE2[1], -1, -0.4);
+  // pole
+  s += limb([[16, 42], [16, 4]], 2.4, WOOD[1]) + limb([[16, 42], [16, 4]], 1.2, WOOD[0]);
+  s += cel(C(16, 3.5, 2.2), NUG[0], NUG[1], -0.6, -0.6);
+  // swallow-tail banner
+  s += cel(PA('M17 7 H31 L27 14 L31 21 L27 28 H17Z'), T.m, T.d, -3, -0.8);
+  s += `<path d="M19 12 H27" stroke="${CREAM[0]}" stroke-width="1.4"/>`;
+  return { svg: s, W, H, ax: 16, ay: 52 };
+}
 // dock: 2x2 wooden pier on posts over water, winch crane, barrels, rope coil, team pennant
 function dock(T) {
   const W = 84;
@@ -2615,7 +2682,7 @@ function workshop(T) {
   return { svg: s, W, H, ax: 42, ay: 70 };
 }
 
-const BUILD = { citadel, barracks, stable, goldMine, archerTower: tower, watchtower, palisade, dock, workshop };
+const BUILD = { citadel, barracks, stable, goldMine, archerTower: tower, watchtower, palisade, dock, workshop, flag: flagPost };
 for (const [name, fn] of Object.entries(BUILD)) {
   for (const team of Object.keys(TEAMS)) {
     const b = fn(TEAMS[team]);

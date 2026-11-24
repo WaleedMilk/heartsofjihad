@@ -72,6 +72,8 @@ export declare class UI {
     private local;
     /** hover box + cursor: pointer on your own, crosshair on something you could attack */
     private updateHover;
+    /** B: dig the selected spearmen / shieldmen in, or stand them down if any are dug in. */
+    toggleStance(): void;
     cancelMode(): void;
     private bindInput;
     private commitRoad;

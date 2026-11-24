@@ -1,6 +1,7 @@
 import { MOVE_MULT, type Terrain } from "../data/terrain";
 import type { GameMap } from "../mapgen/types";
 import { canPlace } from "../placement";
+import { TERRITORY } from "../data/territory";
 
 export function reach(map: GameMap, kind: "infantry" | "cavalry", from: { x: number; y: number }): Uint8Array {
   const { w, h, tiles } = map;
@@ -30,8 +31,12 @@ export function validateMap(map: GameMap, opts: { naval?: boolean; symmetry?: 1 
   map.starts.forEach((s, i) => {
     if (!passable(s.x, s.y)) bad.push(`start ${i} is not on walkable ground`);
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (!passable(s.x + dx, s.y + dy)) bad.push(`start ${i} has no 3x3 clearing`);
-    const nearGold = map.gold.filter((g) => Math.hypot(g.x - s.x, g.y - s.y) <= 16).length;
-    if (nearGold < 2) bad.push(`start ${i} has only ${nearGold} gold deposits within 16 tiles`);
+    // exactly one vein inside the Citadel's border; at least one more within reach of a short flag chain
+    const dist = (g: { x: number; y: number }): number => Math.hypot(g.x + 0.5 - (s.x + 0.5), g.y + 0.5 - (s.y + 0.5));
+    const inside = map.gold.filter((g) => dist(g) <= TERRITORY.citadelRadius).length;
+    const reachable = map.gold.filter((g) => dist(g) > TERRITORY.citadelRadius && dist(g) <= 26).length;
+    if (inside !== 1) bad.push(`start ${i} has ${inside} gold veins inside its border (needs exactly 1)`);
+    if (reachable < 1) bad.push(`start ${i} has no gold vein within 26 tiles outside its border`);
     const wood = (() => { let n = 0; for (let y = Math.max(0, s.y - 16); y < Math.min(h, s.y + 16); y++) for (let x = Math.max(0, s.x - 16); x < Math.min(w, s.x + 16); x++) if (map.tiles[y * w + x] === 2) n++; return n; })();
     if (wood < 20) bad.push(`start ${i} has only ${wood} forest tiles within 16 tiles`);
   });

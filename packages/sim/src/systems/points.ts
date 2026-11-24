@@ -20,7 +20,7 @@ export function stepPoints(w: World): void {
     let garrison = 0;
     for (const u of w.units) {
       if (!u.dead && u.inside === pt.id) garrison++;
-      if (u.dead || u.inside || Math.hypot(u.x - c.x, u.y - c.y) > capR) continue;
+      if (u.dead || u.inside || w.ps[u.owner]!.ghost || Math.hypot(u.x - c.x, u.y - c.y) > capR) continue;
       const t = teamOf(w, u.owner);
       if (present === -1) { present = t; first = u.owner; }
       else if (present !== t) { contested = true; break; }
@@ -51,13 +51,9 @@ export function stepPoints(w: World): void {
       pt.prog = Math.max(0, pt.prog - POINTS.decayPerSec * DT);
     }
 
+    if (pt.kind === "diwan" && pt.team >= 0) healNear(w, pt.team, c, POINTS.diwan.healRadius, POINTS.diwan.healPerSec);
     if (pt.kind !== "mosque") continue;
-    if (pt.team >= 0) {
-      for (const u of w.units) {
-        if (u.dead || teamOf(w, u.owner) !== pt.team) continue;
-        if (Math.hypot(u.x - c.x, u.y - c.y) <= POINTS.mosque.healRadius) u.hp = Math.min(unitDef(u).hp, u.hp + POINTS.mosque.healPerSec * DT);
-      }
-    }
+    if (pt.team >= 0) healNear(w, pt.team, c, POINTS.mosque.healRadius, POINTS.mosque.healPerSec);
     for (let t = 0; t < pt.swarm.length; t++) {
       if (pt.swarm[t]! <= 0) continue;
       pt.swarm[t]! -= DT;
@@ -135,5 +131,13 @@ export function ungarrison(w: World, pt: CapturePoint, owner: number): void {
     const spot = nearestPassable(w.map, u.kind, Math.floor(c.x + Math.cos(a) * 3.2), Math.floor(c.y + Math.sin(a) * 3.2), 4);
     u.inside = 0;
     if (spot) { u.x = spot[0] + 0.5; u.y = spot[1] + 0.5; }
+  }
+}
+
+/** The holding team's units within `radius` of a point recover `perSec` HP. */
+function healNear(w: World, team: number, c: { x: number; y: number }, radius: number, perSec: number): void {
+  for (const u of w.units) {
+    if (u.dead || teamOf(w, u.owner) !== team) continue;
+    if (Math.hypot(u.x - c.x, u.y - c.y) <= radius) u.hp = Math.min(unitDef(u).hp, u.hp + perSec * DT);
   }
 }

@@ -3,6 +3,7 @@ import { reach } from "../maps/validate";
 import { nearestPassable } from "../pathfinding";
 import { canPlace } from "../placement";
 import { bCenter } from "../systems/common";
+import { mayBuild } from "../systems/territory";
 import type { Building, Command, Unit, World } from "../types";
 
 /** True when the enemy Citadel cannot be reached on foot (a strait splits the map), so the bot must ferry. */
@@ -13,13 +14,13 @@ export function needsFerry(w: World, home: { x: number; y: number }, target: Bui
 }
 
 /** Dock site: the legal shoreline spot closest to the enemy (shortest crossing). */
-export function findDockSpot(w: World, home: { x: number; y: number }, toward: { x: number; y: number }): { x: number; y: number } | null {
+export function findDockSpot(w: World, home: { x: number; y: number }, toward: { x: number; y: number }, owner = -1): { x: number; y: number } | null {
   const existing = w.buildings.filter((b) => !b.dead);
   let best: { x: number; y: number } | null = null;
   let bd = Infinity;
   for (let y = Math.max(0, Math.floor(home.y) - 30); y < Math.min(w.map.h, home.y + 30); y++) {
     for (let x = Math.max(0, Math.floor(home.x) - 30); x < Math.min(w.map.w, home.x + 30); x++) {
-      if (Math.hypot(x - home.x, y - home.y) > 30 || !canPlace(w.map, existing, "dock", x, y)) continue;
+      if (Math.hypot(x - home.x, y - home.y) > 30 || !canPlace(w.map, existing, "dock", x, y) || (owner >= 0 && !mayBuild(w, owner, "dock", x, y))) continue;
       const d = Math.hypot(x - toward.x, y - toward.y);
       if (d < bd) { bd = d; best = { x, y }; }
     }

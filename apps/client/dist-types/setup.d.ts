@@ -15,6 +15,9 @@ export interface GameSetup {
     /** map events */
     flood: boolean;
     storm: boolean;
+    /** Regicide mutator, and per-seat speed handicap in percent */
+    regicide?: boolean;
+    handicaps?: number[];
     /** the guided first match */
     tutorial?: boolean;
 }

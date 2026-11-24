@@ -1,4 +1,4 @@
-import { MATCH, SIM_HZ } from "../data/world";
+import { COMMANDER, MATCH, RENOWN, SIM_HZ } from "../data/world";
 import type { World } from "../types";
 import { addEvent, destroyBuilding } from "./common";
 
@@ -8,12 +8,19 @@ export function eliminate(w: World, owner: number): void {
   p.alive = false;
   for (const u of w.units) if (u.owner === owner && !u.dead) { u.dead = true; addEvent(w, "death", u.x, u.y); }
   for (const b of w.buildings) if (b.owner === owner && !b.dead) destroyBuilding(w, b, null);
+  if (p.commander && !w.regicide) {
+    // the commander lives on as a ghost, back at the map centre after the usual respawn wait
+    p.ghost = true;
+    if (p.heroRespawn <= 0) { p.heroRespawn = COMMANDER.respawnBaseSec + COMMANDER.respawnPerDeathSec * p.heroDeaths; p.heroDeaths++; }
+  }
 }
 
 export function stepVictory(w: World): void {
   if (w.winnerTeam !== null) return;
   for (let o = 0; o < w.ps.length; o++) {
-    if (!w.ps[o]!.alive) continue;
+    const q = w.ps[o]!;
+    if (!q.alive) continue;
+    if (w.regicide && q.commander && q.heroDeaths > 0) { eliminate(w, o); continue; } // the commander fell
     if (!w.buildings.some((b) => b.owner === o && b.kind === "citadel" && !b.dead)) eliminate(w, o);
   }
   const teamsAlive = new Set<number>();
@@ -25,13 +32,19 @@ export function stepVictory(w: World): void {
     return;
   }
   if (totalTeams > 1 && w.tick >= MATCH.hardCapSec * SIM_HZ) {
-    // time's up: citadel health + army value decides
+    // time's up: renown (kills, razed buildings, commander kills, held points) decides; Citadel HP breaks ties
     const score = new Map<number, number>();
-    for (const b of w.buildings) if (!b.dead && b.kind === "citadel") score.set(w.ps[b.owner]!.team, (score.get(w.ps[b.owner]!.team) ?? 0) + b.hp);
-    for (const u of w.units) if (!u.dead) score.set(w.ps[u.owner]!.team, (score.get(w.ps[u.owner]!.team) ?? 0) + 5);
-    let best = -1;
-    let bs = -1;
-    for (const [t, s] of score) if (s > bs) { bs = s; best = t; }
+    const add = (t: number, v: number): void => { score.set(t, (score.get(t) ?? 0) + v); };
+    for (const p of w.ps) add(p.team, p.stats.kills * RENOWN.kill + p.stats.commanderKills * RENOWN.commanderKill + p.stats.razed * RENOWN.razed);
+    for (const pt of w.points) if (pt.team >= 0) add(pt.team, RENOWN.point);
+    const hp = new Map<number, number>();
+    for (const b of w.buildings) if (!b.dead && b.kind === "citadel") hp.set(w.ps[b.owner]!.team, (hp.get(w.ps[b.owner]!.team) ?? 0) + b.hp);
+    for (const p of w.ps) if (p.alive && !score.has(p.team)) score.set(p.team, 0);
+    let best = -1, bs = -1, bh = -1;
+    for (const [t, sc] of score) {
+      const h = hp.get(t) ?? 0; // Citadel health only breaks a renown tie
+      if (sc > bs || (sc === bs && h > bh)) { best = t; bs = sc; bh = h; }
+    }
     w.winnerTeam = best;
     addEvent(w, "win", 0, 0);
   }

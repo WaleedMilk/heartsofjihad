@@ -1,6 +1,6 @@
 /** Neutral capture points scattered between the players. */
-export type PointKind = "mosque" | "ruinTower" | "oasis" | "ruins" | "pyramid";
-export const POINT_KINDS: readonly PointKind[] = ["mosque", "ruinTower", "oasis", "ruins", "pyramid"];
+export type PointKind = "mosque" | "ruinTower" | "oasis" | "ruins" | "pyramid" | "diwan";
+export const POINT_KINDS: readonly PointKind[] = ["mosque", "ruinTower", "oasis", "ruins", "pyramid", "diwan"];
 
 export const POINTS = {
   /** a team must stand within this many tiles, alone, to capture */
@@ -12,6 +12,8 @@ export const POINTS = {
   /** the Ababil: birds pelt the attackers' units near a mosque that is being struck */
   ababil: { sec: 6, radius: 6, dps: 8 },
   ruinTower: { vision: 12 },
+  /** the Sultan's Diwan: one contested prize at the map centre. Holders heal nearby, see far, and raise their unit limit. The Cairo pyramid gives the same cap bonus. */
+  diwan: { healRadius: 6, healPerSec: 3, vision: 12, capBonus: 5 },
   oasis: { mineRadius: 9, mineMult: 1.5 },
   ruins: { gold: 150, wood: 100 },
   /** the Great Pyramid: a 4x4 neutral fortress. Holders garrison units inside; the garrison shoots from the top */

@@ -36,7 +36,8 @@ function build(seed: number, players: number, size: number): GameMap {
       goldF.push({ x: gx, y: gy });
       gold.push({ x: Math.floor(gx), y: Math.floor(gy) });
     };
-    for (const da of [G.goldAngle, -G.goldAngle]) addGold(sx + G.goldOffset * Math.cos(a + da), sy + G.goldOffset * Math.sin(a + da));
+    addGold(sx + G.goldOffset * Math.cos(a + G.goldAngle), sy + G.goldOffset * Math.sin(a + G.goldAngle));
+    addGold(sx + G.goldFarOffset * Math.cos(a + G.goldFarAngle), sy + G.goldFarOffset * Math.sin(a + G.goldFarAngle));
     if (players > 1) {
       const ma = a + sector / 2;
       const mr = size * G.midGoldRadiusFrac;
@@ -58,6 +59,9 @@ function build(seed: number, players: number, size: number): GameMap {
       points.push({ kind, x: Math.floor(px), y: Math.floor(py) });
     }
   }
+
+  points.push({ kind: "diwan", x: Math.floor(c), y: Math.floor(c) }); // the contested centre prize
+  pointsF.push({ x: c, y: c });
 
   const tiles = new Uint8Array(size * size);
   const noise = new Float32Array(size * size);

@@ -1,31 +1,57 @@
 import { BUILDINGS } from "../data/buildings";
-import { UNITS } from "../data/units";
+import { UNITS, speedClassOf, type SpeedClass } from "../data/units";
 import { ECONOMY } from "../data/combat";
+import { MOVEMENT } from "../data/world";
 import { isFlammable, T } from "../data/terrain";
 import { unitDef } from "../data/commanders";
 import { assignSlots, formationSlots } from "../formations";
 import type { Command, Unit, World } from "../types";
-import { areEnemies, destroyBuilding, isCoward } from "./common";
+import { areEnemies, canAttack, destroyBuilding, isCoward } from "./common";
 import { castAbility } from "./commanders";
 import { ungarrison } from "./points";
+import { ownsTileAt } from "./territory";
 import { freeVein, queueTrain, startBuilding, veinAssigned } from "./economy";
 import { eliminate } from "./victory";
 import { nearestPassable } from "../pathfinding";
 import { pathTo, stopUnit } from "./movement";
 import { unload } from "./naval";
+import { isDugIn, setStance } from "./stance";
 
 const own = (w: World, owner: number, ids: number[]): Unit[] => {
   const out: Unit[] = [];
   for (const id of ids) {
     const u = w.unitById.get(id);
-    if (u && !u.dead && u.owner === owner) out.push(u);
+    if (u && !u.dead && u.owner === owner && !isDugIn(u)) out.push(u);
   }
   return out;
 };
 
+/** Path length in tiles of a unit's current route. */
+function pathLen(u: Unit): number {
+  let len = 0, px = u.x, py = u.y;
+  for (let i = u.pi * 2; i < u.path.length; i += 2) { len += Math.hypot(u.path[i]! - px, u.path[i + 1]! - py); px = u.path[i]!; py = u.path[i + 1]!; }
+  return len;
+}
+
+/**
+ * March in formation: within each speed class every unit is paced so the group arrives together, so the block keeps its
+ * shape in transit instead of the nearest units arriving first and the rest trailing behind.
+ */
+function pace(group: Unit[], caps: Map<SpeedClass, number>): void {
+  for (const [cls, cap] of caps) {
+    const mates = group.filter((u) => speedClassOf(u.kind) === cls);
+    if (mates.length < 2) continue;
+    const lens = mates.map(pathLen);
+    const longest = Math.max(...lens);
+    if (longest < 3) continue;
+    mates.forEach((u, i) => { u.speedCap = Math.min(u.speedCap, Math.max(cap * MOVEMENT.formationPaceFloor, cap * (lens[i]! / longest))); });
+  }
+}
+
 export function applyCommand(w: World, c: Command): void {
   const p = w.ps[c.owner];
-  if (!p || !p.alive) return;
+  if (!p || (!p.alive && !p.ghost)) return;
+  if (p.ghost && c.t !== "move" && c.t !== "attack" && c.t !== "ability" && c.t !== "stop") return; // a ghost only walks, fights and casts
   switch (c.t) {
     case "move": {
       const all = own(w, c.owner, c.ids);
@@ -46,7 +72,12 @@ export function applyCommand(w: World, c: Command): void {
       if (len < 0.01) { fx = 0; fy = 1; len = 1; }
       fx /= len;
       fy /= len;
-      const cap = Math.min(...group.map((u) => unitDef(u).speed));
+      // each speed class (foot / mounted / siege) marches at its own slowest member, so cavalry is not held to a mangonel's pace
+      const caps = new Map<SpeedClass, number>();
+      for (const u of group) {
+        const k = speedClassOf(u.kind);
+        caps.set(k, Math.min(caps.get(k) ?? Infinity, unitDef(u).speed));
+      }
       const slots = formationSlots(c.formation, group.length, c.x, c.y, fx, fy);
       for (const { unit, slot } of assignSlots(group, slots, fx, fy)) {
         unit.order = { t: "move" };
@@ -54,12 +85,19 @@ export function applyCommand(w: World, c: Command): void {
         unit.guard = null;
         unit.amove = c.attackMove && unit.kind !== "settler" ? { x: slot.x, y: slot.y } : null;
         unit.formation = c.formation;
-        unit.speedCap = cap;
+        unit.speedCap = caps.get(speedClassOf(unit.kind)) ?? Infinity;
         unit.runDist = 0;
         pathTo(w, unit, slot.x, slot.y);
       }
+      pace(group, caps);
       return;
     }
+    case "stance":
+      for (const id of c.ids) {
+        const u = w.unitById.get(id);
+        if (u && !u.dead && u.owner === c.owner) setStance(u, c.on);
+      }
+      return;
     case "stop":
       for (const u of own(w, c.owner, c.ids)) { u.order = { t: "idle" }; u.guard = null; u.amove = null; u.follow = 0; stopUnit(u); }
       return;
@@ -67,11 +105,11 @@ export function applyCommand(w: World, c: Command): void {
       if (isCoward(w, c.owner)) return; // the Agent's army does not fight
       if (c.target.k === "n") {
         const pt = w.points.find((q) => q.id === (c.target as { id: number }).id);
-        if (!pt || (pt.kind !== "mosque" && pt.kind !== "pyramid") || pt.team === w.ps[c.owner]!.team) return;
+        if (p.ghost || !pt || (pt.kind !== "mosque" && pt.kind !== "pyramid") || pt.team === w.ps[c.owner]!.team) return;
       } else {
         const exists = c.target.k === "u" ? w.unitById.get(c.target.id) : w.buildingById.get(c.target.id);
         if (!exists || exists.dead) return;
-        if (!areEnemies(w, c.owner, exists.owner)) return;
+        if (!canAttack(w, c.owner, exists.owner)) return;
       }
       // settlers may fight too (their 2 dps makes them a last resort), but only on explicit orders
       for (const u of own(w, c.owner, c.ids)) {
@@ -81,6 +119,7 @@ export function applyCommand(w: World, c: Command): void {
         u.repath = 0;
         u.path = [];
         u.pi = 0;
+        u.speedCap = Infinity; // a march's group pace never carries into a fight
       }
       return;
     }
@@ -105,7 +144,7 @@ export function applyCommand(w: World, c: Command): void {
       return;
     }
     case "chop": {
-      if (w.map.tiles[c.ty * w.map.w + c.tx] !== T.FOREST) return;
+      if (w.map.tiles[c.ty * w.map.w + c.tx] !== T.FOREST || !ownsTileAt(w, c.owner, c.tx, c.ty)) return;
       for (const u of own(w, c.owner, c.ids)) {
         if (u.kind !== "settler") continue;
         u.order = { t: "chop", tx: c.tx, ty: c.ty, back: false };
@@ -116,7 +155,7 @@ export function applyCommand(w: World, c: Command): void {
       return;
     }
     case "mine": {
-      if (!w.map.gold[c.vein] || w.veinLeft[c.vein]! <= 0) return;
+      if (!w.map.gold[c.vein] || w.veinLeft[c.vein]! <= 0 || !ownsTileAt(w, c.owner, w.map.gold[c.vein]!.x, w.map.gold[c.vein]!.y)) return;
       // a hard slot limit per vein: the first settlers get the free slots, the rest go to the nearest vein with room
       let first = true;
       for (const u of own(w, c.owner, c.ids)) {
@@ -124,7 +163,7 @@ export function applyCommand(w: World, c: Command): void {
         const mine = u.order.t === "mine" && u.order.vein === c.vein;
         let vein = c.vein;
         if (!mine && veinAssigned(w, vein) >= ECONOMY.minersPerVein) {
-          vein = freeVein(w, w.map.gold[c.vein]!.x, w.map.gold[c.vein]!.y, c.vein);
+          vein = freeVein(w, w.map.gold[c.vein]!.x, w.map.gold[c.vein]!.y, c.vein, 30, c.owner);
           if (vein < 0) continue;
         }
         first = false;
@@ -139,6 +178,7 @@ export function applyCommand(w: World, c: Command): void {
       const occ = w.occ[i] ? w.buildingById.get(w.occ[i]!) : undefined;
       const flammable = isFlammable(w.map.tiles[i]!) || (occ && !occ.dead && BUILDINGS[occ.kind].flammable);
       if (!flammable) return;
+      if (occ && !occ.dead && occ.owner !== c.owner && !areEnemies(w, c.owner, occ.owner)) return; // never torch an ally's building
       for (const u of own(w, c.owner, c.ids)) {
         if (u.kind !== "infantry") continue;
         u.order = { t: "torch", tx: c.tx, ty: c.ty, prog: 0 };
