@@ -17,6 +17,7 @@ export interface GameSetup {
     storm: boolean;
     /** Regicide mutator, and per-seat speed handicap in percent */
     regicide?: boolean;
+    koth?: boolean;
     handicaps?: number[];
     /** the guided first match */
     tutorial?: boolean;

@@ -31,6 +31,8 @@ export const VETERANCY = { ranks: [3, 8, 15, 25] as readonly number[], damagePer
 /** Time-cap score: kills, razed buildings, commander kills, held points; Citadel HP only breaks ties. */
 export const RENOWN = { kill: 1, commanderKill: 10, razed: 3, point: 8 } as const;
 
+/** King of the Hill: seconds a team must hold the centre (Diwan or Great Pyramid) in total to win. */
+export const KOTH = { holdSec: 180 } as const;
 /** Lobby handicap: speed percent per seat, in steps. */
 export const HANDICAP = { min: -30, max: 30, step: 10 } as const;
 /** The defeated player's commander: neutral until it attacks; the attacked team may then fight it for this long. */

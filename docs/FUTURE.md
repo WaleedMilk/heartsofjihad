@@ -39,7 +39,6 @@ Instead of the single Sudden Siege step at 25 minutes, Citadel and tower arrows 
 Heroes gain ranks from kills (shorter cooldown, a small stat bump), within the "modest hero" rule. Pairs with veterancy for ordinary units.
 
 ## More mutators and replay value
-- King of the Hill (hold the Cairo pyramid or the centre prize).
 - Nomad start (no starting buildings except the Citadel's settlers).
 - Daily seed shared as a link.
 - Map vote or rotation across rematches.

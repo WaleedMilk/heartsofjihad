@@ -13,6 +13,7 @@ import { acquire, attackStep, braceStep, disengage, stepBuildingArrows } from ".
 import { DT, isMilitary, rankOf, tileAt } from "./systems/common";
 import { stepTerritory } from "./systems/territory";
 import { stepCrown } from "./systems/crown";
+import { stepKoth } from "./systems/koth";
 import { addBuilding, buildStep, chopStep, mineStep, roadStep, spawnUnit, stepConstruction, stepIncome, stepProduction, veinAssigned } from "./systems/economy";
 import { stepTiles, stepUnitFire, stepWind, torchBridge, torchForest, torchPalisade } from "./systems/fire";
 import { pathTo, separate, stepMovement, stopUnit } from "./systems/movement";
@@ -46,6 +47,8 @@ export interface WorldOptions {
   handicaps?: number[];
   /** losing your commander eliminates you */
   regicide?: boolean;
+  /** King of the Hill mutator */
+  koth?: boolean;
 }
 
 export function createWorld(seed: number, players: number, mapId: string = DEFAULT_MAP_ID, opts: WorldOptions = {}): World {
@@ -81,7 +84,7 @@ export function worldFromMap(map: GameMap, seed: number, players: number, opts: 
     points: map.points.map((pt, i) => ({ id: POINT_ID_BASE + i, kind: pt.kind, x: pt.x, y: pt.y, team: -1, prog: 0, claimant: -1, looted: false, garrison: 0, hadGarrison: false, swarm: new Array<number>(teamCount).fill(0) })),
     spies: [], auras: [], shields: [], strikes: [],
     ...planEvents(map, seed), recentDeaths: [], bestFight: null,
-    territory: new Int8Array(n).fill(-1), leader: -1, regicide: opts.regicide === true, moments: [], terrKey: "", terrSrc: [], terrCount: new Array<number>(players).fill(0), overCap: new Array<boolean>(players).fill(false),
+    territory: new Int8Array(n).fill(-1), leader: -1, regicide: opts.regicide === true, koth: opts.koth === true, hold: new Array<number>(teamCount).fill(0), moments: [], terrKey: "", terrSrc: [], terrCount: new Array<number>(players).fill(0), overCap: new Array<boolean>(players).fill(false),
   };
   if (opts.flood === false) world.flood.phase = 3;
   if (opts.storm === false) world.storm.phase = 3;
@@ -232,6 +235,7 @@ export function step(w: World, cmds: readonly Command[] = []): void {
   if (w.tick % VISION.everyTicks === 0) updateVision(w);
   if (w.tick % 10 === 0) stepVictory(w);
   stepCrown(w);
+  stepKoth(w);
   w.tick++;
 }
 
@@ -264,6 +268,8 @@ export interface Snapshot {
   /** visibility bitmask for the viewer's team (row-major, LSB first) */
   vis: Uint8Array;
   winner: number;
+  /** King of the Hill: seconds banked per team (empty when the mutator is off) */
+  hold: number[];
   /** player wearing the crown, -1 = nobody */
   leader: number;
   wind: [number, number];
@@ -347,7 +353,7 @@ export function snapshotFor(w: World, viewer: number, clear = true): Snapshot {
   for (let i = 0; i < fog.length; i++) if (ghostView || fog[i]) vis[i >> 3] = vis[i >> 3]! | (1 << (i & 7));
   const events = w.events;
   if (clear) w.events = [];
-  return { tick: w.tick, viewer, units: ua, buildings: ba, tiles, roads, res, pop, points: pa, veins, heroes, vis, winner: w.winnerTeam ?? -2, leader: w.leader, wind: [w.wind.x, w.wind.y], events,
+  return { tick: w.tick, viewer, units: ua, buildings: ba, tiles, roads, res, pop, points: pa, veins, heroes, vis, winner: w.winnerTeam ?? -2, leader: w.leader, hold: w.koth ? w.hold.slice() : [], wind: [w.wind.x, w.wind.y], events,
     env: { flood: [w.flood.phase, Math.max(0, w.flood.t)], storm: [w.storm.phase, w.storm.x, w.storm.y, w.storm.r, w.storm.dx, w.storm.dy] },
     ...(w.winnerTeam !== null ? { report: reportOf(w) } : {}) };
 }

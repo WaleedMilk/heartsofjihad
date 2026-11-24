@@ -1,7 +1,8 @@
 import { BUILDINGS, type BuildingKind } from "../data/buildings";
 import type { FormationKind } from "../formations";
 import { canPlace } from "../placement";
-import { areEnemies, bCenter } from "../systems/common";
+import { areEnemies, bCenter, pointCenter } from "../systems/common";
+import { hillOf } from "../systems/koth";
 import { ECONOMY } from "../data/combat";
 import { BOT_PROFILES, type BotLevel } from "../data/bots";
 import { botHero } from "./hero";
@@ -188,7 +189,9 @@ export function botStep(w: World, owner: number, mem: BotMem): Command[] {
     const landed = idleArmy.filter((u) => !u.inside && Math.hypot(u.x - home.x, u.y - home.y) >= 30);
     if (landed.length) { const c = bCenter(target); cmds.push({ t: "move", owner, ids: landed.map((u) => u.id), x: c.x, y: c.y, formation: "line" }); }
   } else if (target) {
-    const c = bCenter(target);
+    // King of the Hill: waves go to the centre until our team holds it
+    const hill = w.koth ? hillOf(w) : undefined;
+    const c = hill && hill.team !== w.ps[owner]!.team ? pointCenter(hill) : bCenter(target);
     const atHome = idleArmy.filter((u) => Math.hypot(u.x - home.x, u.y - home.y) < 14);
     const stragglers = idleArmy.filter((u) => Math.hypot(u.x - home.x, u.y - home.y) >= 14);
     if (atHome.length >= prof.waveBase + mem.wave * prof.waveGrow) {

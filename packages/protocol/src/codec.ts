@@ -13,7 +13,7 @@ const CTORS: Record<ArrayKey, { new (b: ArrayBuffer, o: number, n: number): Arra
 const pad4 = (n: number): number => (n + 3) & ~3;
 
 export function encodeSnap(m: SnapMsg): ArrayBuffer {
-  const header = JSON.stringify({ tick: m.tick, viewer: m.viewer, winner: m.winner, wind: m.wind, events: m.events, env: m.env, report: m.report, lens: ARRAYS.map((k) => m[k].length) });
+  const header = JSON.stringify({ tick: m.tick, viewer: m.viewer, winner: m.winner, leader: m.leader, hold: m.hold, wind: m.wind, events: m.events, env: m.env, report: m.report, lens: ARRAYS.map((k) => m[k].length) });
   const hb = new TextEncoder().encode(header);
   const hdr = pad4(4 + hb.length);
   let total = hdr;
@@ -33,7 +33,7 @@ export function encodeSnap(m: SnapMsg): ArrayBuffer {
 
 export function decodeSnap(buf: ArrayBuffer): SnapMsg {
   const hl = new DataView(buf).getUint32(0, true);
-  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl))) as { tick: number; viewer: number; winner: number; wind: [number, number]; events: SnapMsg["events"]; env: SnapMsg["env"]; report?: SnapMsg["report"]; lens: number[] };
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl))) as { tick: number; viewer: number; winner: number; leader: number; hold: number[]; wind: [number, number]; events: SnapMsg["events"]; env: SnapMsg["env"]; report?: SnapMsg["report"]; lens: number[] };
   let o = pad4(4 + hl);
   const arr: Record<string, ArrayBufferView> = {};
   ARRAYS.forEach((k, i) => {
@@ -45,5 +45,5 @@ export function decodeSnap(buf: ArrayBuffer): SnapMsg {
     arr[k] = new C(copy.buffer, 0, n);
     o += pad4(n * C.BYTES_PER_ELEMENT);
   });
-  return { t: "snap", tick: head.tick, viewer: head.viewer, winner: head.winner, wind: head.wind, events: head.events, env: head.env, ...(head.report ? { report: head.report } : {}), ...arr } as unknown as SnapMsg;
+  return { t: "snap", tick: head.tick, viewer: head.viewer, winner: head.winner, leader: head.leader, hold: head.hold, wind: head.wind, events: head.events, env: head.env, ...(head.report ? { report: head.report } : {}), ...arr } as unknown as SnapMsg;
 }

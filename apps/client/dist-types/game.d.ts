@@ -100,6 +100,8 @@ export declare class Game {
     winner: number;
     /** player wearing the crown (clear leader), -1 = nobody */
     leader: number;
+    /** King of the Hill: seconds banked per team (empty when off) */
+    hold: number[];
     /** post-match summary (arrives with the winning snapshot) and the flood / sandstorm state */
     report: SnapMsg["report"] | undefined;
     env: SnapMsg["env"];

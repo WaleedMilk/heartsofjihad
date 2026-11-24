@@ -62,6 +62,8 @@ export interface SnapMsg {
   winner: number;
   /** player wearing the crown (clear leader), -1 = nobody */
   leader: number;
+  /** King of the Hill: seconds banked per team, empty when off */
+  hold: number[];
   wind: [number, number];
   events: Array<{ k: string; x: number; y: number; x2?: number; y2?: number }>;
   /** flood [phase 0 waiting|1 warning|2 flooding|3 over, seconds left]; storm [phase, x, y, radius, dirX, dirY] */
@@ -72,7 +74,7 @@ export interface SnapMsg {
 
 // ---- local mode: client <-> sim Web Worker ----
 export type SimIn =
-  | { t: "init"; seed: number; players: number; map?: string; sandbox?: boolean; teams?: number[]; commanders?: Array<string | null>; /** false = no river flood / no sandstorm */ flood?: boolean; storm?: boolean; /** Regicide mutator */ regicide?: boolean; /** per-player speed handicap, percent */ handicaps?: number[]; /** AI difficulty per player index (easy | normal | hard) */ levels?: string[]; /** players run by scripted bots */ bots?: number[]; speed?: number }
+  | { t: "init"; seed: number; players: number; map?: string; sandbox?: boolean; teams?: number[]; commanders?: Array<string | null>; /** false = no river flood / no sandstorm */ flood?: boolean; storm?: boolean; /** Regicide mutator */ regicide?: boolean; /** King of the Hill mutator */ koth?: boolean; /** per-player speed handicap, percent */ handicaps?: number[]; /** AI difficulty per player index (easy | normal | hard) */ levels?: string[]; /** players run by scripted bots */ bots?: number[]; speed?: number }
   | { t: "cmd"; cmd: Command }
   | { t: "viewer"; player: number }
   | { t: "speed"; speed: number }
@@ -105,6 +107,8 @@ export interface LobbyState {
   storm: boolean;
   /** Regicide: losing your commander eliminates you */
   regicide: boolean;
+  /** King of the Hill: hold the centre for 3 minutes to win */
+  koth: boolean;
   hostSeat: number;
   seats: SeatInfo[];
   /** people watching without a seat */
@@ -114,7 +118,7 @@ export interface LobbyState {
 
 export type ClientMsg =
   | { t: "join"; name: string; token?: string }
-  | { t: "config"; map?: string; players?: number; flood?: boolean; storm?: boolean; regicide?: boolean }
+  | { t: "config"; map?: string; players?: number; flood?: boolean; storm?: boolean; regicide?: boolean; koth?: boolean }
   | { t: "seat"; seat: number; set: Partial<Pick<SeatInfo, "kind" | "team" | "commander" | "level" | "name" | "handicap">> }
   | { t: "start" }
   /** host only, in the lobby: remove another player from their seat */

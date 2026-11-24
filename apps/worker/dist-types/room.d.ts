@@ -8,7 +8,7 @@ export interface Conn {
  * Bump when the saved shape (lobby, world, bot memory) changes incompatibly. A save from another version is dropped
  * instead of loaded, so a deploy can never crash a room on state it no longer understands.
  */
-export declare const SAVE_VERSION = 5;
+export declare const SAVE_VERSION = 6;
 /** Everything a Durable Object needs to bring a room back after a restart or deploy (sockets are not part of it). */
 export interface RoomSave {
     v: number;
@@ -20,9 +20,13 @@ export interface RoomSave {
     levels: BotLevel[];
     mems: Array<[number, BotMem]>;
     world: WorldSave | null;
+    /** seat of the person who created the room (older saves lack it) */
+    ownerSeat?: number | null;
 }
 /** how long a dropped player keeps their seat (and the host role) before it is given up */
 export declare const GRACE_MS = 30000;
+/** the room creator is waited for longer: their seat and the host role are held this long after they drop */
+export declare const OWNER_GRACE_MS: number;
 /**
  * One match room: lobby (seats, teams, commanders, AI difficulty), then the authoritative simulation.
  * The Durable Object feeds it sockets and a 10 Hz tick; nothing here touches Cloudflare APIs.
@@ -49,6 +53,8 @@ export declare class Room {
     private filled;
     /** when each dropped human's socket went away; a seat is held for GRACE_MS so a page refresh gets it (and the host role) back */
     private leftAt;
+    /** The seat of whoever created the room: held (with the host role) for OWNER_GRACE_MS after they drop instead of GRACE_MS. */
+    private ownerSeat;
     constructor(id: string, rand?: () => number, now?: () => number);
     get playing(): boolean;
     get connected(): number;

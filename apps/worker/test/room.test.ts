@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decodeSnap, type ServerMsg } from "@hoj/protocol";
-import { GRACE_MS, Room, type Conn } from "../src/room";
+import { GRACE_MS, OWNER_GRACE_MS, Room, type Conn } from "../src/room";
 
 class Fake implements Conn {
   msgs: ServerMsg[] = [];
@@ -118,20 +118,41 @@ describe("room lobby", () => {
     room.message(a, { t: "config", map: "alamut", players: 6 });
     expect(room.lobby.seats).toHaveLength(2);
   });
-  it("a player who stays gone loses the seat after the grace window, and the host role moves on", () => {
+  it("a guest who stays gone loses the seat after the grace window", () => {
     let t = 0;
     const room = new Room("ABCD", seq(), () => t);
     const a = new Fake(), b = new Fake();
     room.join(a, { t: "join", name: "Amina" });
     room.join(b, { t: "join", name: "Bilal" });
-    room.disconnect(a);
-    expect(room.lobby.seats[0]!.kind).toBe("human"); // held for a refresh
-    expect(room.lobby.hostSeat).toBe(0);
+    room.disconnect(b);
+    expect(room.lobby.seats[1]!.kind).toBe("human"); // held for a refresh
     t = GRACE_MS + 1;
     const c = new Fake();
     room.join(c, { t: "join", name: "Cara" });
+    expect(c.last("welcome")!.seat).toBe(1);
+    expect(room.lobby.hostSeat).toBe(0);
+  });
+  it("the room owner is waited for five minutes: seat and host role held, then both move on", () => {
+    let t = 0;
+    const room = new Room("ABCD", seq(), () => t);
+    const a = new Fake(), b = new Fake();
+    room.join(a, { t: "join", name: "Amina" });
+    room.join(b, { t: "join", name: "Bilal" });
+    const token = a.last("welcome")!.token;
+    room.disconnect(a);
+    t = OWNER_GRACE_MS - 1000;
+    room.message(b, { t: "config", flood: false });
+    expect(room.lobby.hostSeat).toBe(0); // past the 30 s a guest gets, still the host
+    expect(room.lobby.seats[0]!.kind).toBe("human");
+    const a2 = new Fake();
+    room.join(a2, { t: "join", name: "Amina", token });
+    expect(a2.last("welcome")!.seat).toBe(0);
+    expect(room.lobby.hostSeat).toBe(0);
+    room.disconnect(a2);
+    t = OWNER_GRACE_MS * 3;
+    room.message(b, { t: "config", flood: false });
     expect(room.lobby.hostSeat).toBe(1);
-    expect(c.last("welcome")!.seat).toBe(0);
+    expect(room.lobby.seats[0]!.kind).toBe("open"); // five minutes is up
   });
   it("a host who refreshes is still the host", () => {
     let t = 0;

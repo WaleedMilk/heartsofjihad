@@ -43,7 +43,7 @@ export function renderLobby(el: HTMLElement, lobby: LobbyState, mySeat: number, 
         ${host && counts.length > 1 ? `<div class="mn-row"><span class="mn-lbl">Seats</span>${seg(counts.map((n) => [String(n), String(n)]), String(lobby.seats.length), 'data-count="1"')}</div>` : ""}
         <div class="mn-seats">${seats}</div>
         <div class="mn-rules"><span class="mn-lbl">Map events</span><div class="mn-togs">${toggle('data-cfg="flood"', lobby.flood, "River flood", "", !host)}${toggle('data-cfg="storm"', lobby.storm, "Sandstorm", "", !host)}</div>
-        <span class="mn-lbl">Mutator</span><div class="mn-togs">${toggle('data-cfg="regicide"', lobby.regicide, "Regicide: lose your commander, lose the game", "", !host)}</div></div>
+        <span class="mn-lbl">Mutator</span><div class="mn-togs">${toggle('data-cfg="regicide"', lobby.regicide, "Regicide: lose your commander, lose the game", "", !host)}${toggle('data-cfg="koth"', lobby.koth, "King of the Hill: hold the centre for 3 minutes (maps with a centre prize)", "", !host)}</div></div>
       </section></div>
     <footer class="mn-foot"><span class="mn-hint">${host ? "Open seats are filled by AI when the game starts." : "Waiting for the host to start..."}</span>${host ? `<button type="button" class="mn-btn primary big" data-start="1">${ICON.play}<span>Start game</span></button>` : ""}</footer></div>`;
   paintThumbs(el, lobby.seats.length, lobby.map);
@@ -52,6 +52,7 @@ export function renderLobby(el: HTMLElement, lobby: LobbyState, mySeat: number, 
     if (t.dataset["cfg"] === "flood") send({ t: "config", flood: t.checked });
     else if (t.dataset["cfg"] === "storm") send({ t: "config", storm: t.checked });
     else if (t.dataset["cfg"] === "regicide") send({ t: "config", regicide: t.checked });
+    else if (t.dataset["cfg"] === "koth") send({ t: "config", koth: t.checked });
   };
   el.onclick = (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("button");

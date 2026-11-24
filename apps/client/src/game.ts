@@ -95,6 +95,8 @@ export class Game {
   winner = -2;
   /** player wearing the crown (clear leader), -1 = nobody */
   leader = -1;
+  /** King of the Hill: seconds banked per team (empty when off) */
+  hold: number[] = [];
   /** post-match summary (arrives with the winning snapshot) and the flood / sandstorm state */
   report: SnapMsg["report"] | undefined;
   env: SnapMsg["env"] = { flood: [3, 0], storm: [3, 0, 0, 0, 0, 0] };
@@ -347,6 +349,7 @@ export class Game {
     this.tick = m.tick;
     this.winner = m.winner;
     this.leader = m.leader;
+    this.hold = m.hold;
     if (m.report) this.report = m.report;
     this.env = m.env;
     this.wind = m.wind;

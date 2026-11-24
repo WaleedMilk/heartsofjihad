@@ -57,6 +57,8 @@ export const RELEASES: readonly ReleaseNotes[] = [
         items: [
           "Per-seat handicap (-30% to +30% gathering, building and training speed), set by the host in the lobby.",
           "Regicide mutator: lose your commander and you are out (everyone gets a commander).",
+          "King of the Hill mutator: hold the centre prize or the Great Pyramid for 3 minutes in total to win (maps with a centre only).",
+          "The person who created a room is waited for: they keep their seat and the host role for 5 minutes after closing the tab (other players get 30 seconds).",
           "Rematch with changes: next map, shift teams, new commanders (host's choice).",
           "Rivalry: the lobby shows your head-to-head record with people you have played before (kept in this browser, by name).",
           "Regicide and handicap are also in offline match setup.",

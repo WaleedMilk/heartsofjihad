@@ -1,4 +1,4 @@
-import { ALL_COMMANDER_IDS, BUILDINGS, COMMANDERS, ECONOMY, FORMATIONS, MAX_QUEUE, POINTS, UNITS, type BuildingKind, type UnitKind } from "@hoj/sim";
+import { ALL_COMMANDER_IDS, BUILDINGS, COMMANDERS, ECONOMY, FORMATIONS, KOTH, MAX_QUEUE, POINTS, UNITS, type BuildingKind, type UnitKind } from "@hoj/sim";
 import { audio } from "./audio";
 import { keyLabel } from "./keys";
 import { BUILDING_LABEL, hexColor, KIND_LABEL, TEAM_COLORS, TILE } from "./config";
@@ -232,8 +232,15 @@ export class Hud {
       const crown = g.leader === p ? `<i class="crown" title="Leading: the strongest army and base">${icon("crown")}</i>` : "";
       rows.push(`<div class="p${out ? " out" : ""}" style="--tc:${hexColor(TEAM_COLORS[p % 6]!)}"><b>${crown}${g.nameOf(p)}${p === g.viewer ? " (you)" : ally ? " ally" : ""}</b>${ghost ? `<span title="Defeated: their commander haunts the map">${icon("ghost")}</span>` : out ? icon("skull") : `<span title="Soldiers">${icon("sword")}${ml}</span><span title="Settlers">${icon("pick")}${st}</span>`}</div>`);
     }
+    const clock = (sec: number): string => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+    const holder = (t: number, sec: number): string => {
+      const p = Array.from({ length: g.players }, (_, i) => i).find((i) => g.teamOf(i) === t) ?? t;
+      return `<b style="color:${hexColor(TEAM_COLORS[p % 6]!)}">${g.nameOf(p)}</b> ${clock(sec)}`;
+    };
+    const top = g.hold.map((sec, t) => ({ sec, t })).filter((x) => x.sec > 0).sort((x, y) => y.sec - x.sec).slice(0, 2);
+    const kothLine = g.hold.length ? `<div class="cnt" title="Hold the centre prize or the Great Pyramid for ${KOTH.holdSec / 60} minutes in total to win">King of the Hill: ${top.map((x) => holder(x.t, x.sec)).join(" &middot; ") || "nobody holds it yet"} / ${clock(KOTH.holdSec)}</div>` : "";
     const pl = $("players");
-    const head = `<div class="cnt" title="Players in the match${this.ui.opts.online ? " and people watching" : ""}"><b>${g.players}</b> players${this.ui.opts.online ? ` &middot; <b>${g.spectators}</b> watching` : ""}</div>`;
+    const head = `<div class="cnt" title="Players in the match${this.ui.opts.online ? " and people watching" : ""}"><b>${g.players}</b> players${this.ui.opts.online ? ` &middot; <b>${g.spectators}</b> watching` : ""}</div>${kothLine}`;
     const ph = head + rows.join("");
     if (pl.dataset["h"] !== ph) { pl.dataset["h"] = ph; pl.innerHTML = ph; }
     pl.style.display = "block";

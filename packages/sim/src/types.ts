@@ -270,6 +270,9 @@ export interface World {
   terrSrc: Array<{ id: number; owner: number; x: number; y: number; r: number; citadel: boolean }>;
   /** player wearing the crown (the clear leader), -1 = nobody */
   leader: number;
+  /** King of the Hill: holding the centre long enough wins; seconds banked per team */
+  koth: boolean;
+  hold: number[];
   /** Regicide: losing your commander eliminates you */
   regicide: boolean;
   /** notable events for the post-match story (bounded) */

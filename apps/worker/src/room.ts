@@ -11,7 +11,7 @@ export interface Conn { send(msg: ServerMsg | ArrayBuffer): void }
  * Bump when the saved shape (lobby, world, bot memory) changes incompatibly. A save from another version is dropped
  * instead of loaded, so a deploy can never crash a room on state it no longer understands.
  */
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 /** Everything a Durable Object needs to bring a room back after a restart or deploy (sockets are not part of it). */
 export interface RoomSave {
@@ -24,6 +24,8 @@ export interface RoomSave {
   levels: BotLevel[];
   mems: Array<[number, BotMem]>;
   world: WorldSave | null;
+  /** seat of the person who created the room (older saves lack it) */
+  ownerSeat?: number | null;
 }
 
 const MAX_SEATS = 6;
@@ -31,6 +33,8 @@ const MAX_SEATS = 6;
 const MAX_TICK_FAILURES = 100;
 /** how long a dropped player keeps their seat (and the host role) before it is given up */
 export const GRACE_MS = 30000;
+/** the room creator is waited for longer: their seat and the host role are held this long after they drop */
+export const OWNER_GRACE_MS = 5 * 60 * 1000;
 const MAX_CMDS_PER_TICK = 120;
 const MAX_IDS = 400;
 
@@ -59,9 +63,11 @@ export class Room {
   private filled = new Set<number>();
   /** when each dropped human's socket went away; a seat is held for GRACE_MS so a page refresh gets it (and the host role) back */
   private leftAt = new Map<number, number>();
+  /** The seat of whoever created the room: held (with the host role) for OWNER_GRACE_MS after they drop instead of GRACE_MS. */
+  private ownerSeat: number | null = null;
 
   constructor(readonly id: string, private rand: () => number = Math.random, private now: () => number = Date.now) {
-    this.lobby = { room: id, map: "steppe", ...EVENT_DEFAULTS, regicide: false, hostSeat: 0, seats: [openSeat(), openSeat()], phase: "lobby" };
+    this.lobby = { room: id, map: "steppe", ...EVENT_DEFAULTS, regicide: false, koth: false, hostSeat: 0, seats: [openSeat(), openSeat()], phase: "lobby" };
     this.lobby.seats.forEach((s, i) => (s.team = i));
   }
 
@@ -73,7 +79,7 @@ export class Room {
   save(): RoomSave {
     return {
       v: SAVE_VERSION, lobby: this.lobby, tokens: [...this.tokens], tokenOf: [...this.tokenOf], tokenSeq: this.tokenSeq, filled: [...this.filled],
-      levels: this.levels, mems: [...this.mems], world: this.world ? exportWorld(this.world) : null,
+      levels: this.levels, mems: [...this.mems], world: this.world ? exportWorld(this.world) : null, ownerSeat: this.ownerSeat,
     };
   }
 
@@ -88,6 +94,7 @@ export class Room {
       this.tokens = new Map(s.tokens);
       this.tokenOf = new Map(s.tokenOf);
       this.tokenSeq = s.tokenSeq;
+      this.ownerSeat = s.ownerSeat ?? (s.lobby.seats[s.lobby.hostSeat]?.kind === "human" ? s.lobby.hostSeat : null);
       this.filled = new Set(s.filled);
       this.lobby.seats.forEach((st, i) => { if (st.kind === "human") this.leftAt.set(i, this.now()); }); // everyone gets the grace window to reconnect
       this.levels = s.levels;
@@ -108,6 +115,7 @@ export class Room {
     this.tokens.forEach((v, k) => { if (v === i) this.tokens.delete(k); });
     this.tokenOf.delete(i);
     this.leftAt.delete(i);
+    if (this.ownerSeat === i) this.ownerSeat = null; // given up: nobody is waiting to reclaim it
   }
 
   /** Give up seats whose player has been gone longer than the grace window, and pass the host role on if the host is one of them. */
@@ -117,7 +125,7 @@ export class Room {
     for (const [i, t] of [...this.leftAt]) {
       const st = this.lobby.seats[i];
       if (!st || st.kind !== "human" || st.connected) { this.leftAt.delete(i); continue; }
-      if (now - t < GRACE_MS) continue;
+      if (now - t < (i === this.ownerSeat ? OWNER_GRACE_MS : GRACE_MS)) continue;
       this.leftAt.delete(i);
       if (this.lobby.phase === "lobby") this.freeSeat(i); // in a match the seat stays theirs; only the host role moves
       changed = true;
@@ -172,6 +180,8 @@ export class Room {
     this.leftAt.delete(seat);
     // a returning host keeps the role; it only passes to a newcomer when there is no host seat left to wait for
     if (this.lobby.seats[this.lobby.hostSeat]?.kind !== "human") this.lobby.hostSeat = seat;
+
+    if (this.ownerSeat === null && this.lobby.hostSeat === seat) this.ownerSeat = seat; // the first host is the room's owner
     conn.send({ t: "welcome", seat, token: this.tokenOf.get(seat)! });
     if (this.playing && this.world) conn.send(this.readyMsg(this.watching.get(seat) ?? seat));
     this.broadcastLobby();
@@ -226,6 +236,7 @@ export class Room {
         if (typeof msg.flood === "boolean") this.lobby.flood = msg.flood;
         if (typeof msg.storm === "boolean") this.lobby.storm = msg.storm;
         if (typeof msg.regicide === "boolean") this.lobby.regicide = msg.regicide;
+        if (typeof msg.koth === "boolean") this.lobby.koth = msg.koth;
         const def = getMapDef(this.lobby.map);
         const want = msg.players ?? this.lobby.seats.length;
         const humans = Math.max(...this.lobby.seats.map((s, i) => (s.kind === "human" ? i + 1 : 0)), 1);
@@ -344,6 +355,7 @@ export class Room {
     if (lj !== undefined) this.leftAt.set(i, lj);
     if (li !== undefined) this.leftAt.set(j, li);
     this.lobby.hostSeat = flip(this.lobby.hostSeat);
+    if (this.ownerSeat !== null) this.ownerSeat = flip(this.ownerSeat);
   }
 
   /** The map holds fewer players than are in the lobby: the lowest seats play (the host always does), the rest watch. */
@@ -382,7 +394,7 @@ export class Room {
     const teams = seats.map((s) => ids.indexOf(s.team));
     const seed = Math.floor(this.rand() * 2 ** 31);
     this.watching.clear();
-    this.world = createWorld(seed, seats.length, this.lobby.map, { teams, commanders, flood: this.lobby.flood, storm: this.lobby.storm, regicide: this.lobby.regicide, handicaps: seats.map((s) => s.handicap) });
+    this.world = createWorld(seed, seats.length, this.lobby.map, { teams, commanders, flood: this.lobby.flood, storm: this.lobby.storm, regicide: this.lobby.regicide, koth: this.lobby.koth, handicaps: seats.map((s) => s.handicap) });
     this.levels = seats.map((s) => s.level);
     this.mems.clear();
     this.queue = [];
