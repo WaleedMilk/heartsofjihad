@@ -1,10 +1,10 @@
 import { TERRITORY } from "../data/territory";
 import { FORMATION_MODS } from "../data/combat";
-import { isMounted } from "../data/units";
+import { isMounted, speedClassOf } from "../data/units";
 import { HERO_FX, unitDef } from "../data/commanders";
 import { T } from "../data/terrain";
 import { MOVEMENT } from "../data/world";
-import { findPath, passable, tileMult } from "../pathfinding";
+import { findPath, passable, tileMult, walkClear } from "../pathfinding";
 import type { Unit, World } from "../types";
 import { DT } from "./common";
 
@@ -19,6 +19,9 @@ export function pathTo(w: World, u: Unit, gx: number, gy: number): void {
     p[p.length - 2] = gx;
     p[p.length - 1] = gy;
   }
+  // planned from tile centres, but the unit stands somewhere inside its tile: if the straight walk to the first waypoint would clip a
+  // wall, go to the middle of this tile first (from where the plan is known to be clear)
+  if (p.length >= 2 && passable(w.map, u.kind, Math.floor(u.x), Math.floor(u.y)) && !walkClear(w.map, u.kind, u.x, u.y, p[0]!, p[1]!)) p.unshift(Math.floor(u.x) + 0.5, Math.floor(u.y) + 0.5);
   u.path = p;
   u.pi = 0;
 }
@@ -28,13 +31,18 @@ export function stopUnit(u: Unit): void {
   u.pi = 0;
   u.goal = null;
   u.speedCap = Infinity;
+  u.run = 1;
 }
+
+/** Soldiers on foot and siege march faster than the raw speed table (settlers, cavalry and boats do not). */
+const marchMult = (u: Unit): number => (u.kind !== "settler" && speedClassOf(u.kind) !== "mounted" && u.kind !== "boat" ? MOVEMENT.armyFootMult : 1);
 
 /** Advance one tick along the path. Returns true if the unit moved. */
 export function stepMovement(w: World, u: Unit): boolean {
   if (u.stun > 0) return false;
   if (u.pi * 2 >= u.path.length) {
     u.speedCap = Infinity;
+    u.run = 1;
     return false;
   }
   const tx = u.path[u.pi * 2]!;
@@ -52,22 +60,33 @@ export function stepMovement(w: World, u: Unit): boolean {
   const m = Math.max(tileMult(w.map, u.kind, Math.floor(u.x), Math.floor(u.y)), MOVEMENT.minMult);
   // a formation's speed penalty (Square) applies while marching under a move order, not while chasing or fighting
   const formSpeed = u.order.t === "move" ? FORMATION_MODS[u.formation].speed : 1;
-  const sp = Math.min(unitDef(u).speed, u.speedCap) * MOVEMENT.tilesPerSpeedUnit * m * formSpeed * heroSpeed(w, u) * (w.overCap[u.owner] ? TERRITORY.overCapSpeed : 1) * DT;
+  const sp = Math.min(unitDef(u).speed, u.speedCap) * u.run * MOVEMENT.tilesPerSpeedUnit * marchMult(u) * m * formSpeed * heroSpeed(w, u) * (w.overCap[u.owner] ? TERRITORY.overCapSpeed : 1) * DT;
   if (d > 0.001) u.facing = Math.atan2(dy, dx);
   const step = Math.min(d, sp);
-  // crowds jostling for the same corner never quite reach its exact centre: close enough counts for a waypoint that is not the last
-  if (d <= WAYPOINT_REACH && u.pi * 2 + 2 < u.path.length) {
+  // crowds jostling for the same corner never quite reach its exact centre: close enough counts for a waypoint that is not the last, as long as the shortcut to the next one clips no wall
+  if (d <= WAYPOINT_REACH && u.pi * 2 + 2 < u.path.length && walkClear(w.map, u.kind, u.x, u.y, u.path[u.pi * 2 + 2]!, u.path[u.pi * 2 + 3]!)) {
     u.pi++;
     return true;
   }
-  if (d <= sp) {
-    u.x = nx;
-    u.y = ny;
-    u.pi++;
-  } else {
-    u.x += (dx / d) * sp;
-    u.y += (dy / d) * sp;
+  const arrive = d <= sp;
+  let px = arrive ? nx : u.x + (dx / d) * sp;
+  let py = arrive ? ny : u.y + (dy / d) * sp;
+  // a corner cut or a crowd shove must not carry a unit onto water or rock: slide along the wall instead
+  let slid = false;
+  if (passable(w.map, u.kind, Math.floor(u.x), Math.floor(u.y)) && !passable(w.map, u.kind, Math.floor(px), Math.floor(py))) {
+    const ox = px, oy = py;
+    if (passable(w.map, u.kind, Math.floor(px), Math.floor(u.y))) { py = u.y; slid = true; }
+    else if (passable(w.map, u.kind, Math.floor(u.x), Math.floor(py))) { px = u.x; slid = true; }
+    // a slide that barely moves would pin the unit against the wall: the plan was made from a different spot in the tile (a shove
+    // moved the unit), so take the step anyway (never stall a crowd) and re-plan from here for the next ones
+    if (Math.hypot(px - u.x, py - u.y) < sp * 0.35) {
+      if (u.goal && (w.tick + u.id) % 4 === 0) pathTo(w, u, u.goal.x, u.goal.y);
+      px = ox; py = oy; slid = false;
+    }
   }
+  u.x = px;
+  u.y = py;
+  if (arrive && !slid) u.pi++;
   if (isMounted(u.kind)) u.runDist += step;
   return true;
 }

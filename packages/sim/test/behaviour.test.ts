@@ -241,7 +241,7 @@ describe("army march speed", () => {
     run(w, 1, [move([inf.id, arc.id], 50.5)]);
     const cls = Math.min(UNITS.infantry.speed, UNITS.archer.speed);
     expect(arc.speedCap).toBeLessThanOrEqual(cls);
-    expect(arc.speedCap).toBeGreaterThan(cls * 0.9); // paced a touch so the group arrives together
+    expect(arc.speedCap).toBe(cls);
   });
   it("the march cap is dropped as soon as a unit engages, so chases run at the unit's own speed", () => {
     const w = field();

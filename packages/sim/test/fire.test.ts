@@ -78,7 +78,7 @@ describe("forest fire life cycle", () => {
     }
     expect(tile(w, 20, 10)).not.toBe(T.FOREST);
     expect(closest).toBeLessThan(1.4); // had to get next to the tree
-    expect(litAt).toBeLessThan(1.4); // and was there when it caught
+    expect(litAt).toBeLessThan(1.7); // and was there when it caught (reach 1.3 plus the step back out measured one tick later)
   });
   it("after lighting a tree the torch-bearer steps back out of the flames", () => {
     const w = testWorld(withForest(20, 20, 10, 10));

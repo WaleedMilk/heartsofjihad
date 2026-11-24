@@ -124,6 +124,7 @@ export function attackStep(w: World, u: Unit): void {
   }
   // chasing and fighting happen at the unit's own pace: the group's march cap (set by a move order) ends once it engages
   u.speedCap = Infinity;
+  u.run = 1;
   const def = unitDef(u);
   const dist = tgt.building ? distToBuilding(u.x, u.y, tgt.building) : Math.hypot(tgt.x - u.x, tgt.y - u.y) - (tgt.point ? 1 : 0);
   const reach = def.range > 1 ? hillRange(w, u, def.range) : u.stance === 2 && u.kind === "spearman" ? STANCE.brace.reach : COMBAT.meleeReach;

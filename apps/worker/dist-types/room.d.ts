@@ -8,7 +8,7 @@ export interface Conn {
  * Bump when the saved shape (lobby, world, bot memory) changes incompatibly. A save from another version is dropped
  * instead of loaded, so a deploy can never crash a room on state it no longer understands.
  */
-export declare const SAVE_VERSION = 6;
+export declare const SAVE_VERSION = 7;
 /** Everything a Durable Object needs to bring a room back after a restart or deploy (sockets are not part of it). */
 export interface RoomSave {
     v: number;

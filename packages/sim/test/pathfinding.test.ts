@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { findPath, nearestPassable } from "../src/pathfinding";
-import { mapFrom } from "./helpers";
+import { findPath, nearestPassable, passable, walkClear } from "../src/pathfinding";
+import { step } from "../src/world";
+import { mapFrom, spawnUnit, testWorld } from "./helpers";
 
 const tilesOf = (p: number[]): Array<[number, number]> => {
   const out: Array<[number, number]> = [];
@@ -46,5 +47,66 @@ describe("pathfinding", () => {
   it("no diagonal squeeze between two blocked corners", () => {
     const m = mapFrom(["sw", "ws"]);
     expect(tilesOf(findPath(m, "infantry", 0, 0, 1, 1)).length).toBe(0);
+  });
+});
+
+describe("walls are given room", () => {
+  // a rock block with a corridor to its west: the smoothed route must not clip the block's corner
+  const wallMap = () => mapFrom(mapRows());
+  it("every leg of a smoothed path is clear of blocked tiles, with room either side", () => {
+    const map = wallMap();
+    const p = findPath(map, "infantry", 12, 5, 4, 1);
+    expect(p.length).toBeGreaterThan(0);
+    let ax = 12.5, ay = 5.5;
+    for (let i = 0; i < p.length; i += 2) {
+      expect(walkClear(map, "infantry", ax, ay, p[i]!, p[i + 1]!)).toBe(true);
+      ax = p[i]!; ay = p[i + 1]!;
+    }
+  });
+  it("a unit marching past the corner never steps onto rock", () => {
+    const w = testWorld(mapRows());
+    const u = spawnUnit(w, 0, "infantry", 11.1, 5.9);
+    step(w, [{ t: "move", owner: 0, ids: [u.id], x: 3.5, y: 1.5, formation: "line" }]);
+    for (let i = 0; i < 400; i++) {
+      step(w, []);
+      expect(passable(w.map, "infantry", Math.floor(u.x), Math.floor(u.y))).toBe(true);
+    }
+    expect(Math.hypot(u.x - 3.5, u.y - 1.5)).toBeLessThan(1.5);
+  });
+});
+
+function mapRows(): string[] {
+  return [
+    "ssssssssssssssss",
+    "ssssssssssssssss",
+    "ssssssssssssssss",
+    "ssssssssrrssssss",
+    "ssssssssrrssssss",
+    "ssssssssrrssssss",
+    "ssssssssssssssss",
+    "ssssssssssssssss",
+  ];
+}
+
+describe("roads", () => {
+  const dunes = () => mapFrom(Array.from({ length: 30 }, () => "d".repeat(70)));
+  it("a road cancels the ground's slowdown and adds the road bonus", async () => {
+    const { tileMult } = await import("../src/pathfinding");
+    const { ECONOMY } = await import("../src/data/combat");
+    const m = dunes();
+    const plain = tileMult(m, "infantry", 5, 5);
+    m.road[5 * 70 + 5] = 1;
+    expect(plain).toBeLessThan(1);
+    expect(tileMult(m, "infantry", 5, 5)).toBeCloseTo(ECONOMY.roadSpeedMult);
+  });
+  it("armies detour onto a road that is well worth it", () => {
+    const m = dunes();
+    for (let x = 4; x <= 60; x++) m.road[4 * 70 + x] = 1;
+    for (let y = 4; y <= 24; y++) m.road[y * 70 + 60] = 1;
+    const p = findPath(m, "infantry", 4, 4, 60, 24);
+    let onRoad = 0;
+    for (let i = 0; i < p.length; i += 2) if (m.road[Math.floor(p[i + 1]!) * 70 + Math.floor(p[i]!)]) onRoad++;
+    expect(onRoad).toBeGreaterThanOrEqual(2); // it keeps to the road corner instead of cutting over the dunes
+    expect(Math.floor(p[0]! )).toBeGreaterThan(40); // first leg runs a long way along the road
   });
 });

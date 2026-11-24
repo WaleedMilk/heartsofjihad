@@ -19,7 +19,7 @@ export function spawnUnit(w: World, owner: number, kind: UnitKind, x: number, y:
   const inTile = snap && snap[0] === Math.floor(x) && snap[1] === Math.floor(y);
   const u: Unit = {
     id: w.nextId++, owner, kind, x: inTile ? x : tx + 0.5, y: inTile ? y : ty + 0.5,
-    hp: UNITS[kind].hp, dead: false, path: [], pi: 0, speedCap: Infinity, facing: Math.PI / 2,
+    hp: UNITS[kind].hp, dead: false, path: [], pi: 0, speedCap: Infinity, run: 1, facing: Math.PI / 2,
     order: { t: "idle" }, carryK: "", carry: 0, hero: "", cd: 0, hasteT: 0, slowT: 0, markT: 0, markMult: 1, ghostT: 0, healT: 0, inside: 0, formation: "line", stance: 0, stanceT: 0, kills: 0, stun: 0, burn: 0, charge: 0, runDist: 0, still: 0, repath: 0,
     aimX: 0, aimY: 0, atkT: 0, ambushT: 0, goal: null, follow: 0, guard: null, amove: null,
   };

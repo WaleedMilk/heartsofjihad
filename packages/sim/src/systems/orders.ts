@@ -34,17 +34,18 @@ function pathLen(u: Unit): number {
 }
 
 /**
- * March in formation: within each speed class every unit is paced so the group arrives together, so the block keeps its
- * shape in transit instead of the nearest units arriving first and the rest trailing behind.
+ * Marching groups do not wait for their slowest members: units that are already near their place move at their normal pace
+ * while stragglers (longer routes than the group's median) hurry, in proportion, up to MOVEMENT.catchUpMax, to rejoin the army.
  */
-function pace(group: Unit[], caps: Map<SpeedClass, number>): void {
-  for (const [cls, cap] of caps) {
+function catchUp(group: Unit[], caps: Map<SpeedClass, number>): void {
+  for (const cls of caps.keys()) {
     const mates = group.filter((u) => speedClassOf(u.kind) === cls);
     if (mates.length < 2) continue;
     const lens = mates.map(pathLen);
-    const longest = Math.max(...lens);
-    if (longest < 3) continue;
-    mates.forEach((u, i) => { u.speedCap = Math.min(u.speedCap, Math.max(cap * MOVEMENT.formationPaceFloor, cap * (lens[i]! / longest))); });
+    const sorted = [...lens].sort((x, y) => x - y);
+    const median = sorted[Math.floor((sorted.length - 1) / 2)]!; // the lower median: the pack, not its tail
+    if (median < 3) continue;
+    mates.forEach((u, i) => { u.run = Math.max(1, Math.min(MOVEMENT.catchUpMax, lens[i]! / median)); });
   }
 }
 
@@ -86,10 +87,11 @@ export function applyCommand(w: World, c: Command): void {
         unit.amove = c.attackMove && unit.kind !== "settler" ? { x: slot.x, y: slot.y } : null;
         unit.formation = c.formation;
         unit.speedCap = caps.get(speedClassOf(unit.kind)) ?? Infinity;
+        unit.run = 1;
         unit.runDist = 0;
         pathTo(w, unit, slot.x, slot.y);
       }
-      pace(group, caps);
+      catchUp(group, caps);
       return;
     }
     case "stance":
@@ -120,6 +122,7 @@ export function applyCommand(w: World, c: Command): void {
         u.path = [];
         u.pi = 0;
         u.speedCap = Infinity; // a march's group pace never carries into a fight
+        u.run = 1;
       }
       return;
     }

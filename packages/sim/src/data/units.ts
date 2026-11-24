@@ -26,7 +26,7 @@ export const UNITS: Record<UnitKind, UnitDef> = {
   /** Mangonel: slow siege engine that outranges everything but flattens buildings */
   mangonel: { hp: 117, dps: 14, range: 9, speed: 2.5, costGold: 150, costWood: 100, bonusVs: {} },
   /** Shieldman: slow, tough infantry with a tower shield; its shield stance shrugs off arrows but pins it in place */
-  shieldman: { hp: 150, dps: 7, range: 1, speed: 3.6, costGold: 90, costWood: 40, bonusVs: {} },
+  shieldman: { hp: 150, dps: 7, range: 1, speed: 4, costGold: 90, costWood: 40, bonusVs: {} },
   /** Transport Boat: carries land units across water; unarmed, sinks with its cargo */
   boat: { hp: 160, dps: 0, range: 1, speed: 5, costGold: 40, costWood: 120, bonusVs: {} },
 };

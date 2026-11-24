@@ -33,6 +33,8 @@ export interface Unit {
   path: number[];
   pi: number;
   speedCap: number;
+  /** catch-up multiplier while marching (>1 = hurrying to rejoin the group; 1 otherwise) */
+  run: number;
   facing: number;
   order: Order;
   /** settlers: what is carried and how much (deposited at a Citadel) */

@@ -16,7 +16,7 @@ export const ECONOMY = {
   /** builders scale almost linearly: progress per second = workers ^ this */
   buildScalePow: 0.9,
   /** speed bonus on road tiles */
-  roadSpeedMult: 1.35,
+  roadSpeedMult: 1.45,
   /** what a settler carries before it must walk back to a Citadel to deposit */
   carryCapacity: { wood: 10, gold: 10 },
   /** how close (tiles, to the Citadel's edge) a settler must be to deposit */

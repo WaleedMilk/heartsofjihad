@@ -7,25 +7,30 @@ import { rows, spawnUnit, testWorld } from "./helpers";
 const run = (w: World, n: number, cmds: Command[] = []): void => { step(w, cmds); for (let i = 1; i < n; i++) step(w); };
 
 describe("formation march", () => {
-  it("a group arrives together: units that start closer are paced down", () => {
+  it("stragglers run to catch up while units already in place keep their normal pace", () => {
     const w = testWorld(rows(80, 30));
     const far = spawnUnit(w, 0, "infantry", 10.5, 15.5);
     const near = spawnUnit(w, 0, "infantry", 30.5, 15.5);
     run(w, 2, [{ t: "move", owner: 0, ids: [far.id, near.id], x: 45, y: 15.5, formation: "line" }]);
-    expect(near.speedCap).toBeLessThan(far.speedCap);
+    expect(near.run).toBe(1);
+    expect(far.run).toBeGreaterThan(1);
+    expect(far.run).toBeLessThanOrEqual(MOVEMENT.catchUpMax);
+    expect(near.speedCap).toBe(far.speedCap); // nobody is slowed down for the others
     let tFar = 0, tNear = 0;
     for (let i = 0; i < 600 && (!tFar || !tNear); i++) {
       step(w);
       if (!tFar && far.order.t === "idle") tFar = i;
       if (!tNear && near.order.t === "idle") tNear = i;
     }
-    expect(Math.abs(tFar - tNear)).toBeLessThan(25);
+    expect(tNear).toBeLessThan(tFar);
+    expect(tFar - tNear).toBeLessThan(60); // hurrying closes most of the gap (it would be about 85 ticks at one pace)
+    expect(far.run).toBe(1); // the hurry ends with the march
   });
-  it("a lone unit is not paced", () => {
+  it("a lone unit does not hurry", () => {
     const w = testWorld(rows(80, 30));
     const u = spawnUnit(w, 0, "infantry", 10.5, 15.5);
     run(w, 2, [{ t: "move", owner: 0, ids: [u.id], x: 45, y: 15.5, formation: "line" }]);
-    expect(u.speedCap).toBeGreaterThan(0);
+    expect(u.run).toBe(1);
   });
 });
 

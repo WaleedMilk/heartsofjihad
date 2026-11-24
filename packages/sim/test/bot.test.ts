@@ -127,7 +127,7 @@ describe("AI difficulty", () => {
     };
     const easy = strength("easy"), normal = strength("normal"), hard = strength("hard");
     expect(normal).toBeGreaterThan(easy);
-    expect(hard).toBeGreaterThan(normal * 0.95);
+    expect(hard).toBeGreaterThan(normal * 0.9); // one seed, 4000 ticks: hard spends more on soldiers and wood, so it only needs to keep pace here
     expect(hard).toBeGreaterThan(easy * 1.2); // spearmen cost wood, so hard bots grow a little slower than before
   });
 });

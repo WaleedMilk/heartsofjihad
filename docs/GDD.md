@@ -34,7 +34,7 @@ Starting values are tunable; real numbers live in `packages/sim/src/data/`.
 - **Settler improvements:**
   - **Watchtower:** built on hills only, a **lookout**: large vision (14), no weapon. It never shoots (that is the archer tower's job).
   - **Bridge:** crosses a river. It can be burned or demolished and repaired.
-  - **Road:** +20% move speed.
+  - **Road:** +45% move speed, and a road cancels the ground's slowdown first (dunes, hills), so roads over rough ground are worth a detour.
   - **Palisade:** blocks cavalry and sight, and can burn.
 
 ### Terrain and map mechanics
@@ -130,7 +130,7 @@ Launch list (decided with the user, 7 maps):
 - **Combat feel:** idle soldiers (commanders included) scan well beyond weapon range (at least 9 tiles), always prefer enemy units (armed, then settlers) over buildings (towers before sheds; a soldier hitting a building switches to any enemy unit that comes into reach), hit back at attackers, chase only up to a leash (14 tiles) and walk back to their post. Dead target = next target at once. `C` then click the ground is attack-move; plain move ignores enemies. Settlers can be ordered to attack (2 dps) but never auto-engage.
 - **Escorts:** right-click your commander with units selected to assign them as escorts; they move with the commander, fight on their own and rejoin. Any direct order frees them. Commanders are banner units: a tall standard in team colour plus a name tag.
 - **Controls:** Shift+click = right-click (laptops); Ctrl/Cmd+click adds to the selection; double-click selects every unit of that kind on screen; `E` all soldiers, `V` all settlers, `I` idle settlers, Ctrl+A everything (also HUD buttons). Hovering shows a click box around the unit and a crosshair over enemies.
-- **Economy:** gold comes from natural **gold veins** (no mines to build): right-click a vein with settlers. Max 4 diggers per vein (extra settlers go to another vein), and each vein holds 3500 gold, so it runs dry after roughly 14 minutes of full crew. Trees no longer regrow once chopped (stumps are permanent); only burnt forest regrows, after 5 minutes. Roads cost 2 wood per tile, give +35% speed, and only go on open ground. Builders scale almost linearly (workers^0.9). Unit cap **40** per player (settlers and the commander count; queued units count). Pathfinding follows roads instead of cutting corners across slower ground.
+- **Economy:** gold comes from natural **gold veins** (no mines to build): right-click a vein with settlers. Max 4 diggers per vein (extra settlers go to another vein), and each vein holds 3500 gold, so it runs dry after roughly 14 minutes of full crew. Trees no longer regrow once chopped (stumps are permanent); only burnt forest regrows, after 5 minutes. Roads cost 2 wood per tile, give +45% speed, and only go on open ground. Builders scale almost linearly (workers^0.9). Unit cap **40** per player (settlers and the commander count; queued units count). Pathfinding follows roads instead of cutting corners across slower ground.
 - **Units:** cavalry is much faster (14). New: Spearman (barracks, 2.2x vs cavalry), Knight (stable, heavy Mamluk cavalry), Mangonel (new Siege Workshop, range 9, 3.5x vs buildings).
 - **AI:** three difficulty levels (easy / normal / hard) in `packages/sim/src/data/bots.ts`: reaction time, economy size, number of production buildings, first wave size, towers, advanced units and commander ability use. Chosen per seat on the setup screen.
 - **Setup screen:** map, player count, AI difficulty and commander per seat. `?hero=<id>|none` skips it.

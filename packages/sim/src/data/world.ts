@@ -85,8 +85,10 @@ export const BRIDGE = {
 };
 
 export const MOVEMENT = {
-  /** tiles per second per unit "speed" point (infantry speed 4 -> 1.8 tiles/s) */
+  /** tiles per second per unit "speed" point (infantry speed 4 -> 1.8 tiles/s before armyFootMult) */
   tilesPerSpeedUnit: 0.45,
+  /** extra march speed for soldiers on foot and siege (cavalry, settlers and boats keep their base speed): armies felt slow to cross a map */
+  armyFootMult: 1.3,
   /** min terrain multiplier so a unit pushed onto bad ground never freezes */
   minMult: 0.3,
   /** unit body radius in tiles, used by separation */
@@ -100,7 +102,8 @@ export const MOVEMENT = {
   /** share of the overlap removed per tick between settled units */
   settleRelax: 0.25,
   /** a unit marching in formation never slows below this share of its class pace to arrive together with the rest */
-  formationPaceFloor: 0.4,
+  /** most a straggler hurries to rejoin the army (its path is longer than the group's median by this ratio at most) */
+  catchUpMax: 1.4,
 };
 
 export const SANDBOX_SPAWN = { settler: 3, infantry: 8, archer: 6, cavalry: 3 } as const;

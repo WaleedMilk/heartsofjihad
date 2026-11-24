@@ -8,7 +8,8 @@ export function tileMult(map: GameMap, kind: UnitKind, tx: number, ty: number): 
   const i = ty * map.w + tx;
   if (map.blocked[i]) return 0;
   const m = MOVE_MULT[map.tiles[i]! as Terrain][kind];
-  return map.road[i] && m > 0 ? m * ECONOMY.roadSpeedMult : m;
+  // a road is paved: it cancels the ground's slowdown (dunes, hills) and then adds the road bonus
+  return map.road[i] && m > 0 ? Math.max(m, 1) * ECONOMY.roadSpeedMult : m;
 }
 export const passable = (map: GameMap, kind: UnitKind, tx: number, ty: number): boolean => tileMult(map, kind, tx, ty) > 0;
 
@@ -73,27 +74,43 @@ const DIRS: ReadonlyArray<readonly [number, number, number]> = [
   [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2],
 ];
 
-/** True if a straight segment between tile centres crosses only passable tiles (no corner squeezing). */
-function lineClear(map: GameMap, kind: UnitKind, x0: number, y0: number, x1: number, y1: number): boolean {
-  const dx = Math.abs(x1 - x0);
-  const dy = Math.abs(y1 - y0);
-  const sx = x0 < x1 ? 1 : -1;
-  const sy = y0 < y1 ? 1 : -1;
-  let err = dx - dy;
-  let x = x0;
-  let y = y0;
-  while (x !== x1 || y !== y1) {
-    const e2 = err * 2;
-    let nx = x;
-    let ny = y;
-    if (e2 > -dy) { err -= dy; nx += sx; }
-    if (e2 < dx) { err += dx; ny += sy; }
-    if (nx !== x && ny !== y && (!passable(map, kind, nx, y) || !passable(map, kind, x, ny))) return false;
-    if (!passable(map, kind, nx, ny)) return false;
-    x = nx;
-    y = ny;
+/** Every tile the real segment (x0,y0)-(x1,y1) passes through (grid traversal; touching a tile's corner counts), in tile units. */
+function segmentTilesClear(map: GameMap, kind: UnitKind, x0: number, y0: number, x1: number, y1: number): boolean {
+  let tx = Math.floor(x0), ty = Math.floor(y0);
+  const ex = Math.floor(x1), ey = Math.floor(y1);
+  const dx = x1 - x0, dy = y1 - y0;
+  const sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1;
+  const tDx = dx === 0 ? Infinity : Math.abs(1 / dx), tDy = dy === 0 ? Infinity : Math.abs(1 / dy);
+  let tMaxX = dx === 0 ? Infinity : (dx > 0 ? tx + 1 - x0 : x0 - tx) * tDx;
+  let tMaxY = dy === 0 ? Infinity : (dy > 0 ? ty + 1 - y0 : y0 - ty) * tDy;
+  if (!passable(map, kind, tx, ty)) return false;
+  for (let guard = 0; (tx !== ex || ty !== ey) && guard < 4096; guard++) {
+    if (Math.abs(tMaxX - tMaxY) < 1e-9) {
+      // exactly through a tile corner: both neighbours must be open too, or the unit squeezes between two blocks
+      if (!passable(map, kind, tx + sx, ty) || !passable(map, kind, tx, ty + sy)) return false;
+      tx += sx; ty += sy; tMaxX += tDx; tMaxY += tDy;
+    } else if (tMaxX < tMaxY) { tx += sx; tMaxX += tDx; } else { ty += sy; tMaxY += tDy; }
+    if (!passable(map, kind, tx, ty)) return false;
   }
   return true;
+}
+
+/** Can a unit at exactly (x0,y0) walk straight to (x1,y1) (tile coordinates) without touching a blocked tile? */
+export function walkClear(map: GameMap, kind: UnitKind, x0: number, y0: number, x1: number, y1: number): boolean {
+  return segmentTilesClear(map, kind, x0, y0, x1, y1);
+}
+
+/** Walking clearance either side of a smoothed segment (tiles): a shortcut that grazes a wall is not taken. */
+const CLEARANCE = 0.32;
+
+/** True if a straight walk between tile centres stays on passable tiles with room to spare either side (no corner clipping). */
+function lineClear(map: GameMap, kind: UnitKind, x0: number, y0: number, x1: number, y1: number): boolean {
+  const ax = x0 + 0.5, ay = y0 + 0.5, bx = x1 + 0.5, by = y1 + 0.5;
+  if (!segmentTilesClear(map, kind, ax, ay, bx, by)) return false;
+  const len = Math.hypot(bx - ax, by - ay);
+  if (len < 1e-6) return true;
+  const nx = (-(by - ay) / len) * CLEARANCE, ny = ((bx - ax) / len) * CLEARANCE;
+  return segmentTilesClear(map, kind, ax + nx, ay + ny, bx + nx, by + ny) && segmentTilesClear(map, kind, ax - nx, ay - ny, bx - nx, by - ny);
 }
 
 /** Travel cost (time) along a straight tile line, using the same step/multiplier model as A*. */
