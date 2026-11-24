@@ -273,6 +273,8 @@ export interface World {
   /** King of the Hill: holding the centre long enough wins; seconds banked per team */
   koth: boolean;
   hold: number[];
+  /** the host ended the match early (no winner) */
+  endedByHost?: boolean;
   /** Regicide: losing your commander eliminates you */
   regicide: boolean;
   /** notable events for the post-match story (bounded) */

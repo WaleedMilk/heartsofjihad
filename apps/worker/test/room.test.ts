@@ -507,3 +507,25 @@ describe("lobby extras", () => {
     expect(room.lobby.seats.map((x) => x.team)).toEqual([teams[1], teams[0]]);
   });
 });
+
+describe("host ends a running game", () => {
+  it("only the host can, the match ends with no winner, and a rematch still works", () => {
+    const { room, a, b } = mk();
+    room.message(a, { t: "start" });
+    room.message(b, { t: "end" });
+    expect(room.world!.winnerTeam).toBeNull();
+    room.message(a, { t: "end" });
+    room.tick();
+    expect(room.lobby.phase).toBe("ended");
+    expect(room.world!.winnerTeam).toBe(-1);
+    expect(room.world!.endedByHost).toBe(true);
+    expect(b.snaps.at(-1)!.report?.endedByHost).toBe(true);
+    room.message(a, { t: "rematch" });
+    expect(room.lobby.phase).toBe("lobby");
+  });
+  it("does nothing in the lobby", () => {
+    const { room, a } = mk();
+    room.message(a, { t: "end" });
+    expect(room.lobby.phase).toBe("lobby");
+  });
+});

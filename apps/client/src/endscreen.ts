@@ -68,11 +68,12 @@ export function createEndScreen(game: Game): EndScreen {
       key = k;
       dismissed = false;
       const mine = g.teamOf(g.viewer);
-      const title = out ? "Defeated" : g.winner === -1 ? "Draw" : g.winner === mine ? "Victory" : "Defeat";
+      const byHost = over && g.report?.endedByHost === true;
+      const title = out ? "Defeated" : byHost ? "Ended by the host" : g.winner === -1 ? "Draw" : g.winner === mine ? "Victory" : "Defeat";
       const tone = out || (g.winner !== -1 && g.winner !== mine) ? "lose" : g.winner === -1 ? "draw" : "win";
       if (over) audio.play(g.winner === mine ? "win" : "lose", 0.9);
-      if (over) { if (g.report && !banner.dataset["counted"]) { banner.dataset["counted"] = "1"; recordResult(g.winner === -1 ? "draws" : g.winner === mine ? "wins" : "losses");
-        if (online && g.winner !== -1) recordRivals(Array.from({ length: g.players }, (_, i) => i).filter((i) => g.teamOf(i) !== mine).map((i) => g.names[i] ?? ""), g.winner === mine);
+      if (over) { if (g.report && !banner.dataset["counted"]) { banner.dataset["counted"] = "1"; if (!byHost) recordResult(g.winner === -1 ? "draws" : g.winner === mine ? "wins" : "losses");
+        if (online && g.winner !== -1 && !byHost) recordRivals(Array.from({ length: g.players }, (_, i) => i).filter((i) => g.teamOf(i) !== mine).map((i) => g.names[i] ?? ""), g.winner === mine);
       } }
       const rec = over ? record() : null;
       const r = g.report;

@@ -264,3 +264,7 @@
 .rematch-opts label { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; }
 .mn-btn.hc.on { border-color: #f2c230; }
 .mn-codex { margin: 8px 0 0; font-size: 12.5px; line-height: 1.45; opacity: .85; }
+
+/* host-only "End game" button */
+#endgame { position: fixed; top: 10px; right: 56px; z-index: 70; height: 38px; padding: 0 12px; cursor: pointer; border-radius: 4px; background: linear-gradient(#4a2a26, #33201d); color: var(--mn-parch); border: 1px solid #8a4a3d; font: inherit; font-size: 13px; }
+#endgame:hover { border-color: #e24b3b; }

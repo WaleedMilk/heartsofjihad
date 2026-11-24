@@ -297,6 +297,13 @@ export class Room {
         this.startGame();
         return;
       }
+      case "end": {
+        const w = this.world;
+        if (!host || !this.playing || !w || w.winnerTeam !== null) return;
+        w.endedByHost = true;
+        w.winnerTeam = -1; // the normal end-of-match flow does the rest: report, end screen, rematch
+        return;
+      }
       case "join": return;
     }
   }

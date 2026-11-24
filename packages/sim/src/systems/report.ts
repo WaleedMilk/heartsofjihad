@@ -6,6 +6,8 @@ export interface MatchReport {
   ticks: number;
   players: Array<{ team: number; alive: boolean; kills: number; lost: number; treesBurned: number; bridgesBurned: number; goldMined: number; woodChopped: number; commanderKills: number; ababilHits: number; razed: number; spoils: number }>;
   awards: Award[];
+  /** the host ended the match early */
+  endedByHost?: boolean;
   biggestFight: { deaths: number; x: number; y: number; tick: number } | null;
   /** the story: first blood, commander kills, Citadel falls, the biggest fight (in time order) */
   moments: Moment[];
@@ -38,5 +40,5 @@ export function buildReport(w: World): MatchReport {
   const moments = [...w.moments];
   if (w.bestFight) moments.push({ tick: w.bestFight.tick, k: "bigFight", by: -1, to: -1, x: w.bestFight.x, y: w.bestFight.y });
   moments.sort((a, b) => a.tick - b.tick);
-  return { ticks: w.tick, players, awards, biggestFight: w.bestFight, moments };
+  return { ticks: w.tick, players, awards, biggestFight: w.bestFight, moments, ...(w.endedByHost ? { endedByHost: true } : {}) };
 }
