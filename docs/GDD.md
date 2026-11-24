@@ -198,7 +198,7 @@ Decided with the owner after playtest feedback ("collecting is too addictive, li
 - **UI:** brigades strip (named control groups on hotkeys) and key remapping in Settings.
 - **Centre prize:** a neutral point at each map centre that heals, gives vision and +5 unit cap to its holder.
 - **Spoils and veterancy:** kills pay ~20% of the unit's cost; units earn up to two ranks from kills; the 30-minute cap score becomes a Renown score (kills, razed buildings, objectives) instead of Citadel HP.
-- **Defeated players** keep their commander as a neutral ghost in the map centre (hostile only to whoever it attacks, for 30 s), with full-map vision; a crown marks the leader's name.
+- **Defeated players** keep their commander as a neutral ghost in the map centre after a 5 minute wait, moving at 60% speed (hostile only to whoever it attacks, for 30 s), with full-map vision; a crown marks the leader's name.
 - **Retention:** per-seat handicap, Regicide and King of the Hill mutators (hold the centre prize or pyramid 3 minutes in total), rematch with changes, rivalry by name, post-match key moments, tutorial skip.
 - **Look:** diagonal facings, ambient world life, combat juice, bundled fonts.
 - **Parked:** doctrines and other ideas are in `docs/FUTURE.md`.

@@ -36,7 +36,7 @@ export const KOTH = { holdSec: 180 } as const;
 /** Lobby handicap: speed percent per seat, in steps. */
 export const HANDICAP = { min: -30, max: 30, step: 10 } as const;
 /** The defeated player's commander: neutral until it attacks; the attacked team may then fight it for this long. */
-export const GHOST = { provokeSec: 30, spawnSearch: 30 } as const;
+export const GHOST = { provokeSec: 30, spawnSearch: 30, respawnSec: 300, speedMult: 0.6 } as const;
 /** Story beats kept for the post-match summary. */
 export const MOMENTS = { max: 40 } as const;
 /** The crown: worn by the clear leader (army and buildings value) in games of 3+ players after a few minutes. */

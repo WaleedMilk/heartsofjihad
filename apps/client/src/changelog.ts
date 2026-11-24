@@ -48,7 +48,7 @@ export const RELEASES: readonly ReleaseNotes[] = [
       {
         name: "Defeat and the crown",
         items: [
-          "When your Citadel falls, your commander comes back after the usual wait at the middle of the map as a ghost: neutral to everyone, sees the whole map, and fights only if it strikes first (the team it hits can hit back for 30 s). It can't build, train or capture.",
+          "When your Citadel falls, your commander comes back after five minutes at the middle of the map as a ghost, walking slowly: neutral to everyone, sees the whole map, and fights only if it strikes first (the team it hits can hit back for 30 s). It can't build, train or capture.",
           "In games of three or more, a crown marks the clear leader (army and buildings) beside their name after the first five minutes.",
         ],
       },

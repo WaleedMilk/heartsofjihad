@@ -22,11 +22,24 @@ describe("ghost commander", () => {
     expect(w.ps[1]!.alive).toBe(false);
     expect(w.ps[1]!.ghost).toBe(true);
     expect(heroOf(w, 1)).toBeNull();
-    for (let i = 0; i < (COMMANDER.respawnBaseSec + 5) * SIM_HZ; i++) step(w, []);
+    for (let i = 0; i < (GHOST.respawnSec - 10) * SIM_HZ; i++) step(w, []);
+    expect(heroOf(w, 1)).toBeNull(); // still waiting: the ghost wait is five minutes
+    for (let i = 0; i < 15 * SIM_HZ; i++) step(w, []);
     const h = heroOf(w, 1)!;
     expect(h).not.toBeNull();
     expect(Math.hypot(h.x - w.map.w / 2, h.y - w.map.h / 2)).toBeLessThan(5);
     expect(w.ps[1]!.alive).toBe(false);
+  });
+  it("the ghost commander walks slower than a living one", () => {
+    const run = (ghost: boolean) => {
+      const w = testWorld(rows(60, 20), 2);
+      w.ps[0]!.ghost = ghost;
+      const u = spawnUnit(w, 0, "infantry", 5, 10); u.hero = "salahuddin";
+      step(w, [{ t: "move", owner: 0, ids: [u.id], x: 50, y: 10, formation: "line" }]);
+      for (let i = 0; i < 50; i++) step(w, []);
+      return u.x - 5;
+    };
+    expect(run(true)).toBeLessThan(run(false) * 0.8);
   });
   it("is neutral to everyone until it attacks, then hostile to the attacked team for 30 s", () => {
     const w = fallen();

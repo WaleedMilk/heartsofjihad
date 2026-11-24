@@ -126,7 +126,7 @@ export function damageUnit(w: World, u: Unit, dmg: number, attackerOwner: number
     }
     if (u.hero) {
       p.heroDeaths++;
-      p.heroRespawn = COMMANDER.respawnBaseSec + COMMANDER.respawnPerDeathSec * (p.heroDeaths - 1);
+      p.heroRespawn = p.ghost ? GHOST.respawnSec : COMMANDER.respawnBaseSec + COMMANDER.respawnPerDeathSec * (p.heroDeaths - 1);
       if (foe) { foe.gold += COMMANDER.killBountyGold; foe.stats.commanderKills++; }
       addMoment(w, "commanderKill", foe ? attackerOwner! : -1, u.owner, u.x, u.y);
     }

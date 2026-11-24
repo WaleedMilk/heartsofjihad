@@ -1,4 +1,4 @@
-import { COMMANDER, MATCH, RENOWN, SIM_HZ } from "../data/world";
+import { COMMANDER, GHOST, MATCH, RENOWN, SIM_HZ } from "../data/world";
 import type { World } from "../types";
 import { addEvent, destroyBuilding } from "./common";
 
@@ -11,7 +11,7 @@ export function eliminate(w: World, owner: number): void {
   if (p.commander && !w.regicide) {
     // the commander lives on as a ghost, back at the map centre after the usual respawn wait
     p.ghost = true;
-    if (p.heroRespawn <= 0) { p.heroRespawn = COMMANDER.respawnBaseSec + COMMANDER.respawnPerDeathSec * p.heroDeaths; p.heroDeaths++; }
+    if (p.heroRespawn <= 0) { p.heroRespawn = GHOST.respawnSec; p.heroDeaths++; }
   }
 }
 

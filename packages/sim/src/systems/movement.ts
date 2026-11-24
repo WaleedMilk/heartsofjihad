@@ -3,7 +3,7 @@ import { FORMATION_MODS } from "../data/combat";
 import { isMounted, speedClassOf } from "../data/units";
 import { HERO_FX, unitDef } from "../data/commanders";
 import { T } from "../data/terrain";
-import { MOVEMENT } from "../data/world";
+import { GHOST, MOVEMENT } from "../data/world";
 import { findPath, passable, tileMult, walkClear } from "../pathfinding";
 import type { Unit, World } from "../types";
 import { DT } from "./common";
@@ -154,7 +154,7 @@ function tryShift(w: World, u: Unit, dx: number, dy: number): void {
 
 /** Haste, slow and personal terrain passives. */
 function heroSpeed(w: World, u: Unit): number {
-  let k = 1;
+  let k = w.ps[u.owner]?.ghost && u.hero ? GHOST.speedMult : 1;
   if (u.hasteT > 0) k *= HERO_FX.gallop.speedMult;
   if (u.slowT > 0) k *= HERO_FX.kayi.speedMult;
   if (u.hero === "baybars" && w.map.road[Math.floor(u.y) * w.map.w + Math.floor(u.x)]) k *= HERO_FX.baybarsRoadMult;
