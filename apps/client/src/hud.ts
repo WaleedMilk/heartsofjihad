@@ -1,8 +1,8 @@
-import { ALL_COMMANDER_IDS, BUILDINGS, COMMANDERS, ECONOMY, FORMATIONS, KOTH, MAX_QUEUE, POINTS, UNITS, type BuildingKind, type UnitKind } from "@hoj/sim";
+import { ALL_COMMANDER_IDS, BUILDINGS, FLAG, COMMANDERS, ECONOMY, FORMATIONS, KOTH, MAX_QUEUE, POINTS, UNITS, type BuildingKind, type UnitKind } from "@hoj/sim";
 import { audio } from "./audio";
 import { keyLabel } from "./keys";
 import { BUILDING_LABEL, hexColor, KIND_LABEL, TEAM_COLORS, TILE } from "./config";
-import type { Game, UView } from "./game";
+import { isBraced, type Game, type UView } from "./game";
 import { icon } from "./icons";
 import type { UI } from "./ui";
 import { VERSION } from "./version";
@@ -285,9 +285,9 @@ export class Hud {
     if (sel.some((u) => u.kind !== "settler")) {
       out.push({ a: "attack", ic: "sword", label: "Attack", hk: keyLabel("attack"), on: ui.mode.t === "attack", title: `Attack-move: click an enemy, or the ground to fight whatever you meet (${keyLabel("attack")})` });
       out.push({ a: "stop", ic: "stop", label: "Stop", hk: keyLabel("stop"), title: `Stop (${keyLabel("stop")})` });
-      const diggers = sel.filter((u) => u.kind === "spearman" || u.kind === "shieldman");
+      const diggers = sel.filter((u) => (u.kind === "spearman" || u.kind === "shieldman") && !(u.flags & FLAG.inside));
       if (diggers.length) {
-        const down = diggers.some((u) => u.flags & 49152);
+        const down = diggers.every(isBraced);
         const shields = diggers.every((u) => u.kind === "shieldman");
         out.push({ a: "stance", ic: "stance", label: down ? "Stand down" : shields ? "Shield" : diggers.every((u) => u.kind === "spearman") ? "Brace" : "Dig in", hk: keyLabel("stance"), on: down, title: down ? `Stand down: takes a couple of seconds (${keyLabel("stance")})` : `Spearmen brace: a charge into them hurts the charger and they hit back. Shieldmen raise shields: arrows do nothing, but they cannot move or fight until you stand them down. Takes a couple of seconds (${keyLabel("stance")})` });
       }
@@ -319,13 +319,23 @@ export class Hud {
     if (b && this.game.isMine(b.owner) && b.flags & 2) {
       for (const k of BUILDINGS[b.kind].trains) {
         const d = UNITS[k];
-        const lack = gold < d.costGold || wood < d.costWood;
-        out.push({ a: "train", v: k, ic: k, label: KIND_LABEL[k], cost: `${d.costGold}g${d.costWood ? ` ${d.costWood}w` : ""}`, lack, dis: lack, title: `${KIND_LABEL[k]}: ${stats(k)}` });
+        const poor = gold < d.costGold || wood < d.costWood;
+        // the sim refuses silently at the unit limit (units plus everything queued) or with a full queue: say so and grey the tile out
+        let queued = 0;
+        for (const q of this.game.buildings.values()) if (this.game.isMine(q.owner)) queued += q.qLen;
+        const cap = this.game.unitCap(), pop = (this.game.pop[this.game.viewer * 2] ?? 0) + (this.game.pop[this.game.viewer * 2 + 1] ?? 0);
+        const full = b.qLen >= MAX_QUEUE, atCap = pop + queued >= cap;
+        const lack = poor || full || atCap;
+        const why = full ? "Queue full" : atCap ? `Unit limit reached (${cap}): hold more ground with flags` : "";
+        out.push({ a: "train", v: k, ic: k, label: KIND_LABEL[k], cost: full ? "full" : atCap ? "limit" : `${d.costGold}g${d.costWood ? ` ${d.costWood}w` : ""}`, lack, dis: lack, title: `${why ? why + ". " : ""}${KIND_LABEL[k]}: ${stats(k)}` });
       }
     }
     if (b && this.game.isMine(b.owner) && b.kind !== "citadel") out.push({ a: "demolish", ic: "trash", label: "Demolish", hk: "Del", title: "Demolish (refunds part of the cost)" });
     return out;
   }
+
+  /** True while a pointer is held down on the command card (the panel is not rebuilt meanwhile). */
+  pressing = false;
 
   private panel(): void {
     const g = this.game;
@@ -336,9 +346,9 @@ export class Hud {
     if (ui.panelSig === "") { this.sig = ""; ui.panelSig = "x"; }
     let sig = "";
     for (const u of sel) sig += `${u.id},${Math.ceil((u.hp / maxHp(u)) * 12)},${u.hero ? Math.ceil(u.cd) : 0};`;
-    sig += `|${b?.id}|${b?.qLen}|${b ? b.flags : 0}|${ui.mode.t}|${ui.mode.t === "build" ? ui.mode.kind : ""}|${ui.formation}|${Math.floor(gold / 10)}|${Math.floor(wood / 10)}`;
+    sig += `|${b?.id}|${b?.qLen}|${b ? b.flags : 0}|${ui.mode.t}|${ui.mode.t === "build" ? ui.mode.kind : ""}|${ui.formation}|${Math.floor(gold / 10)}|${Math.floor(wood / 10)}|${Math.floor(g.unitCap())}|${(g.pop[g.viewer * 2] ?? 0) + (g.pop[g.viewer * 2 + 1] ?? 0)}`;
     const el = $("panel");
-    if (sig !== this.sig) {
+    if (sig !== this.sig && !this.pressing) { // never rebuild the buttons under a pressed pointer, or the click is lost
       this.sig = sig;
       const own = b && g.isMine(b.owner) ? b : null;
       let selcol = "";

@@ -97,6 +97,19 @@ describe("room lobby", () => {
     expect(room.world!.flood.phase).toBe(3);
     expect(room.world!.storm.phase).toBe(3);
   });
+  it("a smaller map moves a player from a seat past its limit into an open seat instead of spectating", () => {
+    const { room, a, b } = mk();
+    room.message(a, { t: "config", map: "hattin", players: 4 });
+    const c = new Fake();
+    room.join(c, { t: "join", name: "Cara" }); // seat 2
+    room.disconnect(b);
+    room.message(a, { t: "seat", seat: 1, set: { kind: "open" } });
+    room.message(a, { t: "config", map: "alamut" }); // 2 players: Cara in seat 2 must take the open seat 1
+    expect(room.lobby.seats).toHaveLength(2);
+    expect(room.lobby.seats[1]!.name).toBe("Cara");
+    expect(c.last("welcome")!.seat).toBe(1);
+    expect(c.last("welcome")!.spectator).toBeUndefined();
+  });
   it("only the host configures the room; players edit their own seat", () => {
     const { room, a, b } = mk();
     room.message(b, { t: "config", map: "hattin", players: 4 });

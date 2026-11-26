@@ -156,4 +156,19 @@ describe("smart targeting", () => {
     run(w, secs(STANCE.enterSec) + 2, [{ t: "stance", owner: 1, ids: [sh.id], on: true }]);
     expect(acquire(w, ar)).toEqual({ k: "u", id: inf.id });
   });
+
+  it("one brace command puts a mixed group (some braced, some leaving, some free) into the same state together", () => {
+    const w = testWorld(rows(40, 20));
+    const us = [20.5, 22.5, 24.5, 26.5].map((x) => spawnUnit(w, 0, "spearman", x, 10.5));
+    const ids = us.map((u) => u.id);
+    run(w, secs(STANCE.enterSec) + 2, [{ t: "stance", owner: 0, ids: [ids[0]!, ids[1]!], on: true }]); // two braced
+    run(w, 2, [{ t: "stance", owner: 0, ids: [ids[1]!], on: false }]); // one of them leaving
+    run(w, 2, [{ t: "stance", owner: 0, ids, on: true }]); // brace all four
+    expect(us.map((u) => u.stance === 1 || u.stance === 2)).toEqual([true, true, true, true]);
+    run(w, secs(STANCE.enterSec) + 2);
+    expect(us.map((u) => u.stance)).toEqual([2, 2, 2, 2]);
+    run(w, 2, [{ t: "stance", owner: 0, ids, on: false }]);
+    run(w, secs(STANCE.exitSec) + 2);
+    expect(us.map((u) => u.stance)).toEqual([0, 0, 0, 0]);
+  });
 });

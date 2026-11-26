@@ -5,7 +5,7 @@ import { ICON, STAR } from "./menus/icons";
 import { mapPanel } from "./menus/mapPanel";
 import { paintThumbs } from "./menus/mapThumb";
 import { closeCommanderPicker, commanderChip, hcLabel, hcNext, openCommanderPicker, seg, teamHex, toggle } from "./menus/parts";
-import { TEAM_COLORS } from "./config";
+import { TEAM_COLORS, TEAM_NAMES } from "./config";
 
 export interface OnlineChoice { room: string; name: string }
 
@@ -25,6 +25,8 @@ export interface GameSetup {
   regicide?: boolean;
   koth?: boolean;
   handicaps?: number[];
+  /** team per player index (equal numbers are allies) */
+  teams?: number[];
   /** the guided first match */
   tutorial?: boolean;
 }
@@ -46,7 +48,7 @@ export function runSetup(initial: { map: string; players: number }): Promise<Gam
   const savedName = (() => { try { return localStorage.getItem("hoj-name") ?? ""; } catch { return ""; } })();
   const record = (() => { try { return { wins: 0, losses: 0, draws: 0, ...(JSON.parse(localStorage.getItem("hoj-record") ?? "{}") as object) }; } catch { return { wins: 0, losses: 0, draws: 0 }; } })();
   const el = document.getElementById("picker")!;
-  const st = { view: "title" as View, map: initial.map, players: initial.players, ...EVENT_DEFAULTS, regicide: false, koth: false, handicap: [0, 0, 0, 0, 0, 0], levels: ["normal", "normal", "normal", "normal", "normal", "normal"] as BotLevel[], hero: ["random", "random", "random", "random", "random", "random"] as string[] };
+  const st = { view: "title" as View, map: initial.map, players: initial.players, ...EVENT_DEFAULTS, regicide: false, koth: false, handicap: [0, 0, 0, 0, 0, 0], team: [0, 1, 2, 3, 4, 5], levels: ["normal", "normal", "normal", "normal", "normal", "normal"] as BotLevel[], hero: ["random", "random", "random", "random", "random", "random"] as string[] };
   const clamp = (): void => {
     const m = MAPS.find((x) => x.id === st.map) ?? MAPS[0]!;
     st.players = Math.min(m.maxPlayers, Math.max(m.minPlayers, st.players));
@@ -72,9 +74,10 @@ export function runSetup(initial: { map: string; players: number }): Promise<Gam
     const dot = `<i class="mn-dot" style="background:${teamHex(TEAM_COLORS[i % 6]!)}"></i>`;
     const chip = commanderChip(st.hero[i]!, `data-pick="${i}"`, true);
     const h = st.handicap[i]!;
+    const tm = `<button type="button" class="mn-team" data-tm="${i}" title="Team: players on the same team are allies (click to change)"><i class="mn-dot" style="background:${teamHex(TEAM_COLORS[st.team[i]! % 6]!)}"></i>${TEAM_NAMES[st.team[i]! % 6]}</button>`;
     const hc = `<button type="button" class="mn-btn mini hc${h ? " on" : ""}" data-hc="${i}" title="Handicap: speed of gathering, building and training (click to change)">${hcLabel(h)}</button>`;
-    if (i === 0) return `<div class="mn-seat">${dot}<div class="mn-sname"><b>You</b><small>Human</small></div><span class="mn-sgrow"></span>${hc}${chip}</div>`;
-    return `<div class="mn-seat">${dot}<div class="mn-sname"><b>AI ${i}</b><small>Computer</small></div>${seg(BOT_LEVELS.map((l) => [l, LEVEL_LABEL[l]]), st.levels[i]!, `data-level="${i}" title="${LEVEL_BLURB[st.levels[i]!]}"`)}${hc}${chip}</div>`;
+    if (i === 0) return `<div class="mn-seat">${dot}<div class="mn-sname"><b>You</b><small>Human</small></div><span class="mn-sgrow"></span>${tm}${hc}${chip}</div>`;
+    return `<div class="mn-seat">${dot}<div class="mn-sname"><b>AI ${i}</b><small>Computer</small></div>${seg(BOT_LEVELS.map((l) => [l, LEVEL_LABEL[l]]), st.levels[i]!, `data-level="${i}" title="${LEVEL_BLURB[st.levels[i]!]}"`)}${tm}${hc}${chip}</div>`;
   };
 
   const setup = (): string => {
@@ -111,6 +114,7 @@ export function runSetup(initial: { map: string; players: number }): Promise<Gam
       else if (d["settings"]) document.getElementById("gear")?.click();
       else if (d["map"]) { st.map = d["map"]; render(); }
       else if (d["count"]) { st.players = Number(d["v"]); render(); }
+      else if (d["tm"] !== undefined) { const i = Number(d["tm"]); st.team[i] = (st.team[i]! + 1) % 6; render(); }
       else if (d["hc"] !== undefined) { const i = Number(d["hc"]); st.handicap[i] = hcNext(st.handicap[i]!); render(); }
       else if (d["skip"]) { markTutorialDone(); render(); }
       else if (d["level"]) { st.levels[Number(d["level"])] = d["v"] as BotLevel; render(); }
@@ -135,7 +139,7 @@ export function runSetup(initial: { map: string; players: number }): Promise<Gam
           if (h === "random" || (st.regicide && h === "")) return pool.length ? pool.splice(Math.floor(Math.random() * pool.length), 1)[0]! : null;
           return h === "" ? null : h;
         });
-        finish({ map: st.map, players: st.players, levels: st.levels.slice(0, st.players), commanders, flood: st.flood, storm: st.storm, regicide: st.regicide, koth: st.koth, handicaps: st.handicap.slice(0, st.players) });
+        finish({ map: st.map, players: st.players, levels: st.levels.slice(0, st.players), commanders, flood: st.flood, storm: st.storm, regicide: st.regicide, koth: st.koth, handicaps: st.handicap.slice(0, st.players), teams: st.team.slice(0, st.players) });
       }
     };
     el.onchange = (e) => {

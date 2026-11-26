@@ -80,7 +80,7 @@ const BIG = 120;
 /** With 180° symmetry `start()` adds a start and its opposite; reorder so slots 0 and 2 face each other across the water (2 players), and 1 and 3 do too. */
 const faceOff = (m: GameMap): GameMap => ({ ...m, starts: [m.starts[0]!, m.starts[2]!, m.starts[1]!, m.starts[3]!] });
 
-/** Baghdad: the Round City ringed by a wall with four gates, the Tigris cutting through it with just two fords; built for burning bridges. 2-4 players, two to a bank. */
+/** Baghdad: the Round City ringed by a wall with four gates, the Tigris cutting through it with a single ford at the centre; built for burning bridges. 2-4 players, two to a bank. */
 export function baghdad(seed: number, players: number): GameMap {
   const b = new MapBuilder(BIG, T.STEPPE, seed, 2);
   b.scatter(T.DUNES, (c) => c === T.STEPPE, 0.56, 0.08, 1);
@@ -89,7 +89,7 @@ export function baghdad(seed: number, players: number): GameMap {
   b.plateau(71, 71, 2.5, 2.5, [5 * pi / 4], 8); // four bastions on the wall's corners, each climbable from inside
   b.plateau(49, 71, 2.5, 2.5, [-pi / 4], 9);
   b.path([[0, 46], [22, 48], [40, 55], [60, 60]], 6, T.WATER); // the Tigris runs the whole width of the map...
-  b.disc(16, 47, 3.2, T.FORD); // ...and there are only two ways across on foot: this ford and its opposite number
+  b.disc(60, 60, 3.2, T.FORD); // ...and there is only one way across on foot: the ford at the very centre, inside the Round City
   b.start(20, 16);
   b.clear(20, 16, 7);
   b.start(100, 30);
@@ -108,7 +108,7 @@ export function baghdad(seed: number, players: number): GameMap {
   b.point("ruins", 26, 40);
   b.point("ruinTower", 46, 24);
   b.point("oasis", 72, 26);
-  // no centre prize here: clearing a patch for it cut a land bridge across the Tigris, and the river is meant to be crossed only at the two fords
+  // no centre prize here: the river is crossed only at the central ford, and a prize clearing could add a second land bridge
   return pickStarts(faceOff(b.build()), players);
 }
 

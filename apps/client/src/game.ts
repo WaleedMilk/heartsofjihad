@@ -16,6 +16,9 @@ import { dirFor, loadToon, type Anim, type Dir, type Toon, type ToonUnit } from 
 import { drawPointArt, drawPointGround } from "./pointsRender";
 import { bakeTerrain, type MapTheme, ELEV_PX, elevationAt, PX, raisedGrid } from "./terrainRender";
 
+/** Bracing up or braced (a spearman or shieldman that is digging in or dug in): the state the Brace button toggles. */
+export const isBraced = (u: { flags: number }): boolean => (u.flags & (FLAG.dugIn | FLAG.digging)) !== 0;
+
 export interface UView {
   id: number; owner: number; kind: UnitKind;
   px: number; py: number; cx: number; cy: number;
@@ -1037,12 +1040,12 @@ export class Game {
       v.node.zIndex = p.y * TILE;
       const moving = (v.flags & FLAG.moving) !== 0;
       const art = this.unitArt(v.kind, v.hero);
-      const anim: Anim = v.ghostUntil ? "idle" : v.flags & (FLAG.dugIn | FLAG.digging) ? "stance" : v.flags & FLAG.attacking ? "attack" : moving ? "walk" : v.flags & FLAG.working ? "attack" : "idle";
+      const anim: Anim = v.ghostUntil ? "idle" : v.flags & (FLAG.dugIn | FLAG.digging | FLAG.leaving) ? "stance" : v.flags & FLAG.attacking ? "attack" : moving ? "walk" : v.flags & FLAG.working ? "attack" : "idle";
       const { dir, flip } = dirFor(v.facing, art.diag);
       const list = art.frames[v.owner % art.frames.length]![dir][anim];
       // dug-in: frame 0 while settling or standing down, then the held frames breathe
       const fi = anim === "stance" && list.length > 1
-        ? (v.flags & FLAG.digging ? 0 : 1 + (Math.floor(((now - v.animT0) / 1000) * art.fps[anim]) % (list.length - 1)))
+        ? (v.flags & (FLAG.digging | FLAG.leaving) ? 0 : 1 + (Math.floor(((now - v.animT0) / 1000) * art.fps[anim]) % (list.length - 1)))
         : ((Math.floor(((now - v.animT0) / 1000) * art.fps[anim]) % list.length) + list.length) % list.length;
       v.body.texture = list[fi]!;
       const big = v.hero ? SPRITE_SCALE * 1.3 : SPRITE_SCALE;
@@ -1050,7 +1053,7 @@ export class Game {
       const stunned = (v.flags & FLAG.stunned) !== 0;
       v.node.alpha = v.ghostUntil ? 0.35 : v.flags & FLAG.ghost ? 0.4 : (v.flags & FLAG.ambush) && !this.isMine(v.owner) ? 0.75 : 1;
       v.body.tint = now < v.flashUntil ? 0xffd6c8 : stunned ? 0x9fb4ff : v.flags & FLAG.slowed ? 0x8fd0ff : 0xffffff;
-      if (v.flags & 49152) this.drawDugIn(ov, v, x, y, now);
+      if (v.flags & (FLAG.dugIn | FLAG.digging | FLAG.leaving)) this.drawDugIn(ov, v, x, y, now);
       if (this.selected.has(v.id)) {
         const tc = TEAM_COLORS[v.owner % TEAM_COLORS.length]!;
         ov.ellipse(x, y + 3, 13.5, 7).stroke({ width: 4.5, color: 0x000000, alpha: 0.45 });
@@ -1195,20 +1198,29 @@ export class Game {
     // fire on tiles
     const { w } = this.map;
     const sw = this.app.screen.width, sh = this.app.screen.height;
+    // every flame is ~20 vector shapes redrawn every frame, so a big blaze (hundreds of tiles) dragged the frame rate: draw the on-screen
+    // fires in full detail only while there are few, then thin them (fewer tongues, smoke on some tiles) so the cost stays flat
+    const seen: number[] = [];
     for (const i of this.fireTiles) {
+      const cx = ((i % w) + 0.5) * TILE, cy = (((i / w) | 0) + 0.7) * TILE;
+      const sp = this.camera.toScreen(cx, cy); // off-screen fire is not drawn
+      if (sp.x < -90 || sp.y < -140 || sp.x > sw + 90 || sp.y > sh + 90) continue;
+      seen.push(i);
+    }
+    const tongues = seen.length <= 30 ? 3 : seen.length <= 80 ? 2 : 1;
+    const smokeEvery = seen.length <= 40 ? 1 : seen.length <= 120 ? 2 : 4;
+    for (const i of seen) {
       const tx = i % w, ty = (i / w) | 0;
       const code = this.tiles[i]!;
       const cx = (tx + 0.5) * TILE, cy = (ty + 0.7) * TILE;
-      const sp = this.camera.toScreen(cx, cy); // off-screen fire is not drawn
-      if (sp.x < -90 || sp.y < -140 || sp.x > sw + 90 || sp.y > sh + 90) continue;
       if (code === T.SMOLDER) {
         for (let k = 0; k < 3; k++) {
           const ph = ((now / 1400 + hash01(i, k)) % 1);
           fireG.circle(cx + (hash01(i, k + 5) - 0.5) * 16 + Math.sin(ph * 6) * 3 + this.wind[0] * ph * 22, cy - ph * 34 + this.wind[1] * ph * 8, 4 + ph * 6).fill({ color: 0x6a6460, alpha: 0.5 * (1 - ph) });
         }
       } else {
-        for (let k = 0; k < 3; k++) this.flame(cx + (hash01(i, k) - 0.5) * 20, cy - 4 - k * 2, now, i * 3 + k, 1);
-        this.effects.smoke(fireG, cx, cy - 20, now, i, this.wind);
+        for (let k = 0; k < tongues; k++) this.flame(cx + (hash01(i, k) - 0.5) * 20, cy - 4 - k * 2, now, i * 3 + k, tongues === 1 ? 1.25 : 1);
+        if (i % smokeEvery === 0) this.effects.smoke(fireG, cx, cy - 20, now, i, this.wind);
       }
     }
     this.effects.draw(fireG, now);

@@ -79,7 +79,7 @@ Launch list (decided with the user, 7 maps):
   - **Dock** (settlers build it on the shore, wood cost) trains **Transport Boats**: carry about 8 land units, slow, weak against archers and towers, can be burnt or sunk. Land units board by moving to a boat at the shore and unload at another shore. There is no navy beyond transports.
 - **Cairo:** the **Great Pyramid** is a neutral fortress anyone can capture by occupying it. The holder can **garrison about 10 units** inside (protected, slowly healing), gets **arrow fire from the top with the high-ground bonus**, and loses it if the garrison is wiped out. A fight for the middle of the map.
 - **Merv and Raqqa (3 players only):** 96x96 maps with 3-fold fairness (every tile is folded into one 60-degree wedge). Merv: an open Silk Road plain with ridges, groves and a Diwan in the middle. Raqqa: three rivers meet at a central plaza (Diwan), each wedge has a stronghold hill with one ramp, one ford per river.
-- **Baghdad (Round City):** 120x120, 2-4 players (two to a bank). A circular walled city on the Tigris with just **two fords** (opposite each other) and no crossing in the middle; everything else is built bridges, made for burning. No centre prize.
+- **Baghdad (Round City):** 120x120, 2-4 players (two to a bank). A circular walled city on the Tigris with a single **ford at the very centre** as the only natural crossing; everything else is built bridges, made for burning. No centre prize.
 - **Hattin:** dry hills and scrub; fire tactics and ambushes; water is the prize.
 - **Alamut:** a mountain fortress with cliffs and one or two ramps; cavalry is weak here.
 - **Granada / Alhambra:** hills, olive groves and terraced plateaus.

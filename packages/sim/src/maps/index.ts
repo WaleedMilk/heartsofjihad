@@ -29,7 +29,7 @@ export const MAPS: readonly MapDef[] = [
   { id: "granada", name: "Granada", blurb: "Olive groves, terraced plateaus and a hill fort in the middle.", minPlayers: 2, maxPlayers: 4, build: granada },
   { id: "cairo", name: "Cairo", blurb: "Dunes and palm oases around the Great Pyramid: capture it, garrison it, hold the middle.", minPlayers: 2, maxPlayers: 4, build: cairo },
   { id: "constantinople", name: "Constantinople", blurb: "A wide strait splits the city: land armies cannot cross, so build docks and ferry them. Room for two to a shore.", minPlayers: 2, maxPlayers: 4, naval: true, build: constantinople },
-  { id: "baghdad", name: "Baghdad", blurb: "The Round City on the Tigris: two fords, four gates and bridges made for burning. Two to a bank.", minPlayers: 2, maxPlayers: 4, build: baghdad },
+  { id: "baghdad", name: "Baghdad", blurb: "The Round City on the Tigris: one central ford, four gates and bridges made for burning. Two to a bank.", minPlayers: 2, maxPlayers: 4, build: baghdad },
   { id: "merv", name: "Merv", blurb: "Three caravan camps on open Silk Road grass, ridges and groves between them, and a Diwan in the middle. Built for three.", minPlayers: 3, maxPlayers: 3, build: merv },
   { id: "raqqa", name: "Raqqa", blurb: "Three rivers meet in the middle and split the land into three green wedges; stronghold hills and narrow fords decide who crosses. Built for three.", minPlayers: 3, maxPlayers: 3, build: raqqa },
 ];

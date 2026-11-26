@@ -1,4 +1,4 @@
-import type { Game } from "./game";
+import { type Game } from "./game";
 import type { UI } from "./ui";
 interface Alert {
     id: number;
@@ -44,6 +44,8 @@ export declare class Hud {
     frame(now: number): void;
     private slow;
     private tiles;
+    /** True while a pointer is held down on the command card (the panel is not rebuilt meanwhile). */
+    pressing: boolean;
     private panel;
     onClick(el: HTMLElement, e: MouseEvent): void;
     private hover;

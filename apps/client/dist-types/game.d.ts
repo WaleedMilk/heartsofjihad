@@ -4,6 +4,10 @@ import { Application, Container, Graphics, Sprite, Text } from "pixi.js";
 import { Camera } from "./camera";
 import { Effects } from "./fx";
 import { type MapTheme } from "./terrainRender";
+/** Bracing up or braced (a spearman or shieldman that is digging in or dug in): the state the Brace button toggles. */
+export declare const isBraced: (u: {
+    flags: number;
+}) => boolean;
 export interface UView {
     id: number;
     owner: number;

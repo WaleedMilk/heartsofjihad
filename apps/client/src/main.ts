@@ -43,7 +43,7 @@ const game = new Game(app);
 // `?room=CODE` joins an online room straight away; otherwise the setup menu offers offline play or an online room
 let online: { room: string; name: string } | null = null;
 let tutorial = params.get("tutorial") === "1";
-let offline: { commanders: Array<string | null>; levels: BotLevel[]; flood: boolean; storm: boolean; regicide?: boolean; koth?: boolean; handicaps?: number[] } | null = null;
+let offline: { commanders: Array<string | null>; levels: BotLevel[]; flood: boolean; storm: boolean; regicide?: boolean; koth?: boolean; handicaps?: number[]; teams?: number[] } | null = null;
 /** `?flood=0` / `?storm=0` switch the map events off for quick-start games */
 const URL_FLOOD = params.get("flood") !== "0", URL_STORM = params.get("storm") !== "0";
 const pre = params.get("hero");
@@ -68,7 +68,7 @@ if (roomParam) {
 } else {
   const setup = await runSetup({ map: MAP_ID, players: PLAYERS });
   if (setup.online) online = setup.online;
-  else { MAP_ID = setup.map; PLAYERS = setup.players; tutorial = setup.tutorial === true; offline = { commanders: setup.commanders, levels: setup.levels, flood: setup.flood, storm: setup.storm, regicide: setup.regicide, koth: setup.koth, handicaps: setup.handicaps }; }
+  else { MAP_ID = setup.map; PLAYERS = setup.players; tutorial = setup.tutorial === true; offline = { commanders: setup.commanders, levels: setup.levels, flood: setup.flood, storm: setup.storm, regicide: setup.regicide, koth: setup.koth, handicaps: setup.handicaps, teams: setup.teams }; }
 }
 
 if (offline) await game.loadAssets(PLAYERS, offline.commanders);
@@ -79,6 +79,9 @@ const ui = new UI(game, (m) => send(m), app, { sandbox: SANDBOX, online: isOnlin
 const screenLayer = new Graphics();
 app.stage.addChild(screenLayer);
 ui.attachScreenLayer(screenLayer);
+for (const id of ["panel", "selbar"]) document.getElementById(id)!.addEventListener("pointerdown", () => { ui.hud.pressing = true; });
+addEventListener("pointerup", () => { setTimeout(() => { ui.hud.pressing = false; }, 0); });
+addEventListener("pointercancel", () => { ui.hud.pressing = false; });
 for (const id of ["panel", "selbar"]) document.getElementById(id)!.addEventListener("click", (e) => { const el = (e.target as HTMLElement).closest("button"); if (el) ui.hud.onClick(el as HTMLElement, e as MouseEvent); });
 let themeMap = MAP_ID;
 const startView = (map: MapData, players: number, teams: number[], seat: number, roads: number[] = [], explored?: string, sources: number[] = []): void => {
@@ -152,7 +155,7 @@ if (online) {
     else if (ready) game.applySnap(m);
   };
   const bots = params.get("bots") === "0" || SANDBOX ? [] : Array.from({ length: PLAYERS - 1 }, (_, i) => i + 1);
-  send({ t: "init", seed: SEED, players: PLAYERS, map: MAP_ID, sandbox: SANDBOX, bots, speed: SPEED, commanders: offline.commanders, levels: offline.levels, flood: offline.flood, storm: offline.storm, regicide: offline.regicide, koth: offline.koth, handicaps: offline.handicaps });
+  send({ t: "init", seed: SEED, players: PLAYERS, map: MAP_ID, sandbox: SANDBOX, bots, speed: SPEED, commanders: offline.commanders, levels: offline.levels, flood: offline.flood, storm: offline.storm, regicide: offline.regicide, koth: offline.koth, handicaps: offline.handicaps, teams: offline.teams });
 }
 
 const tut = tutorial ? initTutorial(game) : null;

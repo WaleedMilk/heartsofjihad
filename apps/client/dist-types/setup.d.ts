@@ -19,6 +19,8 @@ export interface GameSetup {
     regicide?: boolean;
     koth?: boolean;
     handicaps?: number[];
+    /** team per player index (equal numbers are allies) */
+    teams?: number[];
     /** the guided first match */
     tutorial?: boolean;
 }

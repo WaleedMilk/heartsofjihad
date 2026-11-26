@@ -239,7 +239,8 @@
   #picker { overflow: auto; }
   .mn-screen { padding: 10px 12px 14px; }
   .mn-body { grid-template-columns: 1fr; grid-auto-rows: auto; }
-  .mn-preview { min-height: 190px; } .mn-seats { overflow: visible; }
+  .mn-preview { min-height: 190px; } .mn-seats { overflow: visible; flex: none; min-height: auto; }
+  .mn-side { flex: none; min-height: auto; overflow: visible; }
   .mn-seat { flex-wrap: wrap; }
   .mn-head { grid-template-columns: auto 1fr; } .mn-head > :last-child:empty { display: none; }
 }

@@ -238,6 +238,7 @@ export class Room {
         if (typeof msg.regicide === "boolean") this.lobby.regicide = msg.regicide;
         if (typeof msg.koth === "boolean") this.lobby.koth = msg.koth;
         const def = getMapDef(this.lobby.map);
+        this.packSeats(Math.min(def.maxPlayers, MAX_SEATS));
         const want = msg.players ?? this.lobby.seats.length;
         const humans = Math.max(...this.lobby.seats.map((s, i) => (s.kind === "human" ? i + 1 : 0)), 1);
         // seats with people in them are never removed by a map change: extra people simply spectate once the match starts
@@ -363,6 +364,19 @@ export class Room {
     if (li !== undefined) this.leftAt.set(j, li);
     this.lobby.hostSeat = flip(this.lobby.hostSeat);
     if (this.ownerSeat !== null) this.ownerSeat = flip(this.ownerSeat);
+  }
+
+  /** A smaller map: players and AIs in seats past its limit move into open seats inside it, so a stray open seat never leaves someone spectating. */
+  private packSeats(limit: number): void {
+    const seats = this.lobby.seats;
+    for (let i = limit; i < seats.length; i++) {
+      if (seats[i]!.kind === "open") continue;
+      const j = seats.findIndex((s, k) => k < limit && s.kind === "open");
+      if (j < 0) break;
+      const conn = this.seatConn.get(i);
+      this.swapSeats(i, j);
+      if (conn) conn.send({ t: "welcome", seat: j, token: this.tokenOf.get(j) ?? "" }); // tell the player which seat is theirs now
+    }
   }
 
   /** The map holds fewer players than are in the lobby: the lowest seats play (the host always does), the rest watch. */

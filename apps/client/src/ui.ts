@@ -1,14 +1,13 @@
 import { actionFor, keyFor } from "./keys";
 import {
-  ALL_COMMANDER_IDS, COMMANDERS, POINT_FLOATS, anchorFor, FORMATIONS, T, type BuildingKind, type Command, type FormationKind, type UnitKind,
-} from "@hoj/sim";
+  ALL_COMMANDER_IDS, COMMANDERS, POINT_FLOATS, anchorFor, FORMATIONS, T, type BuildingKind, type Command, type FormationKind, type UnitKind, FLAG } from "@hoj/sim";
 import type { SimIn } from "@hoj/protocol";
 import type { Application, Graphics } from "pixi.js";
 import { hexColor, TEAM_COLORS, TILE, TILE_COLOR } from "./config";
 import { audio } from "./audio";
 import { Hud } from "./hud";
 import { createEndScreen, type EndScreen } from "./endscreen";
-import type { Game } from "./game";
+import { isBraced, type Game } from "./game";
 
 type Mode = { t: "none" } | { t: "build"; kind: BuildingKind } | { t: "road"; tiles: Set<number>; painting: boolean } | { t: "torch" } | { t: "ability" } | { t: "attack" };
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
@@ -194,9 +193,9 @@ export class UI {
 
   /** B: dig the selected spearmen / shieldmen in, or stand them down if any are dug in. */
   toggleStance(): void {
-    const ds = this.game.selectedUnits().filter((u) => u.kind === "spearman" || u.kind === "shieldman");
+    const ds = this.game.selectedUnits().filter((u) => (u.kind === "spearman" || u.kind === "shieldman") && !(u.flags & FLAG.inside));
     if (!ds.length) return;
-    const on = !ds.some((u) => u.flags & 49152);
+    const on = !ds.every(isBraced); // stand down only when every one is braced; any mix braces them all, so the group moves in unison
     this.cmd({ t: "stance", owner: this.me(), ids: ds.map((u) => u.id), on });
     this.panelSig = "";
   }

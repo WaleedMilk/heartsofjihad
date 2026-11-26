@@ -6,6 +6,7 @@ import { isForest, T } from "./data/terrain";
 import { isMounted, UNIT_KINDS, type UnitKind } from "./data/units";
 import { HANDICAP, SANDBOX_SPAWN } from "./data/world";
 import { DEFAULT_MAP_ID, getMapDef } from "./maps";
+import { seatTeams } from "./maps/teamstarts";
 import { nearestPassable } from "./pathfinding";
 import { Rng } from "./rng";
 import { stepStance } from "./systems/stance";
@@ -58,9 +59,10 @@ export function createWorld(seed: number, players: number, mapId: string = DEFAU
 }
 
 /** Build a world around an existing map (used by createWorld and by tests with hand-made maps). */
-export function worldFromMap(map: GameMap, seed: number, players: number, opts: WorldOptions = {}): World {
-  const n = map.w * map.h;
+export function worldFromMap(source: GameMap, seed: number, players: number, opts: WorldOptions = {}): World {
   const teams = opts.teams ?? Array.from({ length: players }, (_, i) => i);
+  const map = seatTeams(source, teams); // teammates start side by side
+  const n = map.w * map.h;
   const teamCount = Math.max(...teams) + 1;
   const rng = new Rng(seed ^ 0x9e3779b9);
   const world: World = {
@@ -244,7 +246,7 @@ export const UNIT_FLOATS = 12;
 export const POINT_FLOATS = 9;
 /** per building: id, owner, kind, x, y, hp, built/progress, queue length, head progress, flags, aimX, aimY, queued kinds packed base 10 (kind index + 1 per slot) */
 export const BUILDING_FLOATS = 13;
-export const FLAG = { moving: 1, attacking: 2, burning: 4, stunned: 8, charging: 16, ambush: 32, working: 64, carryWood: 128, carryGold: 256, ghost: 512, slowed: 1024, hasted: 2048, inside: 4096, healing: 8192, dugIn: 16384, digging: 32768, rank: 65536 } as const;
+export const FLAG = { moving: 1, attacking: 2, burning: 4, stunned: 8, charging: 16, ambush: 32, working: 64, carryWood: 128, carryGold: 256, ghost: 512, slowed: 1024, hasted: 2048, inside: 4096, healing: 8192, dugIn: 16384, digging: 32768, rank: 65536, leaving: 524288 } as const;
 export const BFLAG = { burning: 1, built: 2, attacking: 4 } as const;
 
 export interface Snapshot {
@@ -302,7 +304,7 @@ export function snapshotFor(w: World, viewer: number, clear = true): Snapshot {
     if (u.order.t === "build" || u.order.t === "chop" || u.order.t === "mine" || u.order.t === "torch" || u.order.t === "road") f |= FLAG.working;
     if (u.inside) f |= FLAG.inside;
     if (u.healT > 0) f |= FLAG.healing;
-    if (u.stance === 2) f |= FLAG.dugIn; else if (u.stance) f |= FLAG.digging;
+    if (u.stance === 2) f |= FLAG.dugIn; else if (u.stance === 1) f |= FLAG.digging; else if (u.stance === 3) f |= FLAG.leaving; // digging = bracing up, leaving = standing down
     f |= rankOf(u) * FLAG.rank; // rank 0..4 in bits 16-18
     if (u.ghostT > 0) f |= FLAG.ghost;
     if (u.slowT > 0) f |= FLAG.slowed;

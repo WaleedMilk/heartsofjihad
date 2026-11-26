@@ -2,7 +2,7 @@ import { type BuildingKind, type Command, type FormationKind } from "@hoj/sim";
 import type { SimIn } from "@hoj/protocol";
 import type { Application, Graphics } from "pixi.js";
 import { Hud } from "./hud";
-import type { Game } from "./game";
+import { type Game } from "./game";
 type Mode = {
     t: "none";
 } | {

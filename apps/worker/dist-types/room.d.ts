@@ -83,6 +83,8 @@ export declare class Room {
     private mapData;
     /** Swap two seats wholesale, with everything that points at them (sockets, tokens, host role). */
     private swapSeats;
+    /** A smaller map: players and AIs in seats past its limit move into open seats inside it, so a stray open seat never leaves someone spectating. */
+    private packSeats;
     /** The map holds fewer players than are in the lobby: the lowest seats play (the host always does), the rest watch. */
     private demoteOverflow;
     startGame(): void;
