@@ -21,6 +21,8 @@ export interface GameSetup {
   /** map events */
   flood: boolean;
   storm: boolean;
+  /** false = nothing can be set alight */
+  fire?: boolean;
   /** Regicide mutator, and per-seat speed handicap in percent */
   regicide?: boolean;
   koth?: boolean;
@@ -88,7 +90,7 @@ export function runSetup(initial: { map: string; players: number }): Promise<Gam
         <section class="mn-panel mn-side">
           <div class="mn-row"><span class="mn-lbl">Players</span>${counts.length > 1 ? seg(counts.map((n) => [String(n), String(n)]), String(st.players), 'data-count="1"') : `<span class="mn-fixed">${counts[0]} (fixed)</span>`}</div>
           <div class="mn-seats">${Array.from({ length: st.players }, (_, i) => seatRow(i)).join("")}</div>
-          <div class="mn-rules"><span class="mn-lbl">Map events</span><div class="mn-togs">${toggle('data-ev="flood"', st.flood, "River flood", "Fords drown after minute 8")}${toggle('data-ev="storm"', st.storm, "Sandstorm", "A dust front blinds what it crosses")}</div>
+          <div class="mn-rules"><span class="mn-lbl">Map events</span><div class="mn-togs">${toggle('data-ev="flood"', st.flood, "River flood", "Fords drown after minute 8")}${toggle('data-ev="storm"', st.storm, "Sandstorm", "A dust front blinds what it crosses")}${toggle('data-ev="fire"', st.fire, "Fire", "Torches, burning bridges and wildfire")}</div>
             <span class="mn-lbl">Mutator</span><div class="mn-togs">${toggle('data-ev="regicide"', st.regicide, "Regicide", "Lose your commander, lose the game (everyone gets one)")}${toggle('data-ev="koth"', st.koth, "King of the Hill", "Hold the centre prize or the Great Pyramid for 3 minutes in total to win (needs a map with one)")}</div></div>
         </section></div>
       <footer class="mn-foot"><span class="mn-hint">${st.players} player${st.players === 1 ? "" : "s"} on ${m.name}</span><button type="button" class="mn-btn primary big" data-start="1">${ICON.play}<span>Start game</span></button></footer></div>`;
@@ -139,12 +141,12 @@ export function runSetup(initial: { map: string; players: number }): Promise<Gam
           if (h === "random" || (st.regicide && h === "")) return pool.length ? pool.splice(Math.floor(Math.random() * pool.length), 1)[0]! : null;
           return h === "" ? null : h;
         });
-        finish({ map: st.map, players: st.players, levels: st.levels.slice(0, st.players), commanders, flood: st.flood, storm: st.storm, regicide: st.regicide, koth: st.koth, handicaps: st.handicap.slice(0, st.players), teams: st.team.slice(0, st.players) });
+        finish({ map: st.map, players: st.players, levels: st.levels.slice(0, st.players), commanders, flood: st.flood, storm: st.storm, fire: st.fire, regicide: st.regicide, koth: st.koth, handicaps: st.handicap.slice(0, st.players), teams: st.team.slice(0, st.players) });
       }
     };
     el.onchange = (e) => {
       const s = e.target as HTMLInputElement;
-      if (s.dataset["ev"] === "flood" || s.dataset["ev"] === "storm" || s.dataset["ev"] === "regicide" || s.dataset["ev"] === "koth") st[s.dataset["ev"]] = s.checked;
+      if (s.dataset["ev"] === "flood" || s.dataset["ev"] === "storm" || s.dataset["ev"] === "fire" || s.dataset["ev"] === "regicide" || s.dataset["ev"] === "koth") st[s.dataset["ev"]] = s.checked;
     };
     el.oninput = (e) => {
       const s = e.target as HTMLInputElement;

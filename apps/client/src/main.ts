@@ -43,9 +43,9 @@ const game = new Game(app);
 // `?room=CODE` joins an online room straight away; otherwise the setup menu offers offline play or an online room
 let online: { room: string; name: string } | null = null;
 let tutorial = params.get("tutorial") === "1";
-let offline: { commanders: Array<string | null>; levels: BotLevel[]; flood: boolean; storm: boolean; regicide?: boolean; koth?: boolean; handicaps?: number[]; teams?: number[] } | null = null;
+let offline: { commanders: Array<string | null>; levels: BotLevel[]; flood: boolean; storm: boolean; fire?: boolean; regicide?: boolean; koth?: boolean; handicaps?: number[]; teams?: number[] } | null = null;
 /** `?flood=0` / `?storm=0` switch the map events off for quick-start games */
-const URL_FLOOD = params.get("flood") !== "0", URL_STORM = params.get("storm") !== "0";
+const URL_FLOOD = params.get("flood") !== "0", URL_STORM = params.get("storm") !== "0", URL_FIRE = params.get("fire") !== "0";
 const pre = params.get("hero");
 const roomParam = params.get("room");
 if (roomParam) {
@@ -63,12 +63,12 @@ if (roomParam) {
   offline = {
     commanders: Array.from({ length: PLAYERS }, (_, i) => (i === 0 ? mine : SANDBOX || pre === "none" ? null : pool.splice(Math.floor(Math.random() * pool.length), 1)[0] ?? null)),
     levels: Array.from({ length: PLAYERS }, () => (params.get("ai") as BotLevel | null) ?? "normal"),
-    flood: URL_FLOOD, storm: URL_STORM,
+    flood: URL_FLOOD, storm: URL_STORM, fire: URL_FIRE,
   };
 } else {
   const setup = await runSetup({ map: MAP_ID, players: PLAYERS });
   if (setup.online) online = setup.online;
-  else { MAP_ID = setup.map; PLAYERS = setup.players; tutorial = setup.tutorial === true; offline = { commanders: setup.commanders, levels: setup.levels, flood: setup.flood, storm: setup.storm, regicide: setup.regicide, koth: setup.koth, handicaps: setup.handicaps, teams: setup.teams }; }
+  else { MAP_ID = setup.map; PLAYERS = setup.players; tutorial = setup.tutorial === true; offline = { commanders: setup.commanders, levels: setup.levels, flood: setup.flood, storm: setup.storm, fire: setup.fire, regicide: setup.regicide, koth: setup.koth, handicaps: setup.handicaps, teams: setup.teams }; }
 }
 
 if (offline) await game.loadAssets(PLAYERS, offline.commanders);
@@ -82,7 +82,7 @@ ui.attachScreenLayer(screenLayer);
 for (const id of ["panel", "selbar"]) document.getElementById(id)!.addEventListener("pointerdown", () => { ui.hud.pressing = true; });
 addEventListener("pointerup", () => { setTimeout(() => { ui.hud.pressing = false; }, 0); });
 addEventListener("pointercancel", () => { ui.hud.pressing = false; });
-for (const id of ["panel", "selbar"]) document.getElementById(id)!.addEventListener("click", (e) => { const el = (e.target as HTMLElement).closest("button"); if (el) ui.hud.onClick(el as HTMLElement, e as MouseEvent); });
+for (const id of ["panel", "selbar", "players", "hero"]) document.getElementById(id)!.addEventListener("click", (e) => { const el = (e.target as HTMLElement).closest("button"); if (el) ui.hud.onClick(el as HTMLElement, e as MouseEvent); });
 let themeMap = MAP_ID;
 const startView = (map: MapData, players: number, teams: number[], seat: number, roads: number[] = [], explored?: string, sources: number[] = []): void => {
   game.rememberSources(sources);
@@ -126,7 +126,7 @@ if (online) {
         if (m.lobby.phase === "lobby") { if (ready) location.reload(); else renderLobby(picker, m.lobby, mySeat, netSend); } // a rematch: reload into the fresh lobby
         else if (m.lobby.phase === "ended" && !ready) { picker.style.display = "flex"; picker.innerHTML = `<h2>The match just ended</h2><p>Waiting for a rematch…</p>`; }
       }
-      else if (m.t === "ready") { picker.style.display = "none"; setTimeout(showEnd, 0); if (ready) startView(fromWireMap(m.map), m.players, m.teams, m.seat, m.roads, m.explored, m.sources); else void game.loadAssets(m.players, "all").then(() => startView(fromWireMap(m.map), m.players, m.teams, m.seat, m.roads, m.explored, m.sources)); }
+      else if (m.t === "ready") { game.fireOn = m.fire !== false; picker.style.display = "none"; setTimeout(showEnd, 0); if (ready) startView(fromWireMap(m.map), m.players, m.teams, m.seat, m.roads, m.explored, m.sources); else void game.loadAssets(m.players, "all").then(() => startView(fromWireMap(m.map), m.players, m.teams, m.seat, m.roads, m.explored, m.sources)); }
       else if (m.t === "explored") { if (ready) game.mergeExplored(m.seat, m.bits); }
       else if (m.t === "error") { picker.style.display = "flex"; picker.innerHTML = `<h2>${m.message}</h2><a href="${location.pathname}" class="card start">Back to menu</a>`; net.close(); }
     },
@@ -151,11 +151,11 @@ if (online) {
   send = (m) => worker.postMessage(m);
   worker.onmessage = (ev: MessageEvent<SimOut>) => {
     const m = ev.data;
-    if (m.t === "ready") { game.names = Array.from({ length: m.players }, (_, i) => (i === 0 ? "You" : `AI ${i}`)); startView(m.map, m.players, m.teams, 0); }
+    if (m.t === "ready") { game.fireOn = m.fire !== false; game.names = Array.from({ length: m.players }, (_, i) => (i === 0 ? "You" : `AI ${i}`)); startView(m.map, m.players, m.teams, 0); }
     else if (ready) game.applySnap(m);
   };
   const bots = params.get("bots") === "0" || SANDBOX ? [] : Array.from({ length: PLAYERS - 1 }, (_, i) => i + 1);
-  send({ t: "init", seed: SEED, players: PLAYERS, map: MAP_ID, sandbox: SANDBOX, bots, speed: SPEED, commanders: offline.commanders, levels: offline.levels, flood: offline.flood, storm: offline.storm, regicide: offline.regicide, koth: offline.koth, handicaps: offline.handicaps, teams: offline.teams });
+  send({ t: "init", seed: SEED, players: PLAYERS, map: MAP_ID, sandbox: SANDBOX, bots, speed: SPEED, commanders: offline.commanders, levels: offline.levels, flood: offline.flood, storm: offline.storm, fire: offline.fire, regicide: offline.regicide, koth: offline.koth, handicaps: offline.handicaps, teams: offline.teams });
 }
 
 const tut = tutorial ? initTutorial(game) : null;

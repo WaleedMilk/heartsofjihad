@@ -19,7 +19,7 @@ describe("audio synth", () => {
     }
     for (const [n, vs] of Object.entries(SFX_VARIANTS)) for (const p of vs) check(build(p), `variant ${n}`);
     for (const [n, seq] of Object.entries(SFX_SEQUENCES)) for (const note of seq) check(build(note.p), `seq ${n}`);
-  });
+  }, 30_000); // renders every sample; slow when the whole suite runs in parallel
   it("role cues reference real effects", () => {
     for (const roles of Object.values(ROLE_CUES)) for (const cues of Object.values(roles)) for (const [n] of cues) expect(SFX[n]).toBeDefined();
   });

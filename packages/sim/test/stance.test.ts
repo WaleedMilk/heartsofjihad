@@ -46,6 +46,7 @@ describe("stances", () => {
     const sp = spawnUnit(w, 1, "spearman", 40.5, 10.5);
     const cav = spawnUnit(w, 0, "cavalry", 20.5, 10.5);
     sp.hp = 1e6; cav.hp = 1e6;
+    addBuilding(w, 0, "watchtower", 40, 13, true); // so the spearman can be seen (orders need sight)
     run(w, secs(STANCE.enterSec) + 2, [{ t: "stance", owner: 1, ids: [sp.id], on: true }]);
     expect(sp.stance).toBe(2);
     run(w, 2, [{ t: "attack", owner: 0, ids: [cav.id], target: { k: "u", id: sp.id } }]);
@@ -116,6 +117,8 @@ describe("forest cover and palisades", () => {
     const ar = spawnUnit(w, 0, "archer", 20.5, 10.5);
     const tgt = spawnUnit(w, 1, "infantry", tx + 0.5, 10.5);
     tgt.hp = 1e6;
+    tgt.stun = 1e9; // stands still
+    spawnUnit(w, 0, "settler", tx - 0.5, 9.5); // a spotter beside it, so it can be seen even in forest
     run(w, 3, [{ t: "attack", owner: 0, ids: [ar.id], target: { k: "u", id: tgt.id } }]);
     ar.hp = 1e9;
     run(w, 30);

@@ -1,27 +1,32 @@
+import { castPower } from "./powers";
 import { BUILDINGS } from "../data/buildings";
-import { UNITS, speedClassOf, type SpeedClass } from "../data/units";
+import { isCivilian, UNITS, speedClassOf, type SpeedClass } from "../data/units";
 import { ECONOMY } from "../data/combat";
 import { MOVEMENT } from "../data/world";
 import { isFlammable, T } from "../data/terrain";
-import { unitDef } from "../data/commanders";
+import { statsFor } from "../stats";
+import { cancelResearch, startResearch } from "./research";
+import { isCaravan, sendTribute } from "./tribute";
 import { assignSlots, formationSlots } from "../formations";
-import type { Command, Unit, World } from "../types";
+import type { Building, Command, Unit, World } from "../types";
 import { areEnemies, canAttack, destroyBuilding, isCoward } from "./common";
 import { castAbility } from "./commanders";
 import { ungarrison } from "./points";
 import { ownsTileAt } from "./territory";
-import { freeVein, queueTrain, startBuilding, veinAssigned } from "./economy";
+import { freeVein, hireUnit, queueTrain, startBuilding, veinAssigned, veinMiners } from "./economy";
 import { eliminate } from "./victory";
 import { nearestPassable } from "../pathfinding";
 import { pathTo, stopUnit } from "./movement";
 import { unload } from "./naval";
 import { isDugIn, setStance } from "./stance";
+import { isTrading } from "./trade";
+import { orderSettle, packCitadel, settleOk, yurtBusy } from "./nomad";
 
 const own = (w: World, owner: number, ids: number[]): Unit[] => {
   const out: Unit[] = [];
   for (const id of ids) {
     const u = w.unitById.get(id);
-    if (u && !u.dead && u.owner === owner && !isDugIn(u)) out.push(u);
+    if (u && !u.dead && u.owner === owner && !isDugIn(u) && !isCaravan(u) && !isTrading(u) && !yurtBusy(u)) out.push(u);
   }
   return out;
 };
@@ -77,7 +82,7 @@ export function applyCommand(w: World, c: Command): void {
       const caps = new Map<SpeedClass, number>();
       for (const u of group) {
         const k = speedClassOf(u.kind);
-        caps.set(k, Math.min(caps.get(k) ?? Infinity, unitDef(u).speed));
+        caps.set(k, Math.min(caps.get(k) ?? Infinity, statsFor(w, u).speed));
       }
       const slots = formationSlots(c.formation, group.length, c.x, c.y, fx, fy);
       for (const { unit, slot } of assignSlots(group, slots, fx, fy)) {
@@ -112,10 +117,14 @@ export function applyCommand(w: World, c: Command): void {
         const exists = c.target.k === "u" ? w.unitById.get(c.target.id) : w.buildingById.get(c.target.id);
         if (!exists || exists.dead) return;
         if (!canAttack(w, c.owner, exists.owner)) return;
+        // no attacking what you cannot see: a unit must be in sight, a building in sight or on ground you have explored
+        const team = w.ps[c.owner]!.team;
+        if (c.target.k === "u" && !w.seenUnits[team]!.has(exists.id) && w.ps[exists.owner]!.team !== team) return;
+        if (c.target.k === "b" && !w.seenBuildings[team]!.has(exists.id) && !exploredAt(w, team, exists as Building)) return;
       }
       // settlers may fight too (their 2 dps makes them a last resort), but only on explicit orders
       for (const u of own(w, c.owner, c.ids)) {
-        if (u.kind === "boat") continue;
+        if (u.kind === "boat" || u.kind === "yurt") continue;
         u.guard = null; u.amove = null;
         u.order = { t: "attack", target: c.target, auto: false };
         u.repath = 0;
@@ -165,7 +174,7 @@ export function applyCommand(w: World, c: Command): void {
         if (u.kind !== "settler") continue;
         const mine = u.order.t === "mine" && u.order.vein === c.vein;
         let vein = c.vein;
-        if (!mine && veinAssigned(w, vein) >= ECONOMY.minersPerVein) {
+        if (!mine && veinAssigned(w, vein) >= veinMiners(w, vein)) {
           vein = freeVein(w, w.map.gold[c.vein]!.x, w.map.gold[c.vein]!.y, c.vein, 30, c.owner);
           if (vein < 0) continue;
         }
@@ -177,6 +186,7 @@ export function applyCommand(w: World, c: Command): void {
       return;
     }
     case "torch": {
+      if (!w.fire) return; // the Fire match option is off
       const i = c.ty * w.map.w + c.tx;
       const occ = w.occ[i] ? w.buildingById.get(w.occ[i]!) : undefined;
       const flammable = isFlammable(w.map.tiles[i]!) || (occ && !occ.dead && BUILDINGS[occ.kind].flammable);
@@ -215,7 +225,7 @@ export function applyCommand(w: World, c: Command): void {
       const boat = w.unitById.get(c.boat);
       if (!boat || boat.dead || boat.kind !== "boat" || boat.owner !== c.owner) return;
       for (const u of own(w, c.owner, c.ids)) {
-        if (u.kind === "boat" || u.inside) continue;
+        if (u.kind === "boat" || u.kind === "yurt" || u.inside) continue;
         u.order = { t: "board", bid: boat.id };
         u.repath = 0; u.path = []; u.pi = 0;
       }
@@ -235,7 +245,7 @@ export function applyCommand(w: World, c: Command): void {
       const leader = w.unitById.get(c.leader);
       if (!leader || leader.dead || leader.owner !== c.owner || !leader.hero) return;
       for (const u of own(w, c.owner, c.ids)) {
-        if (u.id === leader.id || u.kind === "settler" || u.kind === "boat" || u.inside) continue;
+        if (u.id === leader.id || isCivilian(u.kind) || u.inside) continue;
         u.follow = leader.id;
         u.guard = null; u.amove = null;
         if (u.order.t !== "attack") { u.order = { t: "idle" }; stopUnit(u); }
@@ -248,9 +258,34 @@ export function applyCommand(w: World, c: Command): void {
     case "train":
       queueTrain(w, c.owner, c.building, c.unit);
       return;
+    case "hire":
+      hireUnit(w, c.owner, c.building, c.unit);
+      return;
     case "rally": {
       const b = w.buildingById.get(c.building);
       if (b && !b.dead && b.owner === c.owner) b.rally = { x: c.x, y: c.y };
+      return;
+    }
+    case "tribute":
+      sendTribute(w, c.owner, c.to, c.amount);
+      return;
+    case "power":
+      if (c.slot === 0 || c.slot === 1) castPower(w, c);
+      return;
+    case "research":
+      if (typeof c.upgrade === "string") startResearch(w, c.owner, c.building, c.upgrade);
+      return;
+    case "cancelResearch":
+      cancelResearch(w, c.owner, c.building);
+      return;
+    case "pack": {
+      const b = w.buildingById.get(c.building);
+      if (b) packCitadel(w, c.owner, b);
+      return;
+    }
+    case "settle": {
+      if (!Number.isInteger(c.x) || !Number.isInteger(c.y) || !settleOk(w, c.owner, c.x, c.y)) return;
+      for (const u of own(w, c.owner, c.ids)) orderSettle(w, u, c.x, c.y);
       return;
     }
     case "cancelTrain": {
@@ -277,4 +312,12 @@ export function applyCommand(w: World, c: Command): void {
       return;
     }
   }
+}
+
+/** Has `team` ever seen any tile under this building? */
+function exploredAt(w: World, team: number, b: Building): boolean {
+  const d = BUILDINGS[b.kind];
+  const ex = w.explored[team]!;
+  for (let y = b.y; y < b.y + d.h; y++) for (let x = b.x; x < b.x + d.w; x++) if (ex[y * w.map.w + x]) return true;
+  return false;
 }

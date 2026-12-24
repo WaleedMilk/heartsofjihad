@@ -1,3 +1,5 @@
+import { BASE } from "../data/terrain";
+import { symmetryBreaks, type Sym } from "./frame";
 import { MOVE_MULT, type Terrain } from "../data/terrain";
 import type { GameMap } from "../mapgen/types";
 import { canPlace } from "../placement";
@@ -23,7 +25,7 @@ export function reach(map: GameMap, kind: "infantry" | "cavalry", from: { x: num
 }
 
 /** Fairness and sanity checks for any map. Returns a list of problems (empty = fine). */
-export function validateMap(map: GameMap, opts: { naval?: boolean; symmetry?: 1 | 2 | 4 } = {}): string[] {
+export function validateMap(map: GameMap, opts: { naval?: boolean; symmetry?: Sym } = {}): string[] {
   const bad: string[] = [];
   const { w, h } = map;
   const passable = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < w && y < h && MOVE_MULT[map.tiles[y * w + x]! as Terrain].infantry > 0;
@@ -34,9 +36,9 @@ export function validateMap(map: GameMap, opts: { naval?: boolean; symmetry?: 1 
     // exactly one vein inside the Citadel's border; at least one more within reach of a short flag chain
     const dist = (g: { x: number; y: number }): number => Math.hypot(g.x + 0.5 - (s.x + 0.5), g.y + 0.5 - (s.y + 0.5));
     const inside = map.gold.filter((g) => dist(g) <= TERRITORY.citadelRadius).length;
-    const reachable = map.gold.filter((g) => dist(g) > TERRITORY.citadelRadius && dist(g) <= 26).length;
+    const reachable = map.gold.filter((g) => dist(g) > TERRITORY.citadelRadius && dist(g) <= BASE.naturalMaxDist).length;
     if (inside !== 1) bad.push(`start ${i} has ${inside} gold veins inside its border (needs exactly 1)`);
-    if (reachable < 1) bad.push(`start ${i} has no gold vein within 26 tiles outside its border`);
+    if (reachable < 1) bad.push(`start ${i} has no gold vein within ${BASE.naturalMaxDist} tiles outside its border`);
     const wood = (() => { let n = 0; for (let y = Math.max(0, s.y - 16); y < Math.min(h, s.y + 16); y++) for (let x = Math.max(0, s.x - 16); x < Math.min(w, s.x + 16); x++) if (map.tiles[y * w + x] === 2) n++; return n; })();
     if (wood < 20) bad.push(`start ${i} has only ${wood} forest tiles within 16 tiles`);
   });
@@ -53,22 +55,17 @@ export function validateMap(map: GameMap, opts: { naval?: boolean; symmetry?: 1 
     const empty = new Uint8Array(w * h);
     map.starts.forEach((s, i) => {
       let found = false;
-      for (let y = Math.max(0, s.y - 24); y < Math.min(h, s.y + 24) && !found; y++) for (let x = Math.max(0, s.x - 24); x < Math.min(w, s.x + 24); x++) {
+      for (let y = Math.max(0, s.y - BASE.dockMaxDist); y < Math.min(h, s.y + BASE.dockMaxDist) && !found; y++) for (let x = Math.max(0, s.x - BASE.dockMaxDist); x < Math.min(w, s.x + BASE.dockMaxDist); x++) {
         if (canPlace({ w, h, tiles: map.tiles, blocked: empty, gold: map.gold }, [], "dock", x, y)) { found = true; break; }
       }
-      if (!found) bad.push(`start ${i} has no dock site within 24 tiles`);
+      if (!found) bad.push(`start ${i} has no dock site within ${BASE.dockMaxDist} tiles`);
     });
     const r = reach(map, "infantry", map.starts[0]!);
     if (map.starts.every((s) => r[s.y * w + s.x])) bad.push("naval map is walkable end to end (the strait is not splitting it)");
   }
-  const k = opts.symmetry ?? 1;
-  if (k > 1) {
-    let diff = 0;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const rx = w - 1 - x, ry = h - 1 - y;
-      if (map.tiles[y * w + x] !== map.tiles[ry * w + rx]) diff++;
-    }
-    if (diff > 0) bad.push(`${diff} tiles break 180-degree symmetry`);
+  if (opts.symmetry && opts.symmetry !== "none") {
+    const diff = symmetryBreaks(opts.symmetry, w, h, map.tiles);
+    if (diff > 0) bad.push(`${diff} tiles break the map's ${opts.symmetry} symmetry`);
   }
   return bad;
 }

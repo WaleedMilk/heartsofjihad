@@ -5,5 +5,5 @@
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
-  "scripts": { "sim-run": "tsx src/cli/sim-run.ts" }
+  "scripts": { "sim-run": "tsx src/cli/sim-run.ts", "matrix": "tsx src/cli/matrix.ts" }
 }

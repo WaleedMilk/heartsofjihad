@@ -21,7 +21,8 @@ export function stepVictory(w: World): void {
     const q = w.ps[o]!;
     if (!q.alive) continue;
     if (w.regicide && q.commander && q.heroDeaths > 0) { eliminate(w, o); continue; } // the commander fell
-    if (!w.buildings.some((b) => b.owner === o && b.kind === "citadel" && !b.dead)) eliminate(w, o);
+    // a Citadel still being built does not count; Alp Arslan's Citadel on the road (a yurt train) does
+    if (!w.buildings.some((b) => b.owner === o && b.kind === "citadel" && !b.dead && b.built) && !w.units.some((u) => u.owner === o && u.kind === "yurt" && !u.dead)) eliminate(w, o);
   }
   const teamsAlive = new Set<number>();
   for (const p of w.ps) if (p.alive) teamsAlive.add(p.team);

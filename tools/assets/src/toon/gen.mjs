@@ -878,6 +878,312 @@ function drawArcher(dir, P, T) {
   return s;
 }
 
+// ---------------------------------------------------------------- NAPHTHA THROWER (Salahuddin)
+// A foot soldier in a soot-brown tunic and head scarf with a satchel of clay pots; he swings a lit pot overhead and lobs it.
+// Uses the archer's pose timing: the draw frames are the wind-up, the flight frames show the pot leaving the hand.
+const NAPH_TUNIC = ['#8a5a3a', '#5c3a24'];
+function potSvg(x, y, lit = true, s = 1) {
+  let o = cel(E(x, y, 3.6 * s, 3.2 * s), '#c26a3a', '#7d3c1c', -0.8, -0.8);
+  o += cel(R(x - 1.3 * s, y - 4.6 * s, 2.6 * s, 2.2 * s, 0.6), '#c26a3a', '#7d3c1c', 0, 0);
+  if (lit) o += `<path d="M${f(x)} ${f(y - 4.6 * s)} q${f(-2.4 * s)} ${f(-3 * s)} 0 ${f(-6.4 * s)} q${f(2.6 * s)} ${f(3 * s)} 0 ${f(6.4 * s)}Z" fill="#ffb347" stroke="#e8541a" stroke-width="1"/>`;
+  return o;
+}
+function satchel(x, y) {
+  return cel(R(x - 4, y - 5, 8, 10, 2.4), LEATH[0], LEATH[1], -1.4, -0.6) + potSvg(x - 1.6, y - 6, false, 0.6) + potSvg(x + 1.8, y - 6.4, false, 0.6);
+}
+function drawNaphtha(dir, P, T) {
+  const tun = NAPH_TUNIC;
+  const belt = [T.m, T.d];
+  const b = P.b;
+  const windup = b.arrow || b.pull > 0;
+  const fwd = dir === 'east' ? 1 : 0;
+  let s = '';
+  const hy = 26;
+  const Sl = dir === 'east' ? [CX + 2, 36] : [CX - 7.5, 36];
+  const Sr = dir === 'east' ? [CX - 1, 36] : [CX + 7.5, 36];
+  if (dir === 'east') s += satchel(CX - 6.5, 40);
+  s += torso(dir === 'east' ? 'east' : dir, CX, tun, belt);
+  if (dir === 'south') s += satchel(CX + 8.5, 38);
+  s += head(dir, dir === 'east' ? CX + 1.6 : CX, hy, 'scarf', T, P.flap);
+  if (dir === 'north') s += satchel(CX, 41);
+  // throwing hand: low at the side, raised behind the head on the wind-up, forward on the release
+  const throwHand = windup ? [Sr[0] - 4 * fwd + (fwd ? 0 : 2), 18] : b.flight ? [Sr[0] + 12 * fwd + (fwd ? 0 : -4), 30] : [Sr[0] + 1, 46 - P.bob * 0.3];
+  const free = dir === 'east' ? [CX + 8, 42] : [Sl[0] - 1, 45 - P.bob * 0.3];
+  const aL = limb2(Sl, free, 6, 6, 1, 4.8, tun[1]);
+  const aR = limb2(Sr, throwHand, 6, 6, dir === 'east' ? 1 : -1, 4.8, tun[0]);
+  s += aL.svg + aR.svg;
+  if (!b.flight) s += potSvg(aR.end[0], aR.end[1] - 2.4, windup || true);
+  else {
+    // the pot in the air ahead of him, with a short flame trail
+    const px = dir === 'east' ? CX + 26 : CX - 2;
+    const py = dir === 'north' ? 6 : dir === 'south' ? 52 : 18;
+    s += `<path d="M${f(px - (fwd ? 9 : 0))} ${f(py + (fwd ? 2 : dir === 'north' ? 8 : -8))} L${f(px)} ${f(py)}" stroke="#ffb347" stroke-width="2.6" stroke-linecap="round" opacity=".85"/>`;
+    s += potSvg(px, py, true, 0.9);
+  }
+  s += hand(aL.end) + hand(aR.end);
+  return s;
+}
+
+
+// ---------------------------------------------------------------- JANISSARY (Suleiman)
+// A musketeer in a long red-brown coat and the tall white felt bork hat whose cloth flap falls down the back.
+// Archer pose timing: the draw frames are the aim (musket levelled), the flight frames the shot (flash and smoke).
+const JAN_COAT = ['#9e3b2c', '#6a2219'];
+const BRASS = ['#e2b65a', '#a37a2a'];
+function musketSvg(A, B) {
+  // A = butt, B = muzzle: a wooden stock on the rear half, a dark iron barrel on the front half
+  const mid = [A[0] + (B[0] - A[0]) * 0.45, A[1] + (B[1] - A[1]) * 0.45];
+  let o = `<path d="M${f(A[0])} ${f(A[1])} L${f(B[0])} ${f(B[1])}" stroke="${OL}" stroke-width="5" stroke-linecap="round"/>`;
+  o += `<path d="M${f(mid[0])} ${f(mid[1])} L${f(B[0])} ${f(B[1])}" stroke="#5b5f66" stroke-width="2.6" stroke-linecap="round"/>`;
+  o += `<path d="M${f(A[0])} ${f(A[1])} L${f(mid[0])} ${f(mid[1])}" stroke="${WOOD[0]}" stroke-width="3.4" stroke-linecap="round"/>`;
+  return o;
+}
+function borkHat(dir, hx, hy, T) {
+  // tall white felt hat; in profile it leans back and its flap falls behind the head; a team-coloured band at the brow
+  if (dir === 'east') {
+    let o = cel(PA(`M${f(hx - 4)} ${f(hy - 5)} L${f(hx - 9)} ${f(hy - 21)} Q${f(hx - 5)} ${f(hy - 24)} ${f(hx - 1)} ${f(hy - 21)} L${f(hx + 5)} ${f(hy - 5)}Z`), '#f4efe2', '#c9c0a8', -1.4, 0);
+    o += cel(PA(`M${f(hx - 8)} ${f(hy - 19)} Q${f(hx - 16)} ${f(hy - 10)} ${f(hx - 12)} ${f(hy + 6)} L${f(hx - 8)} ${f(hy + 5)} Q${f(hx - 11)} ${f(hy - 8)} ${f(hx - 5)} ${f(hy - 16)}Z`), '#ebe4d2', '#c0b69c', -0.8, 0);
+    o += cel(R(hx - 5.4, hy - 7.4, 11, 3.2, 1), T.m, T.d, -0.8, -0.4);
+    o += cel(C(hx + 1.4, hy - 10, 1.6), BRASS[0], BRASS[1], -0.3, -0.3);
+    return o;
+  }
+  let o = '';
+  if (dir === 'north') o += cel(PA(`M${f(hx - 4)} ${f(hy - 6)} L${f(hx - 5)} ${f(hy + 8)} L${f(hx + 5)} ${f(hy + 8)} L${f(hx + 4)} ${f(hy - 6)}Z`), '#ebe4d2', '#c0b69c', -1, 0);
+  o += cel(PA(`M${f(hx - 6)} ${f(hy - 5)} L${f(hx - 4.4)} ${f(hy - 22)} Q${f(hx)} ${f(hy - 25)} ${f(hx + 4.4)} ${f(hy - 22)} L${f(hx + 6)} ${f(hy - 5)}Z`), '#f4efe2', '#c9c0a8', -1.6, 0);
+  o += cel(R(hx - 6.6, hy - 7.6, 13.2, 3.2, 1), T.m, T.d, -0.8, -0.4);
+  if (dir === 'south') o += cel(C(hx, hy - 11, 1.8), BRASS[0], BRASS[1], -0.3, -0.3);
+  return o;
+}
+function drawJanissary(dir, P, T) {
+  const coat = JAN_COAT;
+  const b = P.b;
+  const aim = b.arrow || b.pull > 0 || b.flight;
+  const hy = 26;
+  let s = torso(dir === 'east' ? 'east' : dir, CX, coat, [BRASS[0], BRASS[1]]);
+  const hx = dir === 'east' ? CX + 1.6 : CX;
+  s += head(dir, hx, hy, 'cap', T, P.flap);
+  s += borkHat(dir, hx, hy, T);
+  if (dir === 'east') {
+    const S1 = [CX + 2, 36], S2 = [CX - 1, 36];
+    const butt = aim ? [CX - 4, 33] : [CX - 6, 46];
+    const muzzle = aim ? [CX + 28, 31] : [CX + 8, 12];
+    const front = aim ? [CX + 13, 32.4] : [CX + 2.6, 26];
+    const back = aim ? [CX + 1, 33.6] : [CX - 3, 41];
+    s += limb2(S2, back, 6, 6, 1, 4.8, coat[1]).svg;
+    s += musketSvg(butt, muzzle);
+    const af = limb2(S1, front, 6, 6, 1, 4.8, coat[0]);
+    s += af.svg + hand(af.end) + hand(back);
+    if (b.flight) s += `<circle cx="${f(muzzle[0] + 4)}" cy="${f(muzzle[1])}" r="4.2" fill="#ffd36a" stroke="#f08a2c" stroke-width="1.2"/><circle cx="${f(muzzle[0] + 11)}" cy="${f(muzzle[1] - 3)}" r="5.5" fill="#e8e4dc" opacity=".85"/>`;
+    return s;
+  }
+  // front and back: musket on the right shoulder, or levelled toward the viewer (south) / away (north)
+  const Sl = [CX - 7.5, 36], Sr = [CX + 7.5, 36];
+  const butt = aim ? [CX + 7, 40] : [CX + 9, 50];
+  const muzzle = aim ? [CX + 4, dir === 'south' ? 52 : 22] : [CX + 13, 10];
+  s += musketSvg(butt, muzzle);
+  const aR = limb2(Sr, aim ? [CX + 6, 42] : [CX + 10, 44], 6, 6, -1, 4.8, coat[0]);
+  const aL = limb2(Sl, aim ? [CX + 2, dir === 'south' ? 46 : 30] : [CX - 9, 45 - P.bob * 0.3], 6, 6, 1, 4.8, coat[1]);
+  s += aL.svg + aR.svg + hand(aL.end) + hand(aR.end);
+  if (b.flight) s += `<circle cx="${f(muzzle[0])}" cy="${f(muzzle[1] + (dir === 'south' ? 3 : -3))}" r="4" fill="#ffd36a" stroke="#f08a2c" stroke-width="1.2"/>`;
+  return s;
+}
+
+// ---------------------------------------------------------------- RIFLEMAN (Umar Mukhtar)
+// A desert fighter in a cream wrapped barracan with a team-striped head cloth, a leather bandolier and a long rifle.
+// Same timing as the archer: the draw frames are the aim, the flight frames the shot (flash and a puff).
+const RIF_COAT = ['#e4d9bd', '#b0a27e'];
+const BANDOLIER = ['#8a5a32', '#5c3a1e'];
+function drawRifleman(dir, P, T) {
+  const coat = RIF_COAT;
+  const b = P.b;
+  const aim = b.arrow || b.pull > 0 || b.flight;
+  const hy = 26;
+  let s = torso(dir === 'east' ? 'east' : dir, CX, coat, [BANDOLIER[0], BANDOLIER[1]]);
+  // bandolier across the chest (or back), studded with cartridges
+  if (dir !== 'east') {
+    s += `<path d="M${CX - 7} 35 L${CX + 7} 47" stroke="${OL}" stroke-width="4.4" stroke-linecap="round"/><path d="M${CX - 7} 35 L${CX + 7} 47" stroke="${BANDOLIER[0]}" stroke-width="2.8" stroke-linecap="round"/>`;
+    if (dir === 'south') for (const t of [0.25, 0.5, 0.75]) s += `<circle cx="${f(CX - 7 + 14 * t)}" cy="${f(35 + 12 * t)}" r="0.9" fill="${BRASS[0]}"/>`;
+  } else {
+    s += `<path d="M${CX - 3} 35 L${CX + 3} 47" stroke="${OL}" stroke-width="4" stroke-linecap="round"/><path d="M${CX - 3} 35 L${CX + 3} 47" stroke="${BANDOLIER[0]}" stroke-width="2.4" stroke-linecap="round"/>`;
+  }
+  const hx = dir === 'east' ? CX + 1.6 : CX;
+  s += head(dir, hx, hy, 'scarf', T, P.flap);
+  if (dir === 'east') {
+    const S1 = [CX + 2, 36], S2 = [CX - 1, 36];
+    const butt = aim ? [CX - 3, 33] : [CX - 6, 47];
+    const muzzle = aim ? [CX + 30, 30.4] : [CX + 9, 10];
+    const front = aim ? [CX + 14, 31.8] : [CX + 2.6, 26];
+    const back = aim ? [CX + 1.4, 33.4] : [CX - 3, 41];
+    s += limb2(S2, back, 6, 6, 1, 4.6, coat[1]).svg;
+    s += musketSvg(butt, muzzle);
+    const af = limb2(S1, front, 6, 6, 1, 4.6, coat[0]);
+    s += af.svg + hand(af.end) + hand(back);
+    if (b.flight) s += `<circle cx="${f(muzzle[0] + 3)}" cy="${f(muzzle[1])}" r="3.2" fill="#ffd36a" stroke="#f08a2c" stroke-width="1.1"/><circle cx="${f(muzzle[0] + 9)}" cy="${f(muzzle[1] - 2)}" r="3.6" fill="#e8e4dc" opacity=".8"/>`;
+    return s;
+  }
+  const Sl = [CX - 7.5, 36], Sr = [CX + 7.5, 36];
+  const butt = aim ? [CX + 7, 40] : [CX + 9, 51];
+  const muzzle = aim ? [CX + 4, dir === 'south' ? 53 : 21] : [CX + 14, 8];
+  s += musketSvg(butt, muzzle);
+  const aR = limb2(Sr, aim ? [CX + 6, 42] : [CX + 10, 44], 6, 6, -1, 4.6, coat[0]);
+  const aL = limb2(Sl, aim ? [CX + 2, dir === 'south' ? 46 : 30] : [CX - 9, 45 - P.bob * 0.3], 6, 6, 1, 4.6, coat[1]);
+  s += aL.svg + aR.svg + hand(aL.end) + hand(aR.end);
+  if (b.flight) s += `<circle cx="${f(muzzle[0])}" cy="${f(muzzle[1] + (dir === 'south' ? 3 : -3))}" r="3.4" fill="#ffd36a" stroke="#f08a2c" stroke-width="1.1"/>`;
+  return s;
+}
+
+// ---------------------------------------------------------------- BOMBARD (Suleiman)
+// A great bronze gun bound to a heavy timber sled, a ramrod and a pile of stone shot; it jolts back when it fires.
+const BOMB_ATK = [{ rc: 0, fl: 0 }, { rc: 0, fl: 0 }, { rc: 6, fl: 1 }, { rc: 4, fl: 0.6 }, { rc: 1.5, fl: 0.25 }, { rc: 0, fl: 0 }];
+function bombardPose(dir, anim, i, n) {
+  if (anim === 'idle') return { rc: 0, fl: 0, bob: 0 };
+  if (anim === 'walk') { const t = (2 * Math.PI * i) / n; return { rc: 0, fl: 0, bob: 0.6 * Math.abs(Math.sin(t)) }; }
+  const a = BOMB_ATK[i] ?? BOMB_ATK[0];
+  return { rc: a.rc, fl: a.fl, bob: 0 };
+}
+function bombardBody(dir, P) {
+  let s = '';
+  const g = MAY;
+  if (dir === 'east') {
+    const x0 = 16 - P.rc;
+    s += cel(R(x0, g - 10, 60, 8, 2), WOOD[0], WOOD[1], 0, -1.2); // sled
+    for (const x of [x0 + 8, x0 + 44]) s += cel(R(x, g - 4, 7, 4, 1), WOOD[1], '#5f3416', 0, 0);
+    s += cel(PA(`M${f(x0 + 4)} ${f(g - 26)} L${f(x0 + 62)} ${f(g - 30)} L${f(x0 + 62)} ${f(g - 14)} L${f(x0 + 4)} ${f(g - 12)}Z`), BRASS[0], BRASS[1], 0, -2.4); // barrel
+    s += cel(E(x0 + 63, g - 22, 3.4, 8.4), BRASS[1], '#7d5a1c', 0, 0);
+    s += `<ellipse cx="${f(x0 + 63.6)}" cy="${f(g - 22)}" rx="1.8" ry="5.4" fill="#2a1e14"/>`;
+    for (const x of [x0 + 18, x0 + 38]) s += `<path d="M${f(x)} ${f(g - 28)} V${f(g - 12)}" stroke="#5b5f66" stroke-width="2.4"/>`; // iron bands
+    if (P.fl > 0) {
+      s += `<circle cx="${f(x0 + 74)}" cy="${f(g - 32)}" r="${f(6 * P.fl + 2)}" fill="#e8e4dc" opacity="${f(0.8 * P.fl)}"/>`;
+      s += `<circle cx="${f(x0 + 69)}" cy="${f(g - 22)}" r="${f(5 * P.fl + 2)}" fill="#ffd36a" stroke="#f08a2c" stroke-width="1.4" opacity="${f(Math.min(1, P.fl + 0.2))}"/>`;
+    }
+    return s;
+  }
+  const south = dir === 'south';
+  const y0 = south ? -P.rc : P.rc;
+  s += cel(R(30, g - 14 + y0, 36, 12, 2), WOOD[0], WOOD[1], 0, -1.2);
+  if (south) {
+    s += cel(R(36, g - 30 + y0, 24, 18, 3), BRASS[0], BRASS[1], -2, -1.6);
+    s += cel(C(48, g - 25 + y0, 9.5), BRASS[0], BRASS[1], -1.4, -1.4);
+    s += `<circle cx="48" cy="${f(g - 25 + y0)}" r="6" fill="#2a1e14"/>`;
+    if (P.fl > 0) s += `<circle cx="48" cy="${f(g - 22 + y0)}" r="${f(9 * P.fl + 2)}" fill="#ffd36a" stroke="#f08a2c" stroke-width="1.4"/>`;
+  } else {
+    s += cel(PA(`M38 ${f(g - 12 + y0)} L41 ${f(g - 44 + y0)} L55 ${f(g - 44 + y0)} L58 ${f(g - 12 + y0)}Z`), BRASS[0], BRASS[1], -2, 0);
+    s += cel(C(48, g - 14 + y0, 6), BRASS[1], '#7d5a1c', -0.6, -0.6);
+    if (P.fl > 0) s += `<circle cx="48" cy="${f(g - 50 + y0)}" r="${f(8 * P.fl + 2)}" fill="#e8e4dc" opacity="${f(0.85 * P.fl)}"/>`;
+  }
+  return s;
+}
+function bombardShot(dir) {
+  const pts = dir === 'east' ? [[6, 62, 4], [12.5, 63, 3.6], [9, 57.5, 3.4]] : [[14, 62, 4], [20, 63, 3.6], [17, 57.5, 3.4]];
+  return pts.map(([x, y, r]) => cel(C(x, y, r), MROCK[0], MROCK[1], -1, -1)).join('');
+}
+function drawBombard(dir, P, T) {
+  const shadow = `<ellipse cx="48" cy="${MAY + 1}" rx="38" ry="4.2" fill="#1b2a10" opacity=".3"/>`;
+  const pennant = limb([[dir === 'east' ? 20 : 66, MAY - 10], [dir === 'east' ? 20 : 66, MAY - 34]], 1.4, WOOD[0]) + cel(PA(`M${dir === 'east' ? 21 : 67} ${MAY - 34} l10 3 l-10 3Z`), T.m, T.d, -0.6, -0.4);
+  return shadow + `<g transform="translate(0 ${f(-P.bob)})">${pennant}${bombardBody(dir, P)}${bombardShot(dir)}</g>`;
+}
+function bombardDie(dir, i, T) {
+  const fr = DIE_FR[i];
+  const e = Math.min(fr, 1);
+  const body = bombardBody(dir, { rc: 0, fl: 0 });
+  const shadow = `<ellipse cx="48" cy="${f(MAY + 1)}" rx="${f(38 + 4 * e)}" ry="4.4" fill="#1b2a10" opacity=".3"/>`;
+  void T;
+  return shadow + `<g opacity="${f(Math.max(0.4, 1 - 0.5 * Math.max(0, e - 0.5)))}" transform="rotate(${f(-14 * e)} 48 ${MAY}) translate(0 ${f(4 * e)})">${body}</g>` + bombardShot(dir);
+}
+
+// ---------------------------------------------------------------- YURT TRAIN (Alp Arslan)
+// A packed Citadel on the road: a white felt yurt on a big two-wheeled cart with a yoke pole, a team band round the felt.
+const FELT = ['#f1ead8', '#c8bc9c'];
+function yurtPose(dir, anim, i, n) {
+  if (anim === 'walk') { const t = (2 * Math.PI * i) / n; return { spin: t, bob: 0.7 * Math.abs(Math.sin(t)) }; }
+  return { spin: 0, bob: 0 };
+}
+function wheel(cx, cy, r, spin) {
+  let o = cel(C(cx, cy, r), WOOD[0], WOOD[1], -1, -1);
+  o += `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r - 2.4)}" fill="#6b4a2a"/>`;
+  for (let k = 0; k < 4; k++) {
+    const a = spin + (k * Math.PI) / 4;
+    o += `<path d="M${f(cx - Math.cos(a) * (r - 2.4))} ${f(cy - Math.sin(a) * (r - 2.4))} L${f(cx + Math.cos(a) * (r - 2.4))} ${f(cy + Math.sin(a) * (r - 2.4))}" stroke="${WOOD[0]}" stroke-width="1.6"/>`;
+  }
+  return o + cel(C(cx, cy, 2), WOOD[1], '#5f3416', 0, 0);
+}
+function yurtBody(dir, P, T) {
+  const g = MAY;
+  let s = '';
+  if (dir === 'east') {
+    s += limb([[62, g - 14], [88, g - 10]], 2, WOOD[1]); // yoke pole
+    s += cel(R(14, g - 20, 52, 7, 2), WOOD[0], WOOD[1], 0, -1); // cart bed
+    s += cel(PA(`M16 ${g - 20} V${g - 36} Q40 ${g - 62} 64 ${g - 36} V${g - 20}Z`), FELT[0], FELT[1], -2.6, -1.6); // felt dome
+    s += `<path d="M16 ${g - 36} Q40 ${g - 44} 64 ${g - 36}" stroke="${FELT[1]}" stroke-width="1.2" fill="none"/>`;
+    s += cel(R(16, g - 31, 48, 4, 1), T.m, T.d, -0.6, -0.4); // team band
+    s += cel(R(35, g - 56, 10, 4, 1.5), WOOD[0], WOOD[1], -0.4, 0); // crown
+    s += wheel(26, g - 9, 9, P.spin) + wheel(54, g - 9, 9, P.spin);
+    return s;
+  }
+  const south = dir === 'south';
+  s += cel(R(22, g - 20, 52, 8, 2), WOOD[0], WOOD[1], 0, -1);
+  s += cel(PA(`M24 ${g - 20} V${g - 34} Q48 ${g - 62} 72 ${g - 34} V${g - 20}Z`), FELT[0], FELT[1], -2.6, -1.6);
+  s += cel(R(24, g - 30, 48, 4, 1), T.m, T.d, -0.6, -0.4);
+  s += cel(R(43, g - 56, 10, 4, 1.5), WOOD[0], WOOD[1], -0.4, 0);
+  if (south) {
+    s += cel(PA(`M42 ${g - 20} V${g - 32} Q48 ${g - 36} 54 ${g - 32} V${g - 20}Z`), '#b0472e', '#7a2c1a', -0.6, 0); // painted door
+    s += limb([[48, g - 12], [48, g + 2]], 2, WOOD[1]);
+  }
+  s += wheel(20, g - 10, 8, P.spin) + wheel(76, g - 10, 8, P.spin);
+  return s;
+}
+function drawYurt(dir, P, T) {
+  const shadow = `<ellipse cx="48" cy="${MAY + 1}" rx="38" ry="4.2" fill="#1b2a10" opacity=".3"/>`;
+  return shadow + `<g transform="translate(0 ${f(-P.bob)})">${yurtBody(dir, P, T)}</g>`;
+}
+function yurtDie(dir, i, T) {
+  const e = Math.min(DIE_FR[i], 1);
+  const shadow = `<ellipse cx="48" cy="${f(MAY + 1)}" rx="${f(38 + 4 * e)}" ry="4.4" fill="#1b2a10" opacity=".3"/>`;
+  return shadow + `<g opacity="${f(Math.max(0.35, 1 - 0.6 * Math.max(0, e - 0.4)))}" transform="rotate(${f(-16 * e)} 48 ${MAY}) translate(0 ${f(5 * e)})">${yurtBody(dir, { spin: 0, bob: 0 }, T)}</g>`;
+}
+
+// ---------------------------------------------------------------- TRADE CARAVAN (Harun al-Rashid)
+// A sand-coloured camel under a team-striped blanket and bulging packs, led at a steady walk; legs swing in pairs.
+const CAMEL = ['#d2a868', '#a07a3c'];
+function traderPose(dir, anim, i, n) {
+  if (anim === 'walk') { const t = (2 * Math.PI * i) / n; return { ph: t, bob: 0.9 * Math.abs(Math.sin(t)) }; }
+  return { ph: 0, bob: 0 };
+}
+function traderBody(dir, P, T) {
+  const g = MAY;
+  let s = '';
+  if (dir === 'east') {
+    const sw = (k) => Math.sin(P.ph + k) * 4;
+    for (const [x, k] of [[34, 0], [56, Math.PI], [40, Math.PI], [62, 0]]) s += cel(R(x, g - 22 + Math.abs(sw(k)) * 0.2, 5, 22 - Math.abs(sw(k)) * 0.2, 2), CAMEL[1], '#6e5126', 0, 0) + '';
+    s += cel(E(50, g - 30, 24, 10), CAMEL[0], CAMEL[1], -1.6, -1.4); // body
+    s += cel(C(46, g - 42, 7), CAMEL[0], CAMEL[1], -1.4, -1.4); // hump
+    s += cel(PA(`M68 ${g - 34} Q76 ${g - 50} 80 ${g - 52} L84 ${g - 48} Q78 ${g - 40} 72 ${g - 28}Z`), CAMEL[0], CAMEL[1], -1, -0.8); // neck
+    s += cel(E(84, g - 50, 6, 3.6, 12), CAMEL[0], CAMEL[1], -0.6, -0.6) + `<circle cx="86" cy="${g - 51}" r="0.9" fill="#2a1e14"/>`;
+    s += cel(R(38, g - 38, 22, 7, 2), T.m, T.d, -1, -0.6); // team blanket
+    s += cel(R(32, g - 36, 7, 12, 3), '#c89a5a', '#8a6534', -0.8, 0) + cel(R(58, g - 36, 7, 12, 3), SACK[0], SACK[1], -0.8, 0); // packs
+    s += `<path d="M26 ${g - 32} Q22 ${g - 26} 25 ${g - 18}" stroke="${CAMEL[1]}" stroke-width="2" fill="none"/>`; // tail
+    return s;
+  }
+  const south = dir === 'south';
+  const sw = Math.sin(P.ph) * 3;
+  s += cel(R(36, g - 20 + Math.max(0, sw) * 0.3, 7, 20, 2), CAMEL[1], '#6e5126', 0, 0) + cel(R(53, g - 20 + Math.max(0, -sw) * 0.3, 7, 20, 2), CAMEL[1], '#6e5126', 0, 0);
+  s += cel(E(48, g - 32, 18, 14), CAMEL[0], CAMEL[1], -1.6, -1.4);
+  s += cel(C(48, g - 46, 7), CAMEL[0], CAMEL[1], -1.4, -1.4);
+  s += cel(R(34, g - 42, 28, 8, 2), T.m, T.d, -1, -0.6);
+  s += cel(R(28, g - 38, 8, 14, 3), '#c89a5a', '#8a6534', -0.8, 0) + cel(R(60, g - 38, 8, 14, 3), SACK[0], SACK[1], -0.8, 0);
+  if (south) { s += cel(E(48, g - 52, 5.2, 7), CAMEL[0], CAMEL[1], -0.6, -0.6) + `<circle cx="46" cy="${g - 54}" r="0.9" fill="#2a1e14"/><circle cx="50.4" cy="${g - 54}" r="0.9" fill="#2a1e14"/>`; }
+  return s;
+}
+function drawTrader(dir, P, T) {
+  const shadow = `<ellipse cx="48" cy="${MAY + 1}" rx="28" ry="3.6" fill="#1b2a10" opacity=".3"/>`;
+  return shadow + `<g transform="translate(0 ${f(-P.bob)})">${traderBody(dir, P, T)}</g>`;
+}
+function traderDie(dir, i, T) {
+  const e = Math.min(DIE_FR[i], 1);
+  const shadow = `<ellipse cx="48" cy="${f(MAY + 1)}" rx="${f(28 + 4 * e)}" ry="3.8" fill="#1b2a10" opacity=".3"/>`;
+  return shadow + `<g opacity="${f(Math.max(0.35, 1 - 0.6 * Math.max(0, e - 0.4)))}" transform="rotate(${f(-18 * e)} 48 ${MAY}) translate(0 ${f(4 * e)})">${traderBody(dir, { ph: 0, bob: 0 }, T)}</g>`;
+}
+
 // ---------------------------------------------------------------- CAVALRY
 const CW = 112;
 const CH = 80;
@@ -920,6 +1226,19 @@ function cavPose(dir, anim, i, n) {
     P.legs = i === 2 || i === 3 ? 'stretch' : [0, 0, 0, 0];
   }
   return P;
+}
+// the weapon a cavalry rider holds: the lance, or a bow for the mounted archer (swapped in by cavalryKit while it draws)
+let CAV_WEAPON = (G, ang, T, flap) => lanceSvg(G, ang, T, flap);
+let CAV_SWOOSH = true;
+// a recurve bow held upright at the grip, its belly toward where the lance would point (the facing), string straight behind
+function bowHeldSvg(G, ang) {
+  const fx = Math.cos((ang * Math.PI) / 180) >= 0 ? 1 : -1;
+  const d = [fx, 0];
+  const n = [0, 1];
+  const t1 = add(G, n, 11), t2 = add(G, n, -11), belly = add(G, d, 7);
+  const k1 = add(add(G, n, 13), d, -2), k2 = add(add(G, n, -13), d, -2);
+  const wood = `M${f(k1[0])} ${f(k1[1])} Q${f(t1[0])} ${f(t1[1])} ${f(belly[0])} ${f(belly[1])} Q${f(t2[0])} ${f(t2[1])} ${f(k2[0])} ${f(k2[1])}`;
+  return `<path d="${wood}" fill="none" stroke="${OL}" stroke-width="${3 + OW * 2}" stroke-linecap="round"/><path d="${wood}" fill="none" stroke="${WOOD[0]}" stroke-width="3" stroke-linecap="round"/><path d="M${f(k1[0])} ${f(k1[1])} L${f(k2[0])} ${f(k2[1])}" stroke="${OL}" stroke-width="1"/>`;
 }
 function lanceSvg(G, ang, T, flap = 0) {
   const d = dirv(ang);
@@ -1028,8 +1347,8 @@ function drawCavalry(dir, P, T) {
     const G = add(Sh, P.lance.g);
     const arm = limb2(Sh, G, 6, 6, 1, 4.8, T.d);
     s += arm.svg;
-    if (P.lance.sw) s += swoosh(add(G, [0, 0]), 8, -70, 70, 2.4);
-    s += lanceSvg(G, P.lance.ang, T, P.flap);
+    if (P.lance.sw && CAV_SWOOSH) s += swoosh(add(G, [0, 0]), 8, -70, 70, 2.4);
+    s += CAV_WEAPON(G, P.lance.ang, T, P.flap);
     s += hand(arm.end);
     return sh + `<g transform="translate(${cx} ${CG}) scale(${CAV_SCALE}) rotate(${f(P.tilt)}) translate(${-cx + P.lunge} ${-CG})">${s}</g>`;
   }
@@ -1073,7 +1392,7 @@ function drawCavalry(dir, P, T) {
     const G = add(Sr, [P.lance.g[0] * 0.35 + 3, P.lance.g[1] - 1]);
     const lanceAng = anglePhase(P.lance.ang, 'south');
     const ar = limb2(Sr, G, 6, 6, -1, 4.8, T.d);
-    s += ar.svg + lanceSvg(G, lanceAng, T, P.flap) + hand(ar.end);
+    s += ar.svg + CAV_WEAPON(G, lanceAng, T, P.flap) + hand(ar.end);
     const Sl = [cx - 6.5, seat - 12];
     const al = limb2(Sl, [cx - 7, seat + 2], 6, 6, 1, 4.8, T.m);
     s += al.svg + hand(al.end);
@@ -1103,7 +1422,7 @@ function drawCavalry(dir, P, T) {
   const G = add(Sr, [P.lance.g[0] * 0.35 + 3, P.lance.g[1] - 1]);
   const lanceAng = anglePhase(P.lance.ang, 'north');
   const ar = limb2(Sr, G, 6, 6, -1, 4.8, T.d);
-  s += ar.svg + lanceSvg(G, lanceAng, T, P.flap) + hand(ar.end);
+  s += ar.svg + CAV_WEAPON(G, lanceAng, T, P.flap) + hand(ar.end);
   const Sl = [cx - 6.5, seat - 12];
   const al = limb2(Sl, [cx - 8, seat + 1], 6, 6, 1, 4.8, T.m);
   s += al.svg + hand(al.end);
@@ -1961,6 +2280,7 @@ function withKit(kit, fn) {
   }
 }
 const KNIGHT_KIT = { horse: ['#aab3bd', '#6f7a88'], mane: ['#3d4552', '#252b35'] }; // dapple-grey warhorse vs the chestnut light cavalry
+const HORSE_ARCHER_KIT = { body: 'cavalry', cape: ['#c9a86a', '#8f7240'], horse: ['#8b5a35', '#5a3720'], mane: ['#2a1c12', '#170f09'], helm: 'turban', trap: 'leather', bowHand: true };
 // ---------------------------------------------------------------- COMMANDERS (hero_<id>): public commanders, one accent kit each
 // Built on their body kind (infantry / archer / cavalry) with a cape, a helm or headwrap silhouette, a mount trapping or a
 // different weapon. Faces stay the small flat dot faces of the base bodies; no emblems with figures, no text.
@@ -1976,12 +2296,9 @@ function staff(G, ang) {
 }
 const HK = {
   salahuddin: { body: 'infantry', cape: ['#2f9d63', '#1b6340'], horse: ['#ece9e1', '#b4b0a6'], mane: ['#d3cfc4', '#a09c92'], helm: 'spike', trap: 'gold' },
-  ertugrul: { body: 'archer', cape: ['#9a4325', '#612612'], horse: ['#7d4c2b', '#4c2b16'], mane: ['#22160e', '#150d08'], helm: 'felt', trap: 'leather', bowBack: true },
   harun: { body: 'infantry', cape: ['#34343f', '#16161c'], horse: ['#3b3339', '#1f1a1e'], mane: ['#121014', '#0a090c'], helm: 'turbanTall', trap: 'gold' },
   baybars: { body: 'infantry', cape: ['#f2b53c', '#b97b12'], horse: ['#e7c47e', '#b58d46'], mane: ['#f4ead0', '#c9bb98'], helm: 'plume', trap: 'gold' },
   suleiman: { body: 'infantry', cape: ['#9c2b49', '#5f1730'], helm: 'turbanBig' },
-  ibnTaymiyyah: { body: 'infantry', cape: ['#e8eadf', '#a8ac9f'], helm: 'turban', weapon: staff, noShield: true },
-  nizam: { body: 'archer', cape: ['#3560b0', '#1e3a78'], helm: 'tallhat' },
   alpArslan: { body: 'archer', cape: ['#22979c', '#0f5a5e'], helm: 'furHelm' },
   umarMukhtar: { body: 'archer', cape: ['#efe6cf', '#b8ac8a'], helm: 'wrap' },
 };
@@ -2131,10 +2448,12 @@ function bowBack(dir, P) {
   const wood = `M${f(bx + 2)} ${f(seat - 27)} Q${f(bx - 7)} ${f(seat - 12)} ${f(bx + 2)} ${f(seat + 1)}`;
   return `<path d="${wood}" fill="none" stroke="${OL}" stroke-width="${3 + OW * 2}" stroke-linecap="round"/><path d="${wood}" fill="none" stroke="${WOOD[0]}" stroke-width="3" stroke-linecap="round"/><path d="M${f(bx + 2)} ${f(seat - 27)} L${f(bx + 2)} ${f(seat + 1)}" stroke="${OL}" stroke-width="1"/>`;
 }
-function heroCavalry(id) {
-  const K = HK[id];
+// a cavalry body dressed in a kit (cape, helm, trappings, an optional bow on the back): mounted commanders and the mounted archer
+function cavalryKit(K) {
   return (dir, P, T) =>
     withKit(K, () => {
+      if (K.bowHand) { CAV_WEAPON = (G, ang) => bowHeldSvg(G, ang); CAV_SWOOSH = false; }
+      try {
       const cx = CCX;
       const bob = P.bob;
       const seat = (dir === 'east' ? 42 : dir === 'south' ? 40 : 41) - bob;
@@ -2148,13 +2467,14 @@ function heroCavalry(id) {
       o += capeSvg(dir, { x: dir === 'east' ? rx : cx, sy: seat - 12.4, hem: seat + 5, hw: dir === 'east' ? 6 : 7, flap: P.flap }, K, T, false);
       o += helmSvg(K.helm, dir, hx, hy, K, T, P.flap);
       return base + `<g transform="${tr}">${o}</g>`;
+      } finally { CAV_WEAPON = (G, ang, T, flap) => lanceSvg(G, ang, T, flap); CAV_SWOOSH = true; }
     });
 }
 const HERO_UNITS = {};
 for (const [id, K] of Object.entries(HK)) {
   const name = 'hero_' + id;
   if (K.body === 'cavalry') {
-    HERO_UNITS[name] = { W: CW, H: CH, ax: CCX, ay: CG, pose: cavPose, draw: heroCavalry(id), shell: false, like: 'cavalry' };
+    HERO_UNITS[name] = { W: CW, H: CH, ax: CCX, ay: CG, pose: cavPose, draw: cavalryKit(K), shell: false, like: 'cavalry' };
   } else if (K.body === 'infantry') {
     HERO_UNITS[name] = { W: 64, H: 64, ax: 32, ay: 58, pose: infantryPose, draw: heroHumanoid(id, drawInfantry), pants: '#6b5a48', shell: true, like: 'infantry' };
   } else {
@@ -2168,12 +2488,20 @@ const UNITS = {
   // Brute: the standard footman, sword only (no shield) so he is never mistaken for the shield soldier
   infantry: { W: 64, H: 64, ax: 32, ay: 58, pose: brutePose, draw: (d, P, T) => withKit({ noShield: true }, () => drawInfantry(d, P, T)), pants: '#6b5a48', shell: true },
   archer: { W: 64, H: 64, ax: 32, ay: 58, pose: archerPose, draw: drawArcher, pants: '#6a4f33', shell: true },
+  naphtha: { W: 64, H: 64, ax: 32, ay: 58, pose: archerPose, draw: drawNaphtha, pants: '#5c3a24', shell: true, like: 'archer' },
+  janissary: { W: 64, H: 64, ax: 32, ay: 58, pose: archerPose, draw: drawJanissary, pants: '#5a2a20', shell: true, like: 'archer' },
+  rifleman: { W: 64, H: 64, ax: 32, ay: 58, pose: archerPose, draw: drawRifleman, pants: '#8c7f62', shell: true, like: 'archer' },
   cavalry: { W: CW, H: CH, ax: CCX, ay: CG, pose: cavPose, draw: drawCavalry, shell: false },
   boat: { W: BW, H: BH, ax: BAX, ay: BAY, pose: boatPose, draw: drawBoat, shell: false, die: boatDie },
   shieldman: { like: 'infantry', W: 64, H: 64, ax: 32, ay: 58, stance: true, pose: infantryPose, draw: (d, P, T) => { SHIELD_SCALE = P.big ? 1.5 : 1; try { return drawInfantry(d, P, T); } finally { SHIELD_SCALE = 1; } }, pants: '#4d4a55', shell: true },
   spearman: { stance: true, W: 96, H: 64, ax: 32, ay: 58, pose: spearmanPose, draw: drawSpearman, pants: '#6b5a48', shell: true },
   knight: { W: KW, H: KH, ax: KAX, ay: KAY, pose: knightPose, draw: (d, P, T) => withKit(KNIGHT_KIT, () => drawKnight(d, P, T)), shell: false },
+  // Mounted archer (Baybars's Mamluks, Alp Arslan's horse archers): a light rider in a sand cape and turban, bay horse, bow on the back
+  horseArcher: { W: CW, H: CH, ax: CCX, ay: CG, pose: cavPose, draw: cavalryKit(HORSE_ARCHER_KIT), shell: false, like: 'cavalry' },
   mangonel: { W: MW, H: MH, ax: 48, ay: MAY, pose: mangonelPose, draw: drawMangonel, shell: false, die: mangonelDie },
+  bombard: { W: MW, H: MH, ax: 48, ay: MAY, pose: bombardPose, draw: drawBombard, shell: false, die: bombardDie },
+  yurt: { W: MW, H: MH, ax: 48, ay: MAY, pose: yurtPose, draw: drawYurt, shell: false, die: yurtDie },
+  trader: { W: MW, H: MH, ax: 48, ay: MAY, pose: traderPose, draw: drawTrader, shell: false, die: traderDie },
   hero_agent: { W: 64, H: 64, ax: 32, ay: 58, pose: agentPose, draw: drawAgent, pants: AG.pants, legKit: AG.legs, shell: true, die: agentDie },
   hero_ahmad: { W: 64, H: 64, ax: 32, ay: 58, pose: ahmadPose, draw: drawAhmad, lower: ahmadLower, shell: false, die: ahmadDie },
 };
@@ -2682,7 +3010,139 @@ function workshop(T) {
   return { svg: s, W, H, ax: 42, ay: 70 };
 }
 
-const BUILD = { citadel, barracks, stable, goldMine, archerTower: tower, watchtower, palisade, dock, workshop, flag: flagPost };
+// armoury: 2x2 stone forge with a chimney, an anvil and a glowing hearth under a team awning, a weapon rack of spears
+// and a round shield beside it
+function armoury(T) {
+  const W = 84;
+  const H = 84;
+  let s = SHADOW(42, 74, 38, 7);
+  // stone chimney at the back right, with a lit cap
+  s += cel(R(58, 4, 13, 40, 1.5), STONE[0], STONE[1], -2, 0);
+  s += cel(R(56, 2, 17, 5, 1.5), STONE2[0], STONE2[1], 0, -0.8);
+  // main block: stone walls with mortar courses
+  s += cel(R(8, 30, 68, 42, 2), STONE[0], STONE[1], -3, -1);
+  for (const y of [40, 50, 60]) s += `<path d="M9 ${y} H75" stroke="${STONE[1]}" stroke-width="0.9" opacity=".7"/>`;
+  for (const [x, y] of [[20, 30], [40, 30], [60, 30], [30, 40], [50, 40], [20, 50], [62, 50], [34, 60], [56, 60]]) s += `<path d="M${x} ${y} V${y + 10}" stroke="${STONE[1]}" stroke-width="0.9" opacity=".6"/>`;
+  // flat timber roof edge
+  s += cel(R(5, 26, 74, 6, 1.6), WOOD[0], WOOD[1], 0, -1);
+  // the hearth: a dark arch with an orange glow
+  s += cel(PA('M30 72 V56 Q42 44 54 56 V72Z'), '#3f2a1c', '#24170e', 0, 0);
+  s += `<ellipse cx="42" cy="66" rx="8" ry="4.5" fill="#f08a2c" opacity=".9"/><ellipse cx="42" cy="66.5" rx="4.5" ry="2.4" fill="#ffd36a"/>`;
+  // team awning over the hearth
+  s += cel(PA('M24 50 L60 50 L64 57 L20 57Z'), T.m, T.d, -1.6, -0.6);
+  for (const x of [28, 36, 44, 52]) s += `<path d="M${x} 57 l2 3 l2 -3" fill="${T.d}" stroke="${OL}" stroke-width="0.8"/>`;
+  // anvil on a stump, in front of the hearth
+  s += cel(R(36, 74, 12, 6, 1.4), WOOD[0], WOOD[1], -0.8, -0.6);
+  s += cel(PA('M33 70 H51 L49 74 H35Z'), METAL[0], METAL[1], -0.8, -0.6);
+  s += cel(PA('M51 70 L56 71 L51 72.5Z'), METAL[0], METAL[1], 0, 0);
+  // weapon rack on the left: three spears leaning on a beam
+  s += cel(R(4, 52, 20, 3, 1), WOOD[0], WOOD[1], 0, -0.6);
+  for (const x of [7, 13, 19]) {
+    s += limb([[x, 78], [x + 2, 38]], 1.6, WOOD[1]);
+    s += cel(PA(`M${x + 2} 32 L${x + 4} 39 L${x} 39Z`), METAL[0], METAL[1], -0.4, -0.4);
+  }
+  // a round shield with the team colour, leaning on the right wall
+  s += cel(C(70, 66, 7.5), T.m, T.d, -1.4, -1);
+  s += cel(C(70, 66, 2.4), METAL[0], METAL[1], -0.4, -0.4);
+  // team pennant on the roof's left corner
+  s += limb([[7, 27], [7, 8]], 1.4, WOOD[0]);
+  s += cel(PA('M8 8 L20 11 L8 14Z'), T.m, T.d, -0.8, -0.4);
+  return { svg: s, W, H, ax: 42, ay: 74 };
+}
+
+// gun battery (Suleiman): a crescent of wicker gabions filled with earth around a bronze gun, stone shot stacked beside it
+function battery(T) {
+  const W = 84;
+  const H = 76;
+  let s = SHADOW(42, 68, 38, 7);
+  // earth platform
+  s += cel(E(42, 60, 36, 11), '#b08a56', '#7d5f35', 0, -1.4);
+  // the gun, pointing up-right over the gabions
+  s += cel(R(30, 50, 26, 7, 2), WOOD[0], WOOD[1], 0, -1);
+  s += cel(PA('M28 46 L64 30 L67 37 L31 53Z'), BRASS[0], BRASS[1], -1.6, -1.6);
+  s += cel(E(65.6, 33.4, 3, 4.4, -24), BRASS[1], '#7d5a1c', 0, 0) + `<ellipse cx="66" cy="33.2" rx="1.5" ry="2.6" transform="rotate(-24 66 33.2)" fill="#2a1e14"/>`;
+  // gabions: woven baskets of earth in a ring in front
+  for (const [x, y] of [[14, 56], [24, 62], [36, 66], [50, 66], [62, 62], [72, 55]]) {
+    s += cel(R(x - 6, y - 12, 12, 14, 3), '#c49a5c', '#8a6534', -1.4, 0);
+    for (const yy of [y - 8, y - 4, y]) s += `<path d="M${x - 6} ${yy} H${x + 6}" stroke="#8a6534" stroke-width="0.9" opacity=".8"/>`;
+    s += `<ellipse cx="${x}" cy="${y - 12}" rx="6" ry="2" fill="#6b4a2a"/>`;
+  }
+  // stone shot pyramid and a powder keg
+  for (const [x, y] of [[8, 70], [14, 70], [11, 65]]) s += cel(C(x, y, 3.2), MROCK[0], MROCK[1], -0.8, -0.8);
+  s += cel(R(70, 62, 9, 11, 2.4), WOOD[0], WOOD[1], -1, 0) + `<path d="M70 65 H79 M70 70 H79" stroke="#5b5f66" stroke-width="1.2"/>`;
+  // team banner
+  s += limb([[18, 46], [18, 18]], 1.6, WOOD[0]);
+  s += cel(PA('M19 18 L34 22 L19 27Z'), T.m, T.d, -1, -0.5);
+  return { svg: s, W, H, ax: 42, ay: 68 };
+}
+
+// well (Salahuddin): a round stone well with water inside, a little team-coloured roof on two posts, a rope and a bucket
+function well(T) {
+  const W = 32;
+  const H = 48;
+  let s = SHADOW(16, 40, 15, 4);
+  // posts behind the ring
+  for (const x of [5, 27]) s += cel(R(x - 1.6, 12, 3.2, 26, 1), WOOD[0], WOOD[1], -0.8, 0);
+  // stone ring: back lip, water, front wall
+  s += cel(E(16, 30, 13, 5), STONE2[0], STONE2[1], 0, -0.6);
+  s += `<ellipse cx="16" cy="30.4" rx="10" ry="3.4" fill="#3f78a8"/><ellipse cx="14" cy="29.8" rx="4" ry="1.1" fill="#9fd0ea" opacity=".8"/>`;
+  s += cel(PA('M3 30 V37 Q16 44 29 37 V30 Q16 37 3 30Z'), STONE[0], STONE[1], -1.4, -0.6);
+  for (const x of [9, 16, 23]) s += `<path d="M${x} ${x === 16 ? 34 : 33.2} v5.6" stroke="${STONE[1]}" stroke-width="0.8" opacity=".6"/>`;
+  s += `<path d="M4 34.2 Q16 40.6 28 34.2" stroke="${STONE[1]}" stroke-width="0.8" fill="none" opacity=".6"/>`;
+  // crossbeam, rope and bucket
+  s += limb([[4, 15], [28, 15]], 2.2, WOOD[0]);
+  s += `<path d="M16 15 V24" stroke="${OL}" stroke-width="1.6"/><path d="M16 15 V24" stroke="${SACK[0]}" stroke-width="0.8"/>`;
+  s += cel(PA('M12.5 23.4 H19.5 L18.6 28.6 H13.4Z'), WOOD[0], WOOD[1], -0.6, -0.4);
+  // team roof
+  s += cel(PA('M1 15 L16 4 L31 15Z'), T.m, T.d, -1.6, -0.8);
+  return { svg: s, W, H, ax: 16, ay: 36 };
+}
+
+// camp (Umar Mukhtar): a low dark goat-hair tent on two poles with guy ropes, a water skin and a team pennant
+function camp(T) {
+  const W = 44;
+  const H = 46;
+  let s = SHADOW(22, 39, 19, 4);
+  // guy ropes
+  s += `<path d="M3 38 L10 22 M41 38 L34 22" stroke="${SACK[1]}" stroke-width="0.9"/>`;
+  // tent body: a sagging dark roof over an open front
+  s += cel(PA('M5 38 L9 22 Q22 15 35 22 L39 38Z'), '#5a4636', '#3a2c22', -1.6, -0.8);
+  s += `<path d="M9 22 Q22 26 35 22" stroke="#2c2018" stroke-width="1" fill="none"/>`;
+  for (const x of [15, 22, 29]) s += `<path d="M${x} ${x === 22 ? 17.6 : 19} L${x + (x - 22) * 0.35} 38" stroke="#46362a" stroke-width="0.8" opacity=".8"/>`;
+  // open front with a striped rug inside
+  s += cel(PA('M16 38 L19 27 H25 L28 38Z'), '#2a1e16', '#1c140e', 0, 0);
+  s += `<path d="M17.4 34 H26.6 M18.2 31 H25.8" stroke="${T.m}" stroke-width="1.3"/>`;
+  // poles and a team pennant on the tallest
+  s += limb([[22, 18], [22, 4]], 1.6, WOOD[0]);
+  s += cel(PA('M23 5 L34 8 L23 12Z'), T.m, T.d, -1, -0.4);
+  // water skin by the door
+  s += cel(E(36, 36, 3.2, 2.4), SACK[0], SACK[1], -0.6, -0.4);
+  return { svg: s, W, H, ax: 22, ay: 38 };
+}
+
+// market (Harun): a 2x2 stall plaza with a big team-striped awning, stacked crates, sacks and a scale
+function market(T) {
+  const W = 84;
+  const H = 76;
+  let s = SHADOW(42, 68, 38, 6);
+  s += cel(E(42, 60, 36, 11), '#cdb27a', '#9a8250', 0, -1.2); // trodden plaza
+  s += cel(R(10, 40, 64, 22, 3), '#8a5a32', '#5c3a1e', -1, -0.8); // counter / stall body
+  s += `<path d="M12 50 H72 M12 56 H72" stroke="#5c3a1e" stroke-width="1" opacity=".7"/>`;
+  for (const x of [14, 70]) s += limb([[x, 40], [x, 14]], 2.6, WOOD[1]) + limb([[x, 40], [x, 14]], 1.4, WOOD[0]); // posts
+  // awning of alternating stripes
+  s += cel(PA('M6 18 L78 18 L72 32 L12 32Z'), CREAM[0], CREAM[1], -1.6, -0.8);
+  for (let k = 0; k < 5; k++) s += `<path d="M${12 + k * 12} 18 L${14 + k * 10} 32 L${24 + k * 10} 32 L${24 + k * 12} 18Z" fill="${T.m}" opacity=".95"/>`;
+  s += `<path d="M6 18 L78 18 L72 32 L12 32Z" fill="none" ${S_()}/>`;
+  // goods: sacks, crates, a pot
+  s += cel(C(24, 46, 5), SACK[0], SACK[1], -1, -1) + cel(C(34, 47, 4.4), SACK[0], SACK[1], -1, -1);
+  s += cel(R(46, 42, 11, 10, 1.5), WOOD[0], WOOD[1], -1, 0) + `<path d="M46 47 H57 M51.5 42 V52" stroke="${WOOD[1]}" stroke-width="1"/>`;
+  s += cel(E(64, 48, 4, 5), '#b5483a', '#7a2c20', -0.8, -0.6);
+  // coin pennant
+  s += limb([[42, 18], [42, 6]], 1.4, WOOD[0]) + cel(PA('M43 6 l10 3 l-10 3Z'), T.m, T.d, -0.6, -0.4);
+  return { svg: s, W, H, ax: 42, ay: 68 };
+}
+
+const BUILD = { citadel, barracks, stable, goldMine, archerTower: tower, watchtower, palisade, dock, workshop, flag: flagPost, armoury, well, battery, camp, market };
 for (const [name, fn] of Object.entries(BUILD)) {
   for (const team of Object.keys(TEAMS)) {
     const b = fn(TEAMS[team]);

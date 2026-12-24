@@ -1,3 +1,4 @@
+import { MAPGEN } from "@hoj/sim";
 import { describe, expect, it } from "vitest";
 import { decodeSnap, type ServerMsg } from "@hoj/protocol";
 import { GRACE_MS, OWNER_GRACE_MS, Room, type Conn } from "../src/room";
@@ -118,7 +119,7 @@ describe("room lobby", () => {
     expect(room.lobby.map).toBe("hattin");
     expect(room.lobby.seats).toHaveLength(4);
     room.message(b, { t: "seat", seat: 1, set: { commander: "baybars", team: 0 } });
-    room.message(b, { t: "seat", seat: 0, set: { commander: "ertugrul" } }); // not allowed: someone else's seat
+    room.message(b, { t: "seat", seat: 0, set: { commander: "baybars" } }); // not allowed: someone else's seat
     expect(room.lobby.seats[1]!.commander).toBe("baybars");
     expect(room.lobby.seats[0]!.commander).toBe("random");
     room.message(a, { t: "seat", seat: 2, set: { kind: "ai", level: "hard" } });
@@ -218,7 +219,9 @@ describe("room match", () => {
     expect(room.playing).toBe(true);
     expect(a.last("ready")).toMatchObject({ seat: 0, players: 3 });
     expect(b.last("ready")).toMatchObject({ seat: 1 });
-    expect(a.last("ready")!.map.tiles.length).toBe(96 * 96);
+    const map = a.last("ready")!.map;
+    expect(map.tiles.length).toBe(map.w * map.h); // a three-player steppe: square, sized by MAPGEN.sizes
+    expect(map.w).toBe(MAPGEN.sizes[3]![0]);
     room.tick();
     room.tick();
     expect(a.snaps.length).toBe(2);

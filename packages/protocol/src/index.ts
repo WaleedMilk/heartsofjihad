@@ -9,7 +9,8 @@ export interface MapData {
   h: number;
   tiles: Uint8Array;
   starts: Array<{ x: number; y: number }>;
-  gold: Array<{ x: number; y: number }>;
+  /** gold veins; kind main | natural | rich (unset = natural) */
+  gold: Array<{ x: number; y: number; kind?: "main" | "natural" | "rich" }>;
   seed: number;
 }
 
@@ -62,6 +63,14 @@ export interface SnapMsg {
   winner: number;
   /** player wearing the crown (clear leader), -1 = nobody */
   leader: number;
+  /** per player: finished upgrades as bits (index in UPGRADE_IDS); only the viewer's team is filled in */
+  upg: number[];
+  /** the viewer's leader power cooldowns in seconds, one per slot (empty with no leader) */
+  pw: number[];
+  /** Firestorm blazes the viewer can see: x, y, radius, seconds left, four numbers each */
+  bz: number[];
+  /** players who have been eliminated (their last Citadel fell) */
+  out: number[];
   /** King of the Hill: seconds banked per team, empty when off */
   hold: number[];
   wind: [number, number];
@@ -74,14 +83,14 @@ export interface SnapMsg {
 
 // ---- local mode: client <-> sim Web Worker ----
 export type SimIn =
-  | { t: "init"; seed: number; players: number; map?: string; sandbox?: boolean; teams?: number[]; commanders?: Array<string | null>; /** false = no river flood / no sandstorm */ flood?: boolean; storm?: boolean; /** Regicide mutator */ regicide?: boolean; /** King of the Hill mutator */ koth?: boolean; /** per-player speed handicap, percent */ handicaps?: number[]; /** AI difficulty per player index (easy | normal | hard) */ levels?: string[]; /** players run by scripted bots */ bots?: number[]; speed?: number }
+  | { t: "init"; seed: number; players: number; map?: string; sandbox?: boolean; teams?: number[]; commanders?: Array<string | null>; /** false = no river flood / no sandstorm */ flood?: boolean; storm?: boolean; /** false = nothing can be set alight */ fire?: boolean; /** Regicide mutator */ regicide?: boolean; /** King of the Hill mutator */ koth?: boolean; /** per-player speed handicap, percent */ handicaps?: number[]; /** AI difficulty per player index (easy | normal | hard) */ levels?: string[]; /** players run by scripted bots */ bots?: number[]; speed?: number }
   | { t: "cmd"; cmd: Command }
   | { t: "viewer"; player: number }
   | { t: "speed"; speed: number }
   /** offline only: freeze / resume the simulation */
   | { t: "pause"; paused: boolean };
 
-export type SimOut = { t: "ready"; map: MapData; players: number; teams: number[] } | SnapMsg;
+export type SimOut = { t: "ready"; map: MapData; players: number; teams: number[]; /** false = the Fire match option is off (absent = on) */ fire?: boolean } | SnapMsg;
 
 // ---- online mode (M5) ----
 export * from "./codec";
@@ -105,6 +114,8 @@ export interface LobbyState {
   /** map events switched on for this match */
   flood: boolean;
   storm: boolean;
+  /** false = nothing can be set alight this match */
+  fire: boolean;
   /** Regicide: losing your commander eliminates you */
   regicide: boolean;
   /** King of the Hill: hold the centre for 3 minutes to win */
@@ -118,7 +129,7 @@ export interface LobbyState {
 
 export type ClientMsg =
   | { t: "join"; name: string; token?: string }
-  | { t: "config"; map?: string; players?: number; flood?: boolean; storm?: boolean; regicide?: boolean; koth?: boolean }
+  | { t: "config"; map?: string; players?: number; flood?: boolean; storm?: boolean; fire?: boolean; regicide?: boolean; koth?: boolean }
   | { t: "seat"; seat: number; set: Partial<Pick<SeatInfo, "kind" | "team" | "commander" | "level" | "name" | "handicap">> }
   | { t: "start" }
   /** host only, mid-match: end the game for everyone (no winner) */
@@ -136,7 +147,7 @@ export type ServerMsg =
   /** `spectator`: no seat (seat is the player whose view you follow); you can watch but not command */
   | { t: "welcome"; seat: number; token: string; spectator?: boolean }
   | { t: "lobby"; lobby: LobbyState }
-  | { t: "ready"; map: WireMap; players: number; teams: number[]; seat: number; /** built road tile indices, so a reconnecting or late client matches the world */ roads?: number[]; /** tiles the team has already explored (packMask), so a rejoin keeps its map memory */ explored?: string; /** enemy Citadels and flags on tiles the team has explored, flat [id, owner, kind (0 citadel, 1 flag), x, y], so a rejoin remembers their borders */ sources?: number[] }
+  | { t: "ready"; map: WireMap; players: number; teams: number[]; seat: number; /** false = the Fire match option is off (absent = on) */ fire?: boolean; /** built road tile indices, so a reconnecting or late client matches the world */ roads?: number[]; /** tiles the team has already explored (packMask), so a rejoin keeps its map memory */ explored?: string; /** enemy Citadels and flags on tiles the team has explored, flat [id, owner, kind (0 citadel, 1 flag), x, y], so a rejoin remembers their borders */ sources?: number[] }
   /** the explored map of the team that `seat` belongs to, sent when a watcher switches to that view */
   | { t: "explored"; seat: number; bits: string }
   | { t: "pong"; ts: number }

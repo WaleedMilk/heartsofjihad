@@ -1,7 +1,8 @@
 import {
   ALL_COMMANDER_IDS, COMMANDERS, HERO_FX, POINT_FLOATS, POINT_KINDS, POINTS, unitDef,
-  BUILDING_FLOATS, BUILDING_KINDS, BUILDINGS, canPlace, computeTerritory, countOwned, sourcesOf, territoryAllows, unitCapFromTiles, type TSource, FLAG, BFLAG, isForest, stormCovers, T, UNIT_FLOATS, UNIT_KINDS, UNITS,
-  type BuildingKind, type UnitKind,
+  TERRITORY, VEINS, ECONOMY,
+  BUILDING_FLOATS, BUILDING_KINDS, BUILDINGS, canPlace, computeTerritory, countOwned, settleAllows, sourcesOf, territoryAllows, unitCapFromTiles, type TSource, FLAG, BFLAG, isForest, stormCovers, T, UNIT_FLOATS, UNIT_KINDS, UNITS,
+  UPGRADE_IDS, buildingMaxHp, commanderIdOf, QUEUE_BASE, type BuildingKind, type CommanderId, type UnitKind,
 } from "@hoj/sim";
 import { unpackMask, type MapData, type SnapMsg } from "@hoj/protocol";
 import { Application, Container, Graphics, Sprite, Text, Texture } from "pixi.js";
@@ -38,6 +39,8 @@ export interface UView {
 export interface BView {
   id: number; owner: number; kind: BuildingKind; x: number; y: number; w: number; h: number;
   hp: number; maxHp: number; progress: number; qLen: number; qProg: number; flags: number; aimX: number; aimY: number;
+  /** an Armoury's upgrade in progress (`UPGRADE_IDS`), else null; its progress is `qProg` */
+  research: string | null;
   /** queued unit kinds, head first */
   queue: UnitKind[];
   /** damage overlay sprite (swapped by health) and the footprint class used to pick it */
@@ -52,8 +55,8 @@ interface Fx { k: "puff" | "splash" | "boom" | "spark"; x: number; y: number; t0
 
 /** commanders with their own sprite set (the easter eggs); everyone else uses their body kind */
 const HERO_SPRITE: Record<string, string> = {
-  agent: "hero_agent", ahmadRaza: "hero_ahmad", salahuddin: "hero_salahuddin", ertugrul: "hero_ertugrul", suleiman: "hero_suleiman", harun: "hero_harun",
-  ibnTaymiyyah: "hero_ibnTaymiyyah", nizam: "hero_nizam", baybars: "hero_baybars", alpArslan: "hero_alpArslan", umarMukhtar: "hero_umarMukhtar",
+  agent: "hero_agent", ahmadRaza: "hero_ahmad", salahuddin: "hero_salahuddin", suleiman: "hero_suleiman", harun: "hero_harun",
+  baybars: "hero_baybars", alpArslan: "hero_alpArslan", umarMukhtar: "hero_umarMukhtar",
 };
 
 const SNAP_MS = 100;
@@ -88,12 +91,23 @@ export class Game {
   pop: Int32Array = new Int32Array(2);
   /** players whose Citadel we have seen fall (their start marker leaves the minimap) */
   fallen = new Set<number>();
+  /** the viewer's finished upgrades, as bits by index in UPGRADE_IDS */
+  upgrades = 0;
+  hasUpgrade(id: string): boolean { return (this.upgrades & (1 << UPGRADE_IDS.indexOf(id))) !== 0; }
   /** player names by seat (set by the lobby online, "You"/"AI n" offline); falls back to the colour name */
   names: string[] = [];
+  /** false when the Fire match option is off: no torching (set from the ready message) */
+  fireOn = true;
+  /** the viewer's leader power cooldowns in seconds (from the snapshot; empty with no leader) */
+  powerCd: number[] = [];
+  /** Firestorm blazes in sight: x, y, radius, seconds left (four numbers each) */
+  blazes: number[] = [];
   /** people watching the match without a seat (online only) */
   spectators = 0;
   /** HTML-safe display name of a player seat */
   nameOf(p: number): string { return esc(this.names[p] || TEAM_NAMES[p % 6]!); }
+  /** the leader a player picked (from the snapshot), or null for none */
+  commanderOf(p: number): CommanderId | null { return commanderIdOf(this.heroes[p * 3] ?? 0) ?? null; }
   tick = 0;
   winner = -2;
   /** player wearing the crown (clear leader), -1 = nobody */
@@ -219,6 +233,12 @@ export class Game {
         }
         node.addChild(dep);
       }
+      // a rich vein is a bigger heap with a warm glow; a starting vein a smaller one
+      if (d.kind === "rich") {
+        const glow = new Graphics().ellipse(0, 4, 30, 15).fill({ color: 0xffd34a, alpha: 0.22 });
+        node.addChildAt(glow, 0);
+        node.scale.set(1.35);
+      } else if (d.kind === "main") node.scale.set(0.85);
       node.position.set(cx, cy + 6 - this.elev(d.x + 0.5, d.y + 0.5));
       node.zIndex = cy + 6;
       this.entities.addChild(node);
@@ -316,6 +336,7 @@ export class Game {
       case "bridge": case "fall": audio.play("collapse", Math.max(n, 0.5)); break;
       case "missile": audio.play("missileLaunch", 1); break;
       case "strike": audio.play("blast", 1); break;
+      case "shell": audio.play("citadelHit", n * 0.9); break;
       case "laser": audio.play("laser", Math.max(n, 0.6)); break;
       case "floodWarn": audio.play("floodWarn", 1); break;
       case "flood": audio.play("flood", 1); break;
@@ -352,6 +373,9 @@ export class Game {
     this.tick = m.tick;
     this.winner = m.winner;
     this.leader = m.leader;
+    // a player is out only when their last Citadel has fallen (they may build more than one)
+    for (const p of m.out ?? []) this.fallen.add(p);
+    this.upgrades = m.upg?.[this.viewer] ?? 0;
     this.hold = m.hold;
     if (m.report) this.report = m.report;
     this.env = m.env;
@@ -362,6 +386,8 @@ export class Game {
     this.pop = m.pop;
     this.points = m.points;
     this.heroes = m.heroes;
+    this.powerCd = m.pw;
+    this.blazes = m.bz;
     this.veins = m.veins;
     this.vis = m.vis;
     this.lastSnapAt = now;
@@ -408,7 +434,7 @@ export class Game {
       v.hp = m.units[i + 5]!; v.flags = m.units[i + 7]!;
       if (v.flags & FLAG.attacking) {
         const nr = this.near(v.cx, v.cy);
-        if (kind === "archer") arrowNear = Math.max(arrowNear, nr); else swordNear = Math.max(swordNear, nr);
+        if (kind === "archer" || kind === "horseArcher") arrowNear = Math.max(arrowNear, nr); else swordNear = Math.max(swordNear, nr);
       }
       v.facing = m.units[i + 6]!;
       v.aimX = m.units[i + 8]!; v.aimY = m.units[i + 9]!;
@@ -458,11 +484,18 @@ export class Game {
           if (now - (this.citadelHitAt.get(b.id) ?? 0) > 450) { this.citadelHitAt.set(b.id, now); audio.play("citadelHit", this.isMine(b.owner) ? 0.9 : 0.55); }
         }
       }
+      b.maxHp = buildingMaxHp(this.commanderOf(b.owner), b.kind); // a doctrine may weaken towers or Citadels
       b.hp = m.buildings[i + 5]!; b.progress = m.buildings[i + 6]!; b.qLen = m.buildings[i + 7]!;
       this.updateDamage(b); b.qProg = m.buildings[i + 8]!;
       b.flags = m.buildings[i + 9]!; b.aimX = m.buildings[i + 10]!; b.aimY = m.buildings[i + 11]!;
       b.queue = [];
-      for (let p = m.buildings[i + 12]!; p >= 1; p = Math.floor(p / 10)) { const k = UNIT_KINDS[(p % 10) - 1]; if (k) b.queue.push(k); }
+      if (kind === "armoury") {
+        // an Armoury's queue fields carry its research, not units
+        const res = b.qLen > 0 ? UPGRADE_IDS[m.buildings[i + 12]! - 1] ?? null : null;
+        if (b.research && !res && this.isMine(b.owner)) audio.play("trainDone", 0.7);
+        b.research = res;
+        b.qLen = 0;
+      } else for (let p = m.buildings[i + 12]!; p >= 1; p = Math.floor(p / QUEUE_BASE)) { const k = UNIT_KINDS[(p % QUEUE_BASE) - 1]; if (k) b.queue.push(k); }
       b.stale = false;
     }
     for (const [id, b] of [...this.buildings]) {
@@ -480,6 +513,7 @@ export class Game {
       if (e.k === "death") { this.fx.push({ k: "puff", x: e.x, y: e.y, t0: now }); this.effects.dustPuff(e.x * TILE, e.y * TILE, true); }
       else if (e.k === "sweep" || e.k === "bridge") this.fx.push({ k: "splash", x: e.x, y: e.y, t0: now });
       else if (e.k === "ignite") this.fx.push({ k: "boom", x: e.x, y: e.y, t0: now });
+      else if (e.k === "shell") { this.fx.push({ k: "boom", x: e.x, y: e.y, t0: now }); if (e.x2 !== undefined && e.y2 !== undefined) this.fx.push({ k: "puff", x: e.x2, y: e.y2 - 0.6, t0: now }); this.effects.dustPuff(e.x * TILE, e.y * TILE, true); }
       else if (e.k === "missile") this.bigFx.push({ k: "missile", x: e.x, y: e.y, t0: now });
       else if (e.k === "strike") { this.bigFx.push({ k: "blast", x: e.x, y: e.y, t0: now }); this.shakeUntil = now + 700; }
       else if (e.k === "laser" && e.x2 !== undefined && e.y2 !== undefined) this.bigFx.push({ k: "laser", x: e.x, y: e.y, x2: e.x2, y2: e.y2, t0: now });
@@ -524,7 +558,6 @@ export class Game {
 
   private removeBuilding(id: number, b: BView): void {
     if (b.hp <= 1 || b.progress >= 1) this.leaveRubble(b);
-    if (b.kind === "citadel") this.fallen.add(b.owner);
     b.node.destroy({ children: true });
     this.buildings.delete(id);
     if (this.selectedBuilding === id) this.selectedBuilding = null;
@@ -677,7 +710,7 @@ export class Game {
     const scafArt = kind === "bridge" ? undefined : this.toon!.overlays[`scaffold_${d.w >= 3 ? "3x3" : d.w === 2 ? "2x2" : "1x1"}`];
     let scaf: Sprite | null = null;
     if (scafArt) { scaf = new Sprite(scafArt.tex); scaf.anchor.set(scafArt.ax, scafArt.ay); scaf.scale.set(SPRITE_SCALE); node.addChild(scaf); }
-    const b: BView = { id, owner, kind, x, y, w: d.w, h: d.h, hp: d.hp, maxHp: d.hp, progress: 0, qLen: 0, qProg: 0, flags: 0, aimX: 0, aimY: 0, queue: [], dmg: null, dmgStage: 0, scaf, node, stale: false, mask, lastDust: 0 };
+    const b: BView = { id, owner, kind, x, y, w: d.w, h: d.h, hp: d.hp, maxHp: d.hp, progress: 0, qLen: 0, qProg: 0, research: null, flags: 0, aimX: 0, aimY: 0, queue: [], dmg: null, dmgStage: 0, scaf, node, stale: false, mask, lastDust: 0 };
     this.buildings.set(id, b);
     return b;
   }
@@ -755,18 +788,21 @@ export class Game {
     this.map.gold.forEach((d, i) => {
       const node = this.veinNodes[i];
       if (!node) return;
-      const left = this.veins[i * 2] ?? 3500, workers = this.veins[i * 2 + 1] ?? 0;
-      const frac = Math.max(0, Math.min(1, left / 3500));
+      const full = d.kind ? VEINS[d.kind].gold : ECONOMY.veinGold;
+      const base = d.kind === "rich" ? 1.35 : d.kind === "main" ? 0.85 : 1;
+      const left = this.veins[i * 2] ?? full, workers = this.veins[i * 2 + 1] ?? 0;
+      const frac = Math.max(0, Math.min(1, left / full));
       const known = this.explored[this.viewer]?.[d.y * this.map.w + d.x] === 1;
       node.visible = known;
       if (!known) return;
       node.alpha = left <= 0 ? 0.35 : 0.55 + 0.45 * frac;
-      node.scale.set(left <= 0 ? 0.8 : 0.85 + 0.15 * frac);
+      node.scale.set(base * (left <= 0 ? 0.8 : 0.85 + 0.15 * frac));
       const x = (d.x + 0.5) * TILE, y = (d.y + 0.5) * TILE - this.elev(d.x + 0.5, d.y + 0.5);
       if (this.hover?.k === "v" && this.hover.id === i) {
         ov.ellipse(x, y + 4, 26, 15).fill({ color: 0xffe08a, alpha: 0.12 }).stroke({ width: 2, color: 0xffe08a, alpha: 0.95 });
         ov.rect(x - 18, y + 18, 36, 5).fill({ color: 0x000000, alpha: 0.65 }).rect(x - 18, y + 18, 36 * frac, 5).fill(0xf2c230);
-        for (let k = 0; k < 4; k++) ov.circle(x - 9 + k * 6, y + 29, 2.4).fill(k < workers ? 0xf2e3b0 : 0x3a3326).stroke({ width: 1, color: 0x15110c });
+        const crew = d.kind ? VEINS[d.kind].miners : ECONOMY.minersPerVein;
+        for (let k = 0; k < crew; k++) ov.circle(x - (crew - 1) * 3 + k * 6, y + 29, 2.4).fill(k < workers ? 0xf2e3b0 : 0x3a3326).stroke({ width: 1, color: 0x15110c });
       }
     });
   }
@@ -782,7 +818,7 @@ export class Game {
       const garrison = pts[i + 8]!;
       let pn = this.pointNodes.get(id);
       const flag = team >= 0 ? this.teamColor(team) : null;
-      const looted = kind === "ruins" && team >= 0;
+      const looted = false; // ruins keep paying while held: they always show their gold
       if (!pn) {
         const node = new Container();
         const art = new Graphics();
@@ -839,7 +875,7 @@ export class Game {
     const p = this.unitPos(v, 1);
     const base = this.camera.toScreen(p.x * TILE, p.y * TILE - this.elev(p.x, p.y));
     const z = this.camera.zoom;
-    const wide = v.kind === "cavalry" || v.kind === "knight" || v.kind === "mangonel" || v.kind === "boat";
+    const wide = v.kind === "cavalry" || v.kind === "knight" || v.kind === "horseArcher" || v.kind === "mangonel" || v.kind === "bombard" || v.kind === "yurt" || v.kind === "boat";
     const k = v.hero ? 1.3 : 1;
     const rx = (wide ? 20 : 13) * k * z, ry = (wide ? 19 : 17) * k * z;
     return { cx: base.x, cy: base.y - ry * 0.85, rx, ry };
@@ -943,7 +979,18 @@ export class Game {
   /** Why a building can't go here, for the toast: "" when it can. */
   placeWhy(kind: BuildingKind, tx: number, ty: number): string {
     if (!this.terr) return "";
-    return territoryAllows(this.terr.grid, this.map.w, this.map.h, this.terr.src, this.viewer, kind, tx, ty) ? "" : kind === "flag" ? "A flag must stand inside your borders, connected to your Citadel and 4 tiles from your other flags" : "Outside your borders: build a flag to claim more ground";
+    return territoryAllows(this.terr.grid, this.map.w, this.map.h, this.terr.src, this.viewer, kind, tx, ty) ? "" : kind === "flag" ? "A flag must stand inside your borders, connected to your Citadel and 4 tiles from your other flags" : kind === "camp" ? "A camp cannot stand on another player's ground, or within 4 tiles of your other camps and Citadels" : kind === "citadel" ? `A new Citadel must stand inside your borders, ${TERRITORY.citadelSpacing} tiles from your other Citadels` : "Outside your borders: build a flag to claim more ground";
+  }
+
+  /** Alp Arslan's yurt train: may a Citadel unpack at tx,ty (top-left)? */
+  settleWhy(tx: number, ty: number): string {
+    if (!this.terr) return "";
+    return settleAllows(this.terr.grid, this.map.w, this.map.h, this.terr.src, this.viewer, tx, ty) ? "" : `A Citadel cannot stand on another player's ground, or within ${TERRITORY.citadelSpacing} tiles of your other Citadels`;
+  }
+  settleOk(tx: number, ty: number): boolean {
+    if (this.settleWhy(tx, ty)) return false;
+    const refs = [...this.buildings.values()].map((b) => ({ kind: b.kind, x: b.x, y: b.y }));
+    return canPlace({ w: this.map.w, h: this.map.h, tiles: this.tiles, blocked: this.blocked, gold: this.map.gold }, refs, "citadel", tx, ty);
   }
 
   placeOk(kind: BuildingKind, tx: number, ty: number): boolean {
@@ -975,11 +1022,13 @@ export class Game {
     if (key !== this.stormKey) { // the front only moves with each snapshot: find its tiles then, not every frame
       this.stormKey = key;
       this.stormCells = [];
+      // the storm spares every Citadel (we draw it around the ones we know of)
+      const safeSpots = [...this.buildings.values()].filter((b) => b.kind === "citadel").map((b) => ({ x: b.x + 1.5, y: b.y + 1.5 }));
       const x0 = Math.max(0, Math.floor(sx - sr - 1)), x1 = Math.min(w - 1, Math.ceil(sx + sr + 1));
       const y0 = Math.max(0, Math.floor(sy - sr - 1)), y1 = Math.min(this.map.h - 1, Math.ceil(sy + sr + 1));
       for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
         const cx = tx + 0.5, cy = ty + 0.5;
-        if (stormCovers({ x: sx, y: sy, r: sr }, this.map.starts, cx, cy)) this.stormCells.push({ tx, ty, edge: Math.min(1, (sr - Math.hypot(cx - sx, cy - sy)) / 4) });
+        if (stormCovers({ x: sx, y: sy, r: sr }, safeSpots, cx, cy)) this.stormCells.push({ tx, ty, edge: Math.min(1, (sr - Math.hypot(cx - sx, cy - sy)) / 4) });
       }
     }
     for (const { tx, ty, edge } of this.stormCells) {
@@ -1005,7 +1054,7 @@ export class Game {
     if (n < 9 && this.stuckAt.get(v.id) !== slot) {
       this.stuckAt.set(v.id, slot);
       for (const e of this.units.values()) {
-        if (e.kind === "archer" && e.owner !== v.owner && (e.flags & FLAG.attacking) && Math.hypot(e.cx - v.cx, e.cy - v.cy) < 8) { n++; this.arrowsStuck.set(v.id, n); break; }
+        if ((e.kind === "archer" || e.kind === "horseArcher") && e.owner !== v.owner && (e.flags & FLAG.attacking) && Math.hypot(e.cx - v.cx, e.cy - v.cy) < 8) { n++; this.arrowsStuck.set(v.id, n); break; }
       }
     }
     for (let k = 0; k < n; k++) {
@@ -1071,7 +1120,7 @@ export class Game {
       if (this.hover?.k === "u" && this.hover.id === v.id) {
         // hover box: shows exactly where to click, tinted by friend or foe
         const hb = this.isMine(v.owner) ? 0x7dff9a : 0xff6b5a;
-        const wide = v.kind === "cavalry" || v.kind === "knight" || v.kind === "mangonel" || v.kind === "boat", k = v.hero ? 1.3 : 1;
+        const wide = v.kind === "cavalry" || v.kind === "knight" || v.kind === "horseArcher" || v.kind === "mangonel" || v.kind === "bombard" || v.kind === "yurt" || v.kind === "boat", k = v.hero ? 1.3 : 1;
         const rx = (wide ? 20 : 13) * k, ry = (wide ? 19 : 17) * k;
         ov.roundRect(x - rx, y - ry * 1.85, rx * 2, ry * 1.85 + 4, 5).fill({ color: hb, alpha: 0.12 }).stroke({ width: 1.5, color: hb, alpha: 0.95 });
       }
@@ -1100,7 +1149,11 @@ export class Game {
         const tc = TEAM_COLORS[v.owner % TEAM_COLORS.length]!;
         ov.ellipse(x, y + 3, 11, 5.5).stroke({ width: 3.2, color: 0x000000, alpha: 0.35 }).ellipse(x, y + 3, 11, 5.5).stroke({ width: 1.8, color: tc, alpha: 0.95 });
       }
-      if (v.flags & FLAG.attacking) this.attackFx(v.kind === "archer", x, y - 10, v.aimX * TILE, v.aimY * TILE, now, v.id);
+      if (v.flags & FLAG.attacking) {
+        this.attackFx(v.kind === "archer" || v.kind === "horseArcher" || v.kind === "naphtha" || v.kind === "janissary" || v.kind === "rifleman", x, y - 10, v.aimX * TILE, v.aimY * TILE, now, v.id);
+        if ((v.kind === "janissary" || v.kind === "rifleman" || v.kind === "bombard") && (now + v.id * 97) % 900 < 60) this.fx.push({ k: "puff", x: v.cx + (v.aimX - v.cx) * 0.08, y: v.cy - 0.4, t0: now }); // musket and gun smoke
+        if (v.kind === "naphtha" && this.fireOn) this.flame(v.aimX * TILE, v.aimY * TILE, now, v.id, 0.6); // the pot bursts into flame
+      }
       if (v.flags & (FLAG.carryGold | FLAG.carryWood)) {
         // load on the back: a gold nugget or a bundle of logs
         const cx = x + 7, cy = y - 24;
@@ -1150,13 +1203,13 @@ export class Game {
       if (sel) ov.rect(b.x * TILE - 2, b.y * TILE - 2, b.w * TILE + 4, b.h * TILE + 4).stroke({ width: 2, color: 0xffffff, alpha: 0.9 });
       if (!built) ov.rect(bx - 16, by - b.h * TILE - 8, 32, 4).fill({ color: 0x000000, alpha: 0.6 }).rect(bx - 16, by - b.h * TILE - 8, 32 * b.progress, 4).fill(0xf2c230);
       else if (b.hp < b.maxHp || sel) this.hpBar(bx - 16, by - b.h * TILE - 8, 32, b.hp / b.maxHp, this.isMine(b.owner));
-      if (b.qLen > 0 && built) {
+      if ((b.qLen > 0 || b.research) && built) {
         const sprH = (b.node.children[0] as Sprite | undefined)?.height ?? b.h * TILE, bw = Math.max(32, b.w * TILE * 0.7), bxl = bx - bw / 2, byt = by - sprH * 0.92 - 22;
         ov.rect(bxl - 1, byt - 1, bw + 2, 7).fill({ color: 0x000000, alpha: 0.65 }).rect(bxl, byt, bw * Math.min(1, b.qProg), 5).fill(0x6fc3ff);
       }
       if (b.dmgStage === 2 && !(b.flags & BFLAG.burning)) this.effects.smoke(this.fire, bx, by - b.h * TILE * 0.6, now, b.id, this.wind, 0.8);
       if (b.flags & BFLAG.burning) { b.node.tint = 0xff9a4a; this.flame(bx, by - 8, now, b.id, 1.2); } else b.node.tint = 0xffffff;
-      if (b.flags & BFLAG.attacking) this.attackFx(true, bx, by - b.h * TILE * 0.6, b.aimX * TILE, b.aimY * TILE, now, b.id);
+      if (b.flags & BFLAG.attacking && b.kind !== "battery") this.attackFx(true, bx, by - b.h * TILE * 0.6, b.aimX * TILE, b.aimY * TILE, now, b.id);
     }
 
     for (let i = this.rubble.length - 1; i >= 0; i--) {
@@ -1222,6 +1275,21 @@ export class Game {
         for (let k = 0; k < tongues; k++) this.flame(cx + (hash01(i, k) - 0.5) * 20, cy - 4 - k * 2, now, i * 3 + k, tongues === 1 ? 1.25 : 1);
         if (i % smokeEvery === 0) this.effects.smoke(fireG, cx, cy - 20, now, i, this.wind);
       }
+    }
+    // Firestorm: a glowing ring of ground fire, flames spread over the area, fading out as it burns down
+    for (let j = 0; j + 3 < this.blazes.length; j += 4) {
+      const bx = this.blazes[j]! * TILE, by = this.blazes[j + 1]! * TILE, br = this.blazes[j + 2]! * TILE, left = this.blazes[j + 3]!;
+      const sp = this.camera.toScreen(bx, by);
+      if (sp.x < -br - 90 || sp.y < -br - 140 || sp.x > sw + br + 90 || sp.y > sh + br + 90) continue;
+      const fade = Math.min(1, left / 1.5);
+      fireG.circle(bx, by, br).fill({ color: 0xe8541a, alpha: 0.22 * fade });
+      fireG.circle(bx, by, br * 0.6).fill({ color: 0xffb347, alpha: 0.16 * fade });
+      const n = tongues === 3 ? 16 : tongues === 2 ? 11 : 7;
+      for (let k = 0; k < n; k++) {
+        const a = hash01(j, k) * Math.PI * 2, d = Math.sqrt(hash01(j, k + 40)) * br * 0.9;
+        this.flame(bx + Math.cos(a) * d, by + Math.sin(a) * d, now, j * 31 + k, 0.8 + 0.4 * fade);
+      }
+      if (j % 8 === 0) this.effects.smoke(fireG, bx, by - 24, now, j, this.wind);
     }
     this.effects.draw(fireG, now);
     // one-shot effects
@@ -1299,7 +1367,7 @@ export class Game {
     switch (kind) {
       case "infantry": case "spearman": case "shieldman": o.rect(x - s, y - s, s * 2, s * 2); break;
       case "archer": o.poly([x, y - s - 0.6, x + s + 0.6, y + s, x - s - 0.6, y + s]); break;
-      case "cavalry": case "knight": o.poly([x, y - s - 1, x + s + 1, y, x, y + s + 1, x - s - 1, y]); break;
+      case "cavalry": case "knight": case "horseArcher": o.poly([x, y - s - 1, x + s + 1, y, x, y + s + 1, x - s - 1, y]); break;
       case "mangonel": o.poly([x - s, y - s * 0.6, x, y - s * 1.2, x + s, y - s * 0.6, x + s, y + s * 0.6, x, y + s * 1.2, x - s, y + s * 0.6]); break;
       default: o.circle(x, y, s * 0.85);
     }

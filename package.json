@@ -1,6 +1,6 @@
 {
   "name": "heartsofjihad",
-  "version": "1.1.0",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,7 +12,7 @@
     "assets": "pnpm --filter @hoj/assets build",
     "sim-run": "pnpm --filter @hoj/sim sim-run",
     "worker:dev": "pnpm --filter @hoj/worker dev",
-    "deploy": "pnpm build && pnpm --filter @hoj/worker deploy"
+    "deploy": "pnpm build && pnpm --filter @hoj/worker run deploy"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261121.1",

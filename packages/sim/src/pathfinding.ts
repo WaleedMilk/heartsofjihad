@@ -1,5 +1,5 @@
 import { ECONOMY } from "./data/combat";
-import { MOVE_MULT, type Terrain } from "./data/terrain";
+import { MOVE_MULT, PATH_TIE_NUDGE, type Terrain } from "./data/terrain";
 import type { UnitKind } from "./data/units";
 import type { GameMap } from "./mapgen/types";
 
@@ -18,13 +18,15 @@ export function nearestPassable(map: GameMap, kind: UnitKind, tx: number, ty: nu
   if (passable(map, kind, tx, ty)) return [tx, ty];
   for (let r = 1; r <= maxR; r++) {
     let best: [number, number] | null = null;
-    let bd = Infinity;
+    let bd = Infinity, bc = Infinity;
     for (let dy = -r; dy <= r; dy++) {
       for (let dx = -r; dx <= r; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
         if (!passable(map, kind, tx + dx, ty + dy)) continue;
         const d = dx * dx + dy * dy;
-        if (d < bd) { bd = d; best = [tx + dx, ty + dy]; }
+        // equal distances are common on a grid: the tile nearer the map centre wins, not the first scanned, so mirrored seats agree
+        const c = (tx + dx + 0.5 - map.w / 2) ** 2 + (ty + dy + 0.5 - map.h / 2) ** 2;
+        if (d < bd || (d === bd && c < bc)) { bd = d; bc = c; best = [tx + dx, ty + dy]; }
       }
     }
     if (best) return best;
@@ -136,6 +138,19 @@ function lineCost(map: GameMap, kind: UnitKind, x0: number, y0: number, x1: numb
   return cost;
 }
 
+/** Search buffers reused by every `findPath` call (grown when a bigger map comes along). */
+let buf = { n: 0, g: new Float64Array(0), f: new Float64Array(0), parent: new Int32Array(0), closed: new Uint8Array(0), stamp: new Uint32Array(0) };
+let gen = 0;
+function scratch(n: number): typeof buf {
+  if (buf.n < n) { buf = { n, g: new Float64Array(n), f: new Float64Array(n), parent: new Int32Array(n), closed: new Uint8Array(n), stamp: new Uint32Array(n) }; gen = 0; }
+  return buf;
+}
+function nextGen(): number {
+  gen++;
+  if (gen >= 0xffffffff) { buf.stamp.fill(0); gen = 1; }
+  return gen;
+}
+
 /**
  * Grid A*. Returns waypoints as flat tile-centre coordinates [x0,y0,x1,y1,...] excluding the start tile.
  * If the goal is unreachable, returns a path to the reachable tile closest to it. Empty = nowhere to go.
@@ -153,10 +168,10 @@ export function findPath(map: GameMap, kind: UnitKind, sx: number, sy: number, g
 
   const { w, h } = map;
   const n = w * h;
-  const g = new Float64Array(n).fill(Infinity);
-  const f = new Float64Array(n).fill(Infinity);
-  const parent = new Int32Array(n).fill(-1);
-  const closed = new Uint8Array(n);
+  const { g, f, parent, closed, stamp } = scratch(n);
+  // buffers are shared between searches: a tile counts as untouched until this search stamps it
+  const gen = nextGen();
+  const touch = (i: number): void => { if (stamp[i] !== gen) { stamp[i] = gen; g[i] = Infinity; f[i] = Infinity; parent[i] = -1; closed[i] = 0; } };
   const heap = new MinHeap(f);
   const minCost = 1 / (1.5 * ECONOMY.roadSpeedMult);
   const hf = (x: number, y: number): number => {
@@ -164,9 +179,14 @@ export function findPath(map: GameMap, kind: UnitKind, sx: number, sy: number, g
     const dy = Math.abs(y - gy);
     return (Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy)) * minCost;
   };
+  // many routes tie on a grid; a tiny cost for straying from the straight start-goal line picks among them the same way
+  // whichever way round the map is (neighbour order would otherwise decide, and favour one side of a symmetric map)
+  const lx = gx - sx, ly = gy - sy, ll = Math.hypot(lx, ly) || 1;
+  const nudge = (x: number, y: number): number => (Math.abs((x - sx) * ly - (y - sy) * lx) / ll) * PATH_TIE_NUDGE * minCost;
 
   const start = sy * w + sx;
   const goalIdx = gy * w + gx;
+  touch(start);
   g[start] = 0;
   f[start] = hf(sx, sy);
   heap.push(start);
@@ -189,11 +209,12 @@ export function findPath(map: GameMap, kind: UnitKind, sx: number, sy: number, g
       if (m <= 0) continue;
       if (dx !== 0 && dy !== 0 && (!passable(map, kind, cx + dx, cy) || !passable(map, kind, cx, cy + dy))) continue;
       const ni = ny * w + nx;
+      touch(ni);
       if (closed[ni]) continue;
       const ng = g[cur]! + step / m;
       if (ng < g[ni]!) {
         g[ni] = ng;
-        f[ni] = ng + hf(nx, ny);
+        f[ni] = ng + hf(nx, ny) + nudge(nx, ny);
         parent[ni] = cur;
         heap.push(ni);
       }

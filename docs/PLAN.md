@@ -211,6 +211,8 @@ docs/GDD.md, docs/STYLE_GUIDE.md
 - **M6 Events and polish:** flood, sandstorm, sound effects and music, post-match stats and rivalry, tutorial. ✅
 - **Status:** M1-M6 shipped (1.0 is live); this plan is the original design record. `docs/GDD.md` has the current design and later changes, `CHANGELOG.md` the release notes.
 - **M7 Balance:** headless batches, tuning `data/`, and a second friends playtest.
+- **1.5 Milestone A (foundation):** fair AI (fog, scouting by search, memory, raids, counters, expansion), buildable Citadels, vein kinds and passive ruins, wide maps with base slots (generator and all hand maps), Armoury upgrades, team tribute, 40-minute matches with a Sudden Siege ramp, phone layouts. ✅ awaiting the owner's playtest.
+- **1.5 Milestone B (leaders):** six leaders (Salahuddin, Baybars, Alp Arslan, Suleiman, Umar Mukhtar, Harun al-Rashid), each with a signature rule, unique units or building, two map-wide powers, and things they give up; a leader-vs-leader balance matrix. Starts after the playtest; kits to be confirmed with the owner first.
 
 ---
 

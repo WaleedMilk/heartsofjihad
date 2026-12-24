@@ -1,6 +1,6 @@
 import { actionFor, keyFor } from "./keys";
 import {
-  ALL_COMMANDER_IDS, COMMANDERS, POINT_FLOATS, anchorFor, FORMATIONS, T, type BuildingKind, type Command, type FormationKind, type UnitKind, FLAG } from "@hoj/sim";
+  ALL_COMMANDER_IDS, COMMANDERS, leaderOf, POWERS, POINT_FLOATS, anchorFor, FORMATIONS, T, type BuildingKind, type Command, type FormationKind, type UnitKind, FLAG } from "@hoj/sim";
 import type { SimIn } from "@hoj/protocol";
 import type { Application, Graphics } from "pixi.js";
 import { hexColor, TEAM_COLORS, TILE, TILE_COLOR } from "./config";
@@ -9,9 +9,20 @@ import { Hud } from "./hud";
 import { createEndScreen, type EndScreen } from "./endscreen";
 import { isBraced, type Game } from "./game";
 
-type Mode = { t: "none" } | { t: "build"; kind: BuildingKind } | { t: "road"; tiles: Set<number>; painting: boolean } | { t: "torch" } | { t: "ability" } | { t: "attack" };
+type Mode = { t: "none" } | { t: "build"; kind: BuildingKind; /** Alp Arslan's yurt trains unpacking a Citadel, not settlers building */ settle?: boolean } | { t: "road"; tiles: Set<number>; painting: boolean } | { t: "torch" } | { t: "ability" } | { t: "power"; slot: number } | { t: "attack" };
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
 const MM = 180;
+/** Minimap size: the map's shape fitted inside an MM x MM box, and the scale from tiles to minimap pixels. */
+function mmFit(map: { w: number; h: number }): { W: number; H: number; k: number } {
+  const k = MM / Math.max(map.w, map.h);
+  return { W: Math.round(map.w * k), H: Math.round(map.h * k), k };
+}
+/** Size a minimap canvas (pixels and CSS box) to the map's shape; true if it changed. */
+function fitCanvas(cv: HTMLCanvasElement, W: number, H: number): boolean {
+  if (cv.width === W && cv.height === H) return false;
+  cv.width = W; cv.height = H; cv.style.width = `${W}px`; cv.style.height = `${H}px`;
+  return true;
+}
 
 export class UI {
   private uiG: Graphics | undefined;
@@ -75,7 +86,7 @@ export class UI {
       case "torch": case "road": case "garrison": case "ungarrison": case "board": case "unload": case "follow": role("order"); break;
       case "build": audio.play("build", 0.9); break;
       case "ability": audio.play("ability", 0.9); break;
-      case "train": case "demolish": case "cancelTrain": audio.play("click", 0.8); break;
+      case "train": case "demolish": case "cancelTrain": case "research": case "cancelResearch": audio.play("click", 0.8); break;
       default:
     }
   }
@@ -125,9 +136,9 @@ export class UI {
       return;
     }
     const vein = g.veinAt(p.x / TILE, p.y / TILE);
-    if (vein >= 0 && sel.some((u) => u.kind === "settler")) {
+    // a vein or tree outside our borders can't be worked, so the settlers simply walk there (the plain move below)
+    if (vein >= 0 && sel.some((u) => u.kind === "settler") && g.ownsGround(Math.floor(p.x / TILE), Math.floor(p.y / TILE))) {
       if ((g.veins[vein * 2] ?? 1) <= 0) this.toast("That vein has run dry");
-      else if (!g.ownsGround(Math.floor(p.x / TILE), Math.floor(p.y / TILE))) this.toast("Outside your borders: build a flag nearby to mine here");
       else this.cmd({ t: "mine", owner: this.me(), ids: sel.filter((u) => u.kind === "settler").map((u) => u.id), vein });
       return;
     }
@@ -141,8 +152,7 @@ export class UI {
     if (sel.some((u) => u.kind === "settler") && dragLen < 14) {
       // trees are drawn taller than their tile, so also accept a click on the canopy (forest tiles just below)
       const f = this.treeNear(p.x / TILE, p.y / TILE);
-      if (f && !g.ownsGround(f.tx, f.ty)) { this.toast("Outside your borders: build a flag nearby to chop here"); return; }
-      if (f) { this.cmd({ t: "chop", owner: this.me(), ids, tx: f.tx, ty: f.ty }); return; }
+      if (f && g.ownsGround(f.tx, f.ty)) { this.cmd({ t: "chop", owner: this.me(), ids, tx: f.tx, ty: f.ty }); return; }
     }
     this.issueMove(p.x / TILE, p.y / TILE, dragLen > 14 ? { x: (rd.cx - rd.sx) / dragLen, y: (rd.cy - rd.sy) / dragLen } : undefined);
   }
@@ -200,6 +210,13 @@ export class UI {
     this.panelSig = "";
   }
 
+  /** Harun's Hire switch: train tiles hire at once for a premium instead of queueing */
+  hire = false;
+
+  private ghostOk(m: { kind: BuildingKind; settle?: boolean }, x: number, y: number): boolean {
+    return m.settle ? this.game.settleOk(x, y) : this.game.placeOk(m.kind, x, y);
+  }
+
   cancelMode(): void { this.mode = { t: "none" }; this.game.ghost = null; this.game.roadPreview = []; this.panelSig = ""; }
 
   private bindInput(): void {
@@ -218,6 +235,7 @@ export class UI {
         if (this.mode.t === "build") { this.placeBuilding(p.x, p.y, e.shiftKey); return; }
         if (this.mode.t === "torch") { this.torchAt(p.x, p.y); return; }
         if (this.mode.t === "ability") { this.castAt(p.x, p.y); return; }
+        if (this.mode.t === "power") { this.castPowerAt(p.x, p.y, this.mode.slot); return; }
         if (this.mode.t === "attack") { this.attackAt(p.x, p.y); return; }
         if (this.mode.t === "road") { this.mode.painting = true; this.paintRoad(p.x, p.y); return; }
         // Shift+click is the laptop-friendly "right click": move / attack / chop / mine / board
@@ -239,7 +257,7 @@ export class UI {
       if (this.mode.t === "build") {
         const { tx, ty } = g.worldToTile(p.x, p.y);
         const a = anchorFor(this.mode.kind, tx, ty);
-        g.ghost = { kind: this.mode.kind, tx: a.x, ty: a.y, ok: g.placeOk(this.mode.kind, a.x, a.y) };
+        g.ghost = { kind: this.mode.kind, tx: a.x, ty: a.y, ok: this.ghostOk(this.mode, a.x, a.y) };
       } else if (this.mode.t === "road" && this.mode.painting) this.paintRoad(p.x, p.y);
     });
     canvas.addEventListener("pointerup", (e) => {
@@ -295,6 +313,8 @@ export class UI {
       else if (act === "stance") this.toggleStance();
       else if (act === "torch") this.startTorch();
       else if (act === "ability") this.startAbility();
+      else if (act === "power1") this.startPower(0);
+      else if (act === "power2") this.startPower(1);
       else if (act === "soldiers") this.selectGroup("military");
       else if (act === "settlers") this.selectGroup("settlers");
       else if (act === "idle") this.selectGroup("idle");
@@ -316,14 +336,15 @@ export class UI {
     this.cancelMode();
   }
 
-  // ---------- touch: tap = click (select, or command when units are selected), drag pans, pinch zooms ----------
+  // ---------- touch: tap = click (select, or command when units are selected), one-finger drag draws a selection box, two fingers pan and pinch zoom ----------
   private touchDown(e: PointerEvent, p: { x: number; y: number }): void {
     this.fingers.set(e.pointerId, p);
-    if (this.fingers.size > 1) { this.tap = null; return; } // second finger: pinch, not a tap
+    if (this.fingers.size > 1) { this.tap = null; this.drag = null; return; } // second finger: pan and pinch, not a tap or a box
     this.tap = { sx: p.x, sy: p.y, moved: false };
     const m = this.mode;
+    if (m.t === "none") this.drag = { sx: p.x, sy: p.y, cx: p.x, cy: p.y };
     if (m.t === "road") { m.painting = true; this.paintRoad(p.x, p.y); }
-    if (m.t === "build") { const { tx, ty } = this.game.worldToTile(p.x, p.y); const a = anchorFor(m.kind, tx, ty); this.game.ghost = { kind: m.kind, tx: a.x, ty: a.y, ok: this.game.placeOk(m.kind, a.x, a.y) }; }
+    if (m.t === "build") { const { tx, ty } = this.game.worldToTile(p.x, p.y); const a = anchorFor(m.kind, tx, ty); this.game.ghost = { kind: m.kind, tx: a.x, ty: a.y, ok: this.ghostOk(m, a.x, a.y) }; }
   }
   private touchMove(e: PointerEvent, p: { x: number; y: number }): void {
     const prev = this.fingers.get(e.pointerId);
@@ -344,22 +365,27 @@ export class UI {
     if (this.mode.t === "road") { this.paintRoad(p.x, p.y); return; }
     if (this.mode.t === "build") { // dragging while placing moves the ghost
       const { tx, ty } = this.game.worldToTile(p.x, p.y); const a = anchorFor(this.mode.kind, tx, ty);
-      this.game.ghost = { kind: this.mode.kind, tx: a.x, ty: a.y, ok: this.game.placeOk(this.mode.kind, a.x, a.y) };
+      this.game.ghost = { kind: this.mode.kind, tx: a.x, ty: a.y, ok: this.ghostOk(this.mode, a.x, a.y) };
       return;
     }
+    if (this.drag) { this.drag.cx = p.x; this.drag.cy = p.y; return; } // selection box
     this.game.camera.pan(p.x - prev.x, p.y - prev.y);
   }
   private touchUp(e: PointerEvent, p: { x: number; y: number }): void {
     this.fingers.delete(e.pointerId);
     const t = this.tap;
     this.tap = null;
+    const box = this.drag;
+    this.drag = null;
     if (!t) return;
     const g = this.game;
+    if (t.moved && box) { this.finishSelect(box, p, false); return; }
     if (this.mode.t === "build") { this.placeBuilding(p.x, p.y, false); return; }
     if (this.mode.t === "road") { this.commitRoad(); return; }
     if (t.moved) return;
     if (this.mode.t === "torch") { this.torchAt(p.x, p.y); return; }
     if (this.mode.t === "ability") { this.castAt(p.x, p.y); return; }
+    if (this.mode.t === "power") { this.castPowerAt(p.x, p.y, this.mode.slot); return; }
     if (this.mode.t === "attack") { this.attackAt(p.x, p.y); return; }
     const { tx, ty } = g.worldToTile(p.x, p.y);
     const own = g.pickUnit(p.x, p.y, true);
@@ -407,6 +433,14 @@ export class UI {
     if (this.mode.t !== "build") return;
     const { tx, ty } = g.worldToTile(sx, sy);
     const a = anchorFor(this.mode.kind, tx, ty);
+    if (this.mode.settle) {
+      // Alp Arslan: the selected yurt trains roll there and unpack a Citadel
+      const yurts = g.selectedUnits().filter((u) => u.kind === "yurt" && !(u.flags & FLAG.working)).map((u) => u.id);
+      if (!g.settleOk(a.x, a.y) || yurts.length === 0) { this.toast(g.settleWhy(a.x, a.y) || "Can't settle there"); return; }
+      this.cmd({ t: "settle", owner: this.me(), ids: yurts.slice(0, 1), x: a.x, y: a.y });
+      this.cancelMode();
+      return;
+    }
     const ids = g.selectedUnits().filter((u) => u.kind === "settler").map((u) => u.id);
     if (!g.placeOk(this.mode.kind, a.x, a.y) || ids.length === 0) { this.toast(g.placeWhy(this.mode.kind, a.x, a.y) || "Can't build there"); return; }
     const kind = this.mode.kind;
@@ -425,6 +459,7 @@ export class UI {
   }
 
   startTorch(): void {
+    if (!this.game.fireOn) { this.toast("Fire is off this match"); return; }
     if (!this.game.selectedUnits().some((u) => u.kind === "infantry")) { this.toast("Select infantry to torch"); return; }
     this.mode = { t: "torch" };
     this.toast("Click a forest, bridge or palisade to set it alight (Esc cancels)");
@@ -452,6 +487,31 @@ export class UI {
     if (a.target === "self") { this.cmd({ t: "ability", owner: this.me(), id: h.id }); return; }
     this.mode = { t: "ability" };
     this.toast(`${a.name}: ${a.target === "ground" ? "click a spot" : a.target === "building" ? "click one of your buildings" : a.target === "ally" ? "click a friendly unit" : "click an enemy"} (Esc cancels)`);
+  }
+  /** a leader power: army-wide ones go at once, ground and building ones wait for a click */
+  startPower(slot: number): void {
+    const id = leaderOf(this.game.commanderOf(this.game.viewer))?.powers[slot];
+    if (!id) return;
+    const def = POWERS[id];
+    const cd = this.game.powerCd[slot] ?? 0;
+    if (cd > 0.2) { this.toast(`${def.name} ready in ${Math.ceil(cd)}s`); return; }
+    if (def.target === "none") { this.cmd({ t: "power", owner: this.me(), slot }); return; }
+    this.mode = { t: "power", slot };
+    this.toast(`${def.name}: ${def.target === "ground" ? "click a spot" : "click one of your buildings"} (Esc cancels)`);
+  }
+  private castPowerAt(sx: number, sy: number, slot: number): void {
+    const g = this.game;
+    this.cancelMode();
+    const id = leaderOf(g.commanderOf(g.viewer))?.powers[slot];
+    if (!id) return;
+    if (POWERS[id].target === "building") {
+      const { tx, ty } = g.worldToTile(sx, sy);
+      const b = g.buildingAtTile(tx, ty);
+      if (b && g.isMine(b.owner)) this.cmd({ t: "power", owner: this.me(), slot, target: b.id }); else this.toast("Pick one of your buildings");
+      return;
+    }
+    const p = g.toGround(sx, sy);
+    this.cmd({ t: "power", owner: this.me(), slot, x: p.x / TILE, y: p.y / TILE });
   }
   private castAt(sx: number, sy: number): void {
     const g = this.game;
@@ -550,7 +610,6 @@ export class UI {
 
   private bindMinimap(): void {
     const mm = $("minimap") as HTMLCanvasElement;
-    mm.width = MM; mm.height = MM;
     const to = (e: MouseEvent): { x: number; y: number } => {
       const r = mm.getBoundingClientRect();
       return { x: ((e.clientX - r.left) / r.width) * this.game.map.w, y: ((e.clientY - r.top) / r.height) * this.game.map.h };
@@ -571,7 +630,9 @@ export class UI {
     const mm = $("minimap") as HTMLCanvasElement;
     const c = mm.getContext("2d")!;
     const { w, h } = g.map;
-    if (!this.mmBase) { this.mmBase = document.createElement("canvas"); this.mmBase.width = w; this.mmBase.height = h; }
+    const { W, H, k } = mmFit(g.map);
+    fitCanvas(mm, W, H);
+    if (!this.mmBase || this.mmBase.width !== w || this.mmBase.height !== h) { this.mmBase = document.createElement("canvas"); this.mmBase.width = w; this.mmBase.height = h; }
     const bg = this.mmBase.getContext("2d")!;
     const img = bg.createImageData(w, h);
     const ex = g.explored[g.viewer]!;
@@ -584,17 +645,8 @@ export class UI {
     }
     bg.putImageData(img, 0, 0);
     c.imageSmoothingEnabled = false;
-    c.drawImage(this.mmBase, 0, 0, MM, MM);
-    const k = MM / w;
+    c.drawImage(this.mmBase, 0, 0, W, H);
     for (const b of g.buildings.values()) { c.fillStyle = hexColor(TEAM_COLORS[b.owner % 6]!); c.fillRect(b.x * k, b.y * k, Math.max(3, b.w * k), Math.max(3, b.h * k)); }
-    // enemy bases are always known: their Citadels stay marked on the minimap, fog or not, until seen to fall
-    g.map.starts.forEach((st, p) => {
-      if (g.isMine(p) || g.fallen.has(p) || (g.tick > 30 && (g.pop[p * 2] ?? 0) + (g.pop[p * 2 + 1] ?? 0) === 0)) return;
-      const bx = st.x * k, by = st.y * k;
-      c.fillStyle = hexColor(TEAM_COLORS[p % 6]!);
-      c.fillRect(bx - 4, by - 4, 8, 8);
-      c.strokeStyle = "#fff"; c.lineWidth = 1.5; c.strokeRect(bx - 4.5, by - 4.5, 9, 9);
-    });
     const ex2 = g.explored[g.viewer]!;
     for (let i = 0; i < g.points.length; i += POINT_FLOATS) {
       const px = g.points[i + 2]!, py = g.points[i + 3]!, team = g.points[i + 4]!;
@@ -730,14 +782,14 @@ export class UI {
   private drawPings(): void {
     const g = this.game;
     const cv = $("mmping") as HTMLCanvasElement;
-    if (cv.width !== MM) { cv.width = MM; cv.height = MM; }
+    const { W, H, k } = mmFit(g.map);
+    if (fitCanvas(cv, W, H)) this.pingsDrawn = true;
     const now = performance.now();
     g.pings = g.pings.filter((p) => now - p.at < 5000);
     if (!g.pings.length && !this.pingsDrawn) return; // nothing to draw or clear
     this.pingsDrawn = g.pings.length > 0;
     const c = cv.getContext("2d")!;
-    c.clearRect(0, 0, MM, MM);
-    const k = MM / g.map.w;
+    c.clearRect(0, 0, W, H);
     for (const p of g.pings) {
       const age = (now - p.at) / 1000;
       for (let i = 0; i < 2; i++) {
@@ -763,10 +815,15 @@ export class UI {
     else if (a === "sel") this.selectGroup(v as "military" | "settlers" | "idle");
     else if (a === "ability") this.mode.t === "ability" ? this.cancelMode() : this.startAbility();
     else if (a === "stance") this.toggleStance();
+    else if (a === "hiremode") { this.hire = !this.hire; this.panelSig = ""; }
     else if (a === "torch") this.mode.t === "torch" ? this.cancelMode() : this.startTorch();
     else if (a === "build") { this.mode = { t: "build", kind: v as BuildingKind }; this.panelSig = ""; this.toast("Click to place (Shift to place several, Esc/right-click cancels)"); }
     else if (a === "road") { this.mode = { t: "road", tiles: new Set(), painting: false }; this.panelSig = ""; this.toast("Drag to paint a road"); }
+    else if (a === "train" && g.selectedBuilding !== null && this.hire && v !== "settler" && v !== "trader") this.cmd({ t: "hire", owner: this.me(), building: g.selectedBuilding, unit: v as UnitKind });
     else if (a === "train" && g.selectedBuilding !== null) this.cmd({ t: "train", owner: this.me(), building: g.selectedBuilding, unit: v as UnitKind });
+    else if (a === "research" && g.selectedBuilding !== null && v) this.cmd({ t: "research", owner: this.me(), building: g.selectedBuilding, upgrade: v });
     else if (a === "demolish") this.demolish();
+    else if (a === "pack" && g.selectedBuilding !== null) this.cmd({ t: "pack", owner: this.me(), building: g.selectedBuilding });
+    else if (a === "settle") { this.mode = { t: "build", kind: "citadel", settle: true }; this.panelSig = ""; this.toast("Click where the Citadel should stand (any ground no other player holds)"); }
   }
 }

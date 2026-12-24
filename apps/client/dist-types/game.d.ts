@@ -1,4 +1,4 @@
-import { POINT_KINDS, type BuildingKind, type UnitKind } from "@hoj/sim";
+import { POINT_KINDS, type BuildingKind, type CommanderId, type UnitKind } from "@hoj/sim";
 import { type MapData, type SnapMsg } from "@hoj/protocol";
 import { Application, Container, Graphics, Sprite, Text } from "pixi.js";
 import { Camera } from "./camera";
@@ -51,6 +51,8 @@ export interface BView {
     flags: number;
     aimX: number;
     aimY: number;
+    /** an Armoury's upgrade in progress (`UPGRADE_IDS`), else null; its progress is `qProg` */
+    research: string | null;
     /** queued unit kinds, head first */
     queue: UnitKind[];
     /** damage overlay sprite (swapped by health) and the footprint class used to pick it */
@@ -94,12 +96,23 @@ export declare class Game {
     pop: Int32Array;
     /** players whose Citadel we have seen fall (their start marker leaves the minimap) */
     fallen: Set<number>;
+    /** the viewer's finished upgrades, as bits by index in UPGRADE_IDS */
+    upgrades: number;
+    hasUpgrade(id: string): boolean;
     /** player names by seat (set by the lobby online, "You"/"AI n" offline); falls back to the colour name */
     names: string[];
+    /** false when the Fire match option is off: no torching (set from the ready message) */
+    fireOn: boolean;
+    /** the viewer's leader power cooldowns in seconds (from the snapshot; empty with no leader) */
+    powerCd: number[];
+    /** Firestorm blazes in sight: x, y, radius, seconds left (four numbers each) */
+    blazes: number[];
     /** people watching the match without a seat (online only) */
     spectators: number;
     /** HTML-safe display name of a player seat */
     nameOf(p: number): string;
+    /** the leader a player picked (from the snapshot), or null for none */
+    commanderOf(p: number): CommanderId | null;
     tick: number;
     winner: number;
     /** player wearing the crown (clear leader), -1 = nobody */
@@ -278,6 +291,9 @@ export declare class Game {
     private drawBorders;
     /** Why a building can't go here, for the toast: "" when it can. */
     placeWhy(kind: BuildingKind, tx: number, ty: number): string;
+    /** Alp Arslan's yurt train: may a Citadel unpack at tx,ty (top-left)? */
+    settleWhy(tx: number, ty: number): string;
+    settleOk(tx: number, ty: number): boolean;
     placeOk(kind: BuildingKind, tx: number, ty: number): boolean;
     /** Ford warning pulses before the flood, and the sandstorm dust (soft-edged, never over a Citadel). */
     private frameEvents;

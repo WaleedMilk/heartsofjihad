@@ -7,9 +7,8 @@ import { mayBuild } from "../systems/territory";
 import type { Building, Command, Unit, World } from "../types";
 
 /** True when the enemy Citadel cannot be reached on foot (a strait splits the map), so the bot must ferry. */
-export function needsFerry(w: World, home: { x: number; y: number }, target: Building): boolean {
+export function needsFerry(w: World, home: { x: number; y: number }, c: { x: number; y: number }): boolean {
   const seen = reach(w.map, "infantry", { x: Math.floor(home.x), y: Math.floor(home.y) });
-  const c = bCenter(target);
   return !seen[Math.floor(c.y) * w.map.w + Math.floor(c.x)];
 }
 
@@ -29,12 +28,11 @@ export function findDockSpot(w: World, home: { x: number; y: number }, toward: {
 }
 
 /** Load idle troops at the dock, sail them across, unload, return. */
-export function ferry(w: World, owner: number, dock: Building, target: Building, army: Unit[]): Command[] {
+export function ferry(w: World, owner: number, dock: Building, tc: { x: number; y: number }, army: Unit[]): Command[] {
   const cmds: Command[] = [];
   const boats = w.units.filter((u) => u.owner === owner && !u.dead && u.kind === "boat");
   if (boats.length === 0) return cmds;
   const dc = bCenter(dock);
-  const tc = bCenter(target);
   const homeWater = nearestPassable(w.map, "boat", Math.floor(dc.x), Math.floor(dc.y), 12);
   const farWater = nearestPassable(w.map, "boat", Math.floor(tc.x), Math.floor(tc.y), 48);
   if (!homeWater || !farWater) return cmds;
@@ -45,7 +43,8 @@ export function ferry(w: World, owner: number, dock: Building, target: Building,
     const cargo = w.units.filter((u) => !u.dead && u.inside === boat.id).length;
     const atHome = Math.hypot(boat.x - (homeWater[0] + 0.5), boat.y - (homeWater[1] + 0.5)) < 3;
     const atFar = Math.hypot(boat.x - (farWater[0] + 0.5), boat.y - (farWater[1] + 0.5)) < 3;
-    if (cargo > 0 && atFar) { cmds.push({ t: "unload", owner, boat: boat.id }); continue; }
+    // a loaded boat that has stopped away from home unloads there (the target may have moved while it sailed)
+    if (cargo > 0 && (atFar || (!atHome && boat.order.t === "idle"))) { cmds.push({ t: "unload", owner, boat: boat.id }); continue; }
     if (cargo === 0 && atFar) { cmds.push({ t: "move", owner, ids: [boat.id], x: homeWater[0] + 0.5, y: homeWater[1] + 0.5, formation: "line" }); continue; }
     if (!atHome) { cmds.push({ t: "move", owner, ids: [boat.id], x: homeWater[0] + 0.5, y: homeWater[1] + 0.5, formation: "line" }); continue; }
     // at the dock: fill up, then go

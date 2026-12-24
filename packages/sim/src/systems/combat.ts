@@ -1,14 +1,19 @@
+import { ruleOf } from "../data/leaders";
+import { POWER_FX } from "../data/leaders";
 import { BUILDINGS } from "../data/buildings";
-import { COMBAT, COUNTER, FORMATION_MODS, STANCE } from "../data/combat";
-import { isForest, T } from "../data/terrain";
-import { isMounted } from "../data/units";
-import { COMMANDERS, HERO_FX, unitDef } from "../data/commanders";
+import { SIM_HZ } from "../data/world";
+import { COMBAT, COUNTER, FIRE, FORMATION_MODS, NAPHTHA, STANCE } from "../data/combat";
+import { T } from "../data/terrain";
+import { isCivilian, notArrow } from "../data/units";
+import { COMMANDERS, HERO_FX } from "../data/commanders";
+import { chargesFor, statsFor } from "../stats";
 import { POINTS } from "../data/points";
 import type { Building, CapturePoint, Target, Unit, World } from "../types";
 import { areEnemies, canAttack, rankMult, isCoward, pointCenter, bCenter, damageBuilding, damageUnit, DT, distToBuilding, hillRange, isMilitary, tileAt, teamOf } from "./common";
 import { pathTo, stopUnit } from "./movement";
 import { arrowMult } from "./stance";
-import { buildingVisibleTo, unitVisibleTo } from "./vision";
+import { inBlaze, torchPalisade } from "./fire";
+import { buildingVisibleTo, hiddenOn, unitVisibleTo } from "./vision";
 
 function targetOf(w: World, t: Target): { x: number; y: number; unit?: Unit; building?: Building; point?: CapturePoint } | null {
   if (t.k === "n") {
@@ -38,7 +43,7 @@ const TIER_BUILDING = 100000;
  */
 export function acquire(w: World, u: Unit, maxR?: number): Target | null {
   if (isCoward(w, u.owner) || w.ps[u.owner]!.ghost) return null; // a ghost never picks fights
-  const def = unitDef(u);
+  const def = statsFor(w, u);
   const r = maxR ?? Math.max(hillRange(w, u, def.range) + COMBAT.acquireExtra, COMBAT.minAcquire);
   const team = teamOf(w, u.owner);
   let best: Target | null = null;
@@ -47,12 +52,13 @@ export function acquire(w: World, u: Unit, maxR?: number): Target | null {
     if (e.dead || e.inside || !areEnemies(w, u.owner, e.owner) || !unitVisibleTo(w, team, e)) continue;
     const d = Math.hypot(e.x - u.x, e.y - u.y);
     if (d > r) continue;
-    const armed = e.kind !== "settler" && e.kind !== "boat";
+    if (def.range <= 1 && inBlaze(w, e.x, e.y)) continue; // a swordsman will not walk into a Firestorm on his own; archers still shoot into it
+    const armed = !isCivilian(e.kind);
     let score = d + (armed ? 0 : TIER_UNARMED);
     if (armed) {
       // counters first: a unit we hit hard is worth walking past a closer one for; arrows are wasted on a shield wall
       if ((def.bonusVs[e.kind] ?? 1) >= COUNTER.minBonus) score -= COUNTER.preferTiles;
-      if (def.range > 1 && u.kind !== "mangonel" && e.stance === 2 && e.kind === "shieldman") score += TIER_UNARMED;
+      if (def.range > 1 && !notArrow(u.kind) && e.stance === 2 && e.kind === "shieldman") score += TIER_UNARMED;
     }
     if (score < bs) { bs = score; best = { k: "u", id: e.id }; }
   }
@@ -103,6 +109,7 @@ export function disengage(w: World, u: Unit): void {
 export function attackStep(w: World, u: Unit): void {
   const order = u.order;
   if (order.t !== "attack") return;
+  if (u.truceT > 0) { u.order = { t: "idle" }; stopUnit(u); return; } // Embassy: this unit has agreed not to fight for now
   const tgt = targetOf(w, order.target);
   const team = teamOf(w, u.owner);
   if (!tgt || (tgt.unit && !canAttack(w, u.owner, tgt.unit.owner)) || (tgt.building && !canAttack(w, u.owner, tgt.building.owner)) || (tgt.point && tgt.point.team === team)) {
@@ -122,15 +129,32 @@ export function attackStep(w: World, u: Unit): void {
     disengage(w, u);
     return;
   }
+  // an ordered target that slips out of sight is chased to where it was last seen; after a while the chase becomes an attack-move there
+  let tx = tgt.x, ty = tgt.y, blind = false;
+  if (!order.auto && tgt.unit) {
+    if (unitVisibleTo(w, team, tgt.unit)) { order.lost = 0; order.lx = tgt.x; order.ly = tgt.y; }
+    else {
+      order.lost = (order.lost ?? 0) + 1;
+      // sight is refreshed every few ticks: a target is only lost after it stays unseen past that
+      blind = order.lost > COMBAT.lostSightGraceTicks;
+      if (blind) { tx = order.lx ?? tgt.x; ty = order.ly ?? tgt.y; }
+      if (blind && (order.lost > COMBAT.lostSightSec * SIM_HZ || Math.hypot(tx - u.x, ty - u.y) < 1)) {
+        u.order = { t: "move" };
+        u.amove = isMilitary(u) ? { x: tx, y: ty } : null;
+        pathTo(w, u, tx, ty);
+        return;
+      }
+    }
+  }
   // chasing and fighting happen at the unit's own pace: the group's march cap (set by a move order) ends once it engages
   u.speedCap = Infinity;
   u.run = 1;
-  const def = unitDef(u);
+  const def = statsFor(w, u);
   const dist = tgt.building ? distToBuilding(u.x, u.y, tgt.building) : Math.hypot(tgt.x - u.x, tgt.y - u.y) - (tgt.point ? 1 : 0);
   const reach = def.range > 1 ? hillRange(w, u, def.range) : u.stance === 2 && u.kind === "spearman" ? STANCE.brace.reach : COMBAT.meleeReach;
-  if (dist > reach) {
+  if (dist > reach || blind) {
     if (u.repath <= 0 || u.pi * 2 >= u.path.length) {
-      pathTo(w, u, tgt.x, tgt.y);
+      pathTo(w, u, tx, ty);
       u.repath = 5;
     } else u.repath--;
     return;
@@ -158,30 +182,31 @@ export function attackStep(w: World, u: Unit): void {
     return;
   }
   const fm = FORMATION_MODS[u.formation];
-  if (u.ghostT > 0) { u.ghostT = 0; u.markT = HERO_FX.ghost.firstShotSec; u.markMult = HERO_FX.ghost.firstShotMult; }
+  // attacking breaks stealth; only Umar Mukhtar's Desert Ghost adds a first-shot bonus (Vanish hides a whole army without one)
+  if (u.ghostT > 0) { u.ghostT = 0; if (u.hero === "umarMukhtar") { u.markT = HERO_FX.ghost.firstShotSec; u.markMult = HERO_FX.ghost.firstShotMult; } }
   let m = fm.dealt * (u.kind === "archer" ? fm.archerDealt : 1);
   if (tgt.unit) {
     m *= COMBAT.unitDamageMult * (def.bonusVs[tgt.unit.kind] ?? 1);
     const tm = FORMATION_MODS[tgt.unit.formation];
-    m *= def.range > 1 ? tm.takenRanged : isMounted(u.kind) && u.charge > 0 ? tm.takenCharge : tm.takenMelee;
+    m *= def.range > 1 ? tm.takenRanged : chargesFor(w, u) && u.charge > 0 ? tm.takenCharge : tm.takenMelee;
     if (tileAt(w, tgt.unit.x, tgt.unit.y) === T.HILL && tileAt(w, u.x, u.y) !== T.HILL) m *= COMBAT.uphillDamageMult;
   } else {
     m *= COMBAT.vsBuildings[u.kind] * (u.hero ? COMMANDERS[u.hero].vsBuildings ?? 1 : 1);
   }
   if (u.markT > 0) m *= u.markMult;
   m *= rankMult(u);
-  // forest ambush: first fight after standing still in forest
-  if (isForest(tileAt(w, u.x, u.y)) && u.still >= COMBAT.ambushStillSec && u.ambushT <= 0) {
+  // ambush: first fight after standing still in forest (or on ground the doctrine hides in: Umar Mukhtar's dunes)
+  if (hiddenOn(w, u, tileAt(w, u.x, u.y)) && u.still >= COMBAT.ambushStillSec && u.ambushT <= 0) {
     u.ambushT = 3;
     u.still = 0;
   }
   if (u.ambushT > 0) m *= COMBAT.ambushMult;
-  if (u.charge > 0) m *= 1 + COMBAT.charge.bonus * (u.charge / COMBAT.charge.decaySec);
+  if (u.charge > 0) m *= 1 + COMBAT.charge.bonus * (u.charge / COMBAT.charge.decaySec) * (u.chargeT > 0 ? POWER_FX.mamlukCharge.chargeMult : 1);
 
   if (tgt.unit) {
-    if (isMounted(u.kind) && u.runDist >= COMBAT.charge.minRunTiles) {
+    if (chargesFor(w, u) && u.runDist >= COMBAT.charge.minRunTiles) {
       const braced = tgt.unit.stance === 2 && tgt.unit.kind === "spearman";
-      damageUnit(w, tgt.unit, COMBAT.charge.impactDmg * fm.chargeImpact * COMBAT.unitDamageMult * (braced ? STANCE.brace.chargeTakenMult : 1), u.owner, u);
+      damageUnit(w, tgt.unit, COMBAT.charge.impactDmg * (u.chargeT > 0 ? POWER_FX.mamlukCharge.chargeMult : 1) * fm.chargeImpact * COMBAT.unitDamageMult * (braced ? STANCE.brace.chargeTakenMult : 1), u.owner, u);
       u.charge = COMBAT.charge.decaySec;
       if (braced) {
         // the spears take the charge: the charger is hurt and the spearman breaks the brace to fight back
@@ -192,12 +217,23 @@ export function attackStep(w: World, u: Unit): void {
       }
     }
     u.runDist = 0;
-    const shot = def.range > 1 && u.kind !== "mangonel";
+    const shot = def.range > 1 && !notArrow(u.kind);
     damageUnit(w, tgt.unit, def.dps * m * DT * (shot ? arrowMult(w, team, u.x, u.y, tgt.unit) : 1), u.owner, u, shot);
     // being hit breaks the target's own ambush hiding
     tgt.unit.still = 0;
+    if (u.kind === "naphtha") naphthaSplash(w, u, tgt.unit, def.dps * m * DT);
   } else {
     damageBuilding(w, tgt.building!, def.dps * m * DT, u.owner);
+    if (u.kind === "naphtha" && w.fire) torchPalisade(w, tgt.building!);
+  }
+}
+
+/** A naphtha pot splashes nearby enemies and, with the Fire option on, sets the man it hits alight. */
+function naphthaSplash(w: World, u: Unit, hit: Unit, dmg: number): void {
+  if (w.fire) hit.burn = Math.max(hit.burn, FIRE.onFireSec);
+  for (const e of w.units) {
+    if (e === hit || e.dead || e.inside || !areEnemies(w, u.owner, e.owner) || Math.hypot(e.x - hit.x, e.y - hit.y) > NAPHTHA.splashRadius) continue;
+    damageUnit(w, e, dmg * NAPHTHA.splashShare, u.owner);
   }
 }
 
@@ -205,8 +241,10 @@ export function attackStep(w: World, u: Unit): void {
 export function stepBuildingArrows(w: World): void {
   for (const b of w.buildings) {
     if (b.dead || !b.built) continue;
-    const a = BUILDINGS[b.kind].arrow;
-    if (!a) continue;
+    const base = BUILDINGS[b.kind].arrow;
+    if (!base) continue;
+    // Baybars's archer towers shoot softer
+    const a = b.kind === "archerTower" ? { range: base.range, dps: base.dps * ruleOf(w.ps[b.owner]?.commander, "towerMult", 1) } : base;
     if (b.atkT > 0) b.atkT -= DT;
     const team = teamOf(w, b.owner);
     const c = bCenter(b);

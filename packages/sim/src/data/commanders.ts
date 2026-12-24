@@ -2,11 +2,11 @@ import { AGENT_NAME } from "./secrets";
 import { UNITS, type UnitDef, type UnitKind } from "./units";
 
 export type CommanderId =
-  | "salahuddin" | "ertugrul" | "suleiman" | "harun" | "ibnTaymiyyah" | "nizam" | "baybars" | "alpArslan" | "umarMukhtar"
+  | "salahuddin" | "baybars" | "alpArslan" | "suleiman" | "umarMukhtar" | "harun"
   /** easter eggs, unlocked with cheat codes (see data/secrets.ts) */
   | "agent" | "ahmadRaza";
 
-export type AbilityId = "gallop" | "kayiArrow" | "fortify" | "purse" | "ruqya" | "informant" | "feignedRetreat" | "lionsLeap" | "desertGhost" | "missileStrike" | "laserBeam";
+export type AbilityId = "gallop" | "fortify" | "purse" | "feignedRetreat" | "lionsLeap" | "desertGhost" | "missileStrike" | "laserBeam";
 /** what the ability needs: nothing, an enemy unit, a friendly unit, a friendly building, or a ground point */
 export type AbilityTarget = "self" | "enemy" | "ally" | "building" | "ground";
 
@@ -46,12 +46,6 @@ export const COMMANDERS: Record<CommanderId, CommanderDef> = {
     ability: { id: "gallop", name: "Forced March", blurb: "Surge forward at +60% speed for 4 s.", target: "self", cooldownSec: 25, range: 0 },
     passive: "Allies within 4 tiles take 10% less damage.",
   },
-  ertugrul: {
-    id: "ertugrul", arabic: "أرطغرل", name: "Ertugrul Gazi", title: "Bey of the Kayi", body: "archer",
-    hp: 220, dps: 14, range: 5, speed: 5,
-    ability: { id: "kayiArrow", name: "Kayi Arrow", blurb: "Slow one enemy by 50% for 4 s.", target: "enemy", cooldownSec: 20, range: 7 },
-    passive: "Cavalry cost 10% less gold.",
-  },
   suleiman: {
     id: "suleiman", arabic: "سليمان", name: "Suleiman the Magnificent", title: "Padishah of the Ottomans", body: "infantry",
     hp: 420, dps: 18, range: 1, speed: 3, vsBuildings: 2,
@@ -60,21 +54,9 @@ export const COMMANDERS: Record<CommanderId, CommanderDef> = {
   },
   harun: {
     id: "harun", arabic: "هارون الرشيد", name: "Harun al-Rashid", title: "Caliph of Baghdad", body: "infantry",
-    hp: 260, dps: 16, range: 1, speed: 4.5,
+    hp: 320, dps: 20, range: 1, speed: 4.5,
     ability: { id: "purse", name: "Purse of Baghdad", blurb: "Pay 1.5x its price to buy a badly hurt enemy unit.", target: "enemy", cooldownSec: 35, range: 3 },
     passive: "Gold mines yield 10% more.",
-  },
-  ibnTaymiyyah: {
-    id: "ibnTaymiyyah", arabic: "ابن تيمية", name: "Ibn Taymiyyah", title: "Scholar of Damascus", body: "infantry",
-    hp: 200, dps: 4, range: 1, speed: 4,
-    ability: { id: "ruqya", name: "Ruqya", blurb: "Cleanse one friendly unit of fire, slow and stun and heal half its health.", target: "ally", cooldownSec: 30, range: 6 },
-    passive: "Heals the most wounded nearby ally. Captures mosques 30% faster.",
-  },
-  nizam: {
-    id: "nizam", arabic: "نظام الملك", name: "Nizam al-Mulk", title: "Vizier of the Seljuks", body: "archer",
-    hp: 150, dps: 6, range: 5, speed: 4,
-    ability: { id: "informant", name: "Informant", blurb: "Plant a spy that reveals a small area for 60 s.", target: "ground", cooldownSec: 40, range: 12 },
-    passive: "Settlers within 4 tiles build 20% faster.",
   },
   baybars: {
     id: "baybars", arabic: "بيبرس", name: "Baybars", title: "Sultan of the Mamluks", body: "infantry",
@@ -108,11 +90,9 @@ export const COMMANDERS: Record<CommanderId, CommanderDef> = {
   },
 };
 
-/** The nine commanders everyone can pick (and that AI seats draw from). */
-export const COMMANDER_IDS: readonly CommanderId[] = [
-  "salahuddin", "ertugrul", "suleiman", "harun", "ibnTaymiyyah", "nizam", "baybars", "alpArslan", "umarMukhtar",
-];
-/** Index order used in snapshots: the public nine, then the unlockable easter eggs. */
+/** The six leaders everyone can pick (and that AI seats draw from). */
+export const COMMANDER_IDS: readonly CommanderId[] = ["salahuddin", "baybars", "alpArslan", "suleiman", "umarMukhtar", "harun"];
+/** Index order used in snapshots: the public six, then the unlockable easter eggs. */
 export const ALL_COMMANDER_IDS: readonly CommanderId[] = [...COMMANDER_IDS, "agent", "ahmadRaza"];
 /** Commander for a 1-based snapshot index (0 = none). */
 export const commanderIdOf = (idx: number): CommanderId | undefined => ALL_COMMANDER_IDS[idx - 1];
@@ -123,21 +103,16 @@ export const FOLLOW = { near: 3.2, ring: 2.4 };
 /** Effect numbers for abilities and passives. */
 export const HERO_FX = {
   gallop: { sec: 4, speedMult: 1.6 },
-  kayi: { sec: 4, speedMult: 0.5 },
+  /** a slowed unit (slowT > 0) moves at this share of its speed */
+  slow: { speedMult: 0.5 },
   fortify: { sec: 12, damageMult: 1 / 1.5 },
   purse: { hpFraction: 0.6, priceMult: 1.5 },
-  ruqya: { healFraction: 0.5 },
-  informant: { sec: 60, radius: 6 },
   feigned: { dashTiles: 5, boostSec: 3, mult: 2 },
   leap: { stunSec: 1.5, radius: 2 },
   ghost: { sec: 8, firstShotMult: 1.5, firstShotSec: 2 },
-  aura: { radius: 4, damageMult: 0.9 },
-  cavalryGoldMult: 0.9,
+  aura: { radius: 4, damageMult: 0.95 },
   buildingDamageMult: 1 / 1.15,
   mineMult: 1.1,
-  mosqueCaptureMult: 1.3,
-  nizamBuildMult: 1.2,
-  nizamRadius: 4,
   baybarsRoadMult: 1.4,
   umarDunesMult: 1.2,
   missile: { delaySec: 1.6, radius: 5, unitDamage: 600, buildingDamage: 800 },
@@ -146,8 +121,6 @@ export const HERO_FX = {
   coward: { seeRadius: 11, fleeTiles: 9 },
   laser: { length: 16, halfWidth: 1, unitDamage: 170, buildingDamage: 300 },
   shield: { radius: 3 },
-  /** Ibn Taymiyyah's beam */
-  healBeam: { range: 7, hps: 10 },
 };
 
 /** The stat block a unit fights with: its kind, or its commander's overrides. */

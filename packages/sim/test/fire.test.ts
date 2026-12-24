@@ -32,6 +32,22 @@ const nonForest = (w: World, x0: number, x1: number): number => {
   return n;
 };
 
+describe("the Fire match option", () => {
+  it("is on by default; off, torch orders are refused and nothing is ever lit", async () => {
+    const { createWorld } = await import("../src/world");
+    expect(createWorld(1, 2, "steppe").fire).toBe(true);
+    expect(createWorld(1, 2, "steppe", { fire: false }).fire).toBe(false);
+    const w = testWorld(withForest(14, 14, 10, 10));
+    w.fire = false;
+    const inf = spawnUnit(w, 0, "infantry", 13.5, 10.5);
+    run(w, 1, [{ t: "torch", owner: 0, ids: [inf.id], tx: 14, ty: 10 }]);
+    expect(inf.order.t).not.toBe("torch");
+    run(w, sec(FIRE.torchSec) + 20);
+    expect(tile(w, 14, 10)).toBe(T.FOREST);
+    expect(w.ps[0]!.stats.treesBurned).toBe(0);
+  });
+});
+
 describe("forest fire life cycle", () => {
   it("an infantry torch order: forest -> smoulder -> burning -> ash -> forest again", () => {
     const w = testWorld(withForest(14, 14, 10, 10));

@@ -166,6 +166,8 @@ describe("cavalry charge", () => {
     const att = spawnUnit(w, 0, "cavalry", 10, 10.5);
     const tgt = spawnUnit(w, 1, "archer", 22, 10.5);
     att.hp = tgt.hp = BIG;
+    tgt.stun = 1e9; // stands still
+    addBuilding(w, 0, "watchtower", 22, 8, true); // so the target can be seen (orders need sight)
     let prev = tgt.hp;
     const hits: number[] = [];
     step(w, [{ t: "attack", owner: 0, ids: [att.id], target: { k: "u", id: tgt.id } }]);
@@ -287,6 +289,7 @@ describe("attacking buildings", () => {
     const w = testWorld(rows(40, 20));
     const b = addBuilding(w, 1, "barracks", 24, 10, true);
     const u = spawnUnit(w, 0, "infantry", 14, 10.5);
+    for (let x = 20; x < 30; x++) w.explored[0]![10 * w.map.w + x] = 1; // seen once: buildings can be attacked from memory
     u.hp = BIG;
     const hp0 = b.hp;
     run(w, 200, [{ t: "attack", owner: 0, ids: [u.id], target: { k: "b", id: b.id } }]);
@@ -321,7 +324,7 @@ describe("attacking buildings", () => {
 
 describe("victory", () => {
   const enemyCitadel = (w: World) => w.buildings.find((b) => b.owner === 1 && b.kind === "citadel")!;
-  it("sudden siege makes citadels take extra damage", () => {
+  it("sudden siege ramps Citadel damage up from 1x to the full multiplier", () => {
     const dmg = (tick: number): number => {
       const w = testWorld(rows(40, 20));
       w.tick = tick;
@@ -332,9 +335,14 @@ describe("victory", () => {
       return BUILDINGS.citadel.hp - c.hp;
     };
     const normal = dmg(0);
-    const siege = dmg(MATCH.suddenSiegeAtSec * SIM_HZ);
+    const start = dmg(MATCH.suddenSiegeAtSec * SIM_HZ);
+    const half = dmg(((MATCH.suddenSiegeAtSec + MATCH.suddenSiegeFullSec) / 2) * SIM_HZ);
+    const full = dmg(MATCH.suddenSiegeFullSec * SIM_HZ);
     expect(normal).toBeGreaterThan(0);
-    expect(siege / normal).toBeCloseTo(MATCH.suddenSiegeCitadelDamageMult, 2);
+    expect(start / normal).toBeCloseTo(1, 1);
+    expect(half / normal).toBeCloseTo(1 + (MATCH.suddenSiegeCitadelDamageMult - 1) / 2, 1);
+    expect(full / normal).toBeCloseTo(MATCH.suddenSiegeCitadelDamageMult, 2);
+    expect(MATCH.hardCapSec).toBe(40 * 60);
   });
   it("destroying the last citadel eliminates the owner, removes their stuff and ends the match", () => {
     const w = testWorld(rows(40, 20));

@@ -11,7 +11,7 @@ export interface Conn { send(msg: ServerMsg | ArrayBuffer): void }
  * Bump when the saved shape (lobby, world, bot memory) changes incompatibly. A save from another version is dropped
  * instead of loaded, so a deploy can never crash a room on state it no longer understands.
  */
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 12;
 
 /** Everything a Durable Object needs to bring a room back after a restart or deploy (sockets are not part of it). */
 export interface RoomSave {
@@ -234,6 +234,7 @@ export class Room {
         if (!host || this.lobby.phase !== "lobby") return;
         if (msg.map !== undefined && MAPS.some((m) => m.id === msg.map)) this.lobby.map = msg.map;
         if (typeof msg.flood === "boolean") this.lobby.flood = msg.flood;
+        if (typeof msg.fire === "boolean") this.lobby.fire = msg.fire;
         if (typeof msg.storm === "boolean") this.lobby.storm = msg.storm;
         if (typeof msg.regicide === "boolean") this.lobby.regicide = msg.regicide;
         if (typeof msg.koth === "boolean") this.lobby.koth = msg.koth;
@@ -313,7 +314,7 @@ export class Room {
   /** The one place a `ready` message is built: everything a (re)joining client needs to match the world. */
   private readyMsg(seat: number): ServerMsg {
     const w = this.world!;
-    return { t: "ready", map: this.mapData(), players: w.players, teams: w.ps.map((p) => p.team), seat, roads: this.roadTiles(), explored: this.exploredFor(seat), sources: this.sourcesFor(seat) };
+    return { t: "ready", map: this.mapData(), players: w.players, teams: w.ps.map((p) => p.team), seat, ...(w.fire ? {} : { fire: false }), roads: this.roadTiles(), explored: this.exploredFor(seat), sources: this.sourcesFor(seat) };
   }
   private exploredFor(seat: number): string {
     const w = this.world!;
@@ -415,7 +416,7 @@ export class Room {
     const teams = seats.map((s) => ids.indexOf(s.team));
     const seed = Math.floor(this.rand() * 2 ** 31);
     this.watching.clear();
-    this.world = createWorld(seed, seats.length, this.lobby.map, { teams, commanders, flood: this.lobby.flood, storm: this.lobby.storm, regicide: this.lobby.regicide, koth: this.lobby.koth, handicaps: seats.map((s) => s.handicap) });
+    this.world = createWorld(seed, seats.length, this.lobby.map, { teams, commanders, flood: this.lobby.flood, storm: this.lobby.storm, fire: this.lobby.fire, regicide: this.lobby.regicide, koth: this.lobby.koth, handicaps: seats.map((s) => s.handicap) });
     this.levels = seats.map((s) => s.level);
     this.mems.clear();
     this.queue = [];

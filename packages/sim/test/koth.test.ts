@@ -58,7 +58,8 @@ describe("King of the Hill bots", () => {
     const mem = newBotMem("hard");
     w.tick = 30;
     const cmds = botStep(w, 0, mem);
-    const mv = cmds.find((c) => c.t === "move" && army.some((u) => c.ids.includes(u.id)));
+    // the wave is the biggest move order (a scout or a capture squad may leave first)
+    const mv = cmds.filter((c) => c.t === "move" && army.some((u) => c.ids.includes(u.id))).sort((a, b) => (b.t === "move" ? b.ids.length : 0) - (a.t === "move" ? a.ids.length : 0))[0];
     expect(mv && mv.t === "move" ? Math.hypot(mv.x - 20, mv.y - 10) : 99).toBeLessThan(3);
     expect(hill.kind).toBe("diwan");
   });

@@ -10,17 +10,28 @@ export const TREES = {
 };
 
 export const MATCH = {
-  suddenSiegeAtSec: 25 * 60,
+  /** Sudden Siege ramps up: Citadel damage taken rises from 1x at the start to the full multiplier at the end */
+  suddenSiegeAtSec: 28 * 60,
+  suddenSiegeFullSec: 36 * 60,
   suddenSiegeCitadelDamageMult: 1.5,
-  hardCapSec: 30 * 60,
+  hardCapSec: 40 * 60,
 };
+
+/** How much extra damage Citadels take at a tick: 1 before Sudden Siege, rising evenly to the full multiplier. */
+export function siegeMult(tick: number): number {
+  const t = tick / SIM_HZ;
+  if (t <= MATCH.suddenSiegeAtSec) return 1;
+  const f = Math.min(1, (t - MATCH.suddenSiegeAtSec) / (MATCH.suddenSiegeFullSec - MATCH.suddenSiegeAtSec));
+  return 1 + (MATCH.suddenSiegeCitadelDamageMult - 1) * f;
+}
 
 /** Once-per-match map events. Start times are drawn per match from the seed (never from the shared sim RNG). */
 /** "Biggest fight" stat: deaths within this many ticks and tiles of each other. */
 export const FIGHT = { windowTicks: 150, radius: 12 } as const;
 
 /** Map events are on unless a match is set up without them. */
-export const EVENT_DEFAULTS: { flood: boolean; storm: boolean } = { flood: true, storm: true };
+/** Match options that default on. `fire` off removes all burning (torches, burning bridges, wildfire); see `World.fire`. */
+export const EVENT_DEFAULTS: { flood: boolean; storm: boolean; fire: boolean } = { flood: true, storm: true, fire: true };
 /** "Most valuable commander" score weights. */
 export const MVP_WEIGHTS = { kill: 2, commanderKill: 10, lost: -0.5 } as const;
 
@@ -56,8 +67,9 @@ export const EVENTS = {
     /** dust on the horizon before the front reaches the map */
     warnSec: 12,
     radius: 13,
-    /** tiles per second */
+    /** tiles per second on a map of `refDiagonal`; bigger maps scale it up so the crossing takes the same time */
     speed: 1.5,
+    refDiagonal: 136,
     /** the storm never covers tiles this close to a Citadel start */
     citadelSafeRadius: 14,
     /** inside the storm nothing is seen beyond this many tiles */
@@ -65,6 +77,18 @@ export const EVENTS = {
     /** how far off the map centre line the front travels, as a fraction of map size */
     lateralFraction: 0.22,
   },
+};
+
+/** Team tribute: gold sent to an ally travels by caravan and can be intercepted. */
+export const TRIBUTE = {
+  minGold: 50,
+  maxGold: 500,
+  /** seconds between tributes from one player */
+  cooldownSec: 20,
+  /** caravan re-plans its road this often (ticks) */
+  repathTicks: 30,
+  /** amounts offered on the HUD */
+  amounts: [100, 250] as readonly number[],
 };
 
 export const COMMANDER = {

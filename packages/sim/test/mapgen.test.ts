@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { symmetryBreaks } from "../src/maps/frame";
 import { generateMap, startsConnected } from "../src/mapgen/generate";
 import { T } from "../src/data/terrain";
 
@@ -24,13 +25,14 @@ describe("mapgen", () => {
       }
     });
   }
-  it("4-player map has (near) exact 90-degree rotational symmetry", () => {
-    const m = generateMap(42, 4);
-    let same = 0;
-    for (let y = 0; y < m.h; y++)
-      for (let x = 0; x < m.w; x++)
-        if (m.tiles[y * m.w + x] === m.tiles[x * m.w + (m.w - 1 - y)]) same++;
-    expect(same / (m.w * m.h)).toBeGreaterThan(0.99);
+  it("two- and four-player maps are exactly symmetric (half-turn and two mirrors), and wide", () => {
+    for (const [players, sym] of [[2, "rot180"], [4, "mirrorXY"]] as const) {
+      for (const seed of [42, 7]) {
+        const m = generateMap(seed, players);
+        expect(m.w).toBeGreaterThan(m.h);
+        expect(symmetryBreaks(sym, m.w, m.h, m.tiles)).toBe(0);
+      }
+    }
   });
   it("map has variety: forest, water, hills and rock all present", () => {
     const m = generateMap(5, 4);

@@ -1,4 +1,5 @@
 import type { PointKind } from "../data/points";
+import type { VeinKind } from "../data/combat";
 import { T, type Terrain } from "../data/terrain";
 import { fbm } from "../mapgen/noise";
 import type { GameMap, MapPoint } from "../mapgen/types";
@@ -9,8 +10,10 @@ import type { GameMap, MapPoint } from "../mapgen/types";
  * three starts see identical surroundings and the noise is continuous across the folds. The only imperfection is that
  * a 120-degree turn of a square grid cannot land on tile centres exactly, so rim tiles can differ by a tile.
  */
-const SIZE = 96;
+const SIZE = 150;
 const C = SIZE / 2;
+/** layouts are authored on a 96-tile design grid and scaled up to the map size */
+const K = SIZE / 96;
 const START_R = 30;
 const RIM_R = 47;
 const AXES = [-Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6];
@@ -20,7 +23,7 @@ const DEG = Math.PI / 180;
 interface Fold { u: number; w: number; r: number; d: number }
 
 function fold(x: number, y: number): Fold {
-  const px = x + 0.5 - C, py = y + 0.5 - C;
+  const px = (x + 0.5 - C) / K, py = (y + 0.5 - C) / K;
   const r = Math.hypot(px, py), a = Math.atan2(py, px);
   let d = Math.PI;
   for (const ax of AXES) {
@@ -37,10 +40,10 @@ function place(u: number, w: number): Array<{ x: number; y: number }> {
   const out = new Map<string, { x: number; y: number }>();
   for (const ax of AXES) {
     for (const s of w < 0.5 ? [1] : [1, -1]) {
-      const x = C + u * Math.cos(ax) - s * w * Math.sin(ax), y = C + u * Math.sin(ax) + s * w * Math.cos(ax);
+      const x = C + K * (u * Math.cos(ax) - s * w * Math.sin(ax)), y = C + K * (u * Math.sin(ax) + s * w * Math.cos(ax));
       const t = { x: Math.floor(x), y: Math.floor(y) };
       let dup = false;
-      for (const o of out.values()) if (Math.hypot(o.x - t.x, o.y - t.y) < 3) dup = true;
+      for (const o of out.values()) if (Math.hypot(o.x - t.x, o.y - t.y) < 3 * K) dup = true;
       if (!dup) out.set(`${t.x},${t.y}`, t);
     }
   }
@@ -50,7 +53,8 @@ const polar = (r: number, deg: number): [number, number] => [r * Math.cos(deg * 
 
 interface Spot { u: number; w: number; r: number }
 interface Layout {
-  gold: Array<[number, number]>;
+  /** veins (design units): the home vein, the natural just outside the border, the rich third out on the plain */
+  gold: Array<[number, number, VeinKind]>;
   points: Array<{ kind: PointKind; u: number; w: number }>;
   clears: Spot[];
   terrain: (f: Fold, seed: number, hand: (u: number, w: number, rx: number, ry?: number) => number) => Terrain;
@@ -76,7 +80,7 @@ function assemble(seed: number, lay: Layout): GameMap {
     }
   }
   const starts = place(START_R, 0);
-  const gold = lay.gold.flatMap(([u, w]) => place(u, w));
+  const gold = lay.gold.flatMap(([u, w, kind]) => place(u, w).map((t) => ({ ...t, kind })));
   const points: MapPoint[] = lay.points.flatMap((p) => place(p.u, p.w).map((t) => ({ kind: p.kind, x: t.x, y: t.y })));
   return { w: SIZE, h: SIZE, tiles, blocked: new Uint8Array(SIZE * SIZE), road: new Uint8Array(SIZE * SIZE), starts, gold: gold.map((g) => ({ ...g })), points, features: [], seed };
 }
@@ -92,7 +96,7 @@ export function merv(seed: number, _players: number): GameMap {
   const plain = polar(33, 60); // the contested vein out on the plain, one on each midline
   const mosque = polar(21, 60), ruins = polar(41, 60);
   const lay: Layout = {
-    gold: [[START_R + 6.5, 0], [24, 14], plain],
+    gold: [[START_R + 6.5, 0, "main"], [24, 14, "natural"], [plain[0], plain[1], "rich"]],
     points: [
       { kind: "oasis", u: 20, w: 0 },
       { kind: "mosque", u: mosque[0], w: mosque[1] },
@@ -129,7 +133,7 @@ export function merv(seed: number, _players: number): GameMap {
 export function raqqa(seed: number, _players: number): GameMap {
   const fordBank = polar(27, 50);
   const lay: Layout = {
-    gold: [[START_R + 6.5, 0], [26, 14], [fordBank[0], fordBank[1]]],
+    gold: [[START_R + 6.5, 0, "main"], [26, 14, "natural"], [fordBank[0], fordBank[1], "rich"]],
     points: [
       { kind: "ruinTower", u: 15, w: 0 },
       { kind: "oasis", u: 22, w: 10 },

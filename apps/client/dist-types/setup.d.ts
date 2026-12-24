@@ -15,6 +15,8 @@ export interface GameSetup {
     /** map events */
     flood: boolean;
     storm: boolean;
+    /** false = nothing can be set alight */
+    fire?: boolean;
     /** Regicide mutator, and per-seat speed handicap in percent */
     regicide?: boolean;
     koth?: boolean;

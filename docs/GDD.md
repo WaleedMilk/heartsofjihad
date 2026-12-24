@@ -3,13 +3,13 @@
 Starting values are tunable; real numbers live in `packages/sim/src/data/`.
 
 ### Win condition and structure
-- **Destroy the enemy Citadel (Qal'a)** to eliminate that player. The Citadel is the base; there is no territory system, and buildings can go anywhere.
+- **Destroy every enemy Citadel (Qal'a)** to eliminate that player. The first Citadel is free; more can be built (1.5) to claim new bases, and a player is out only when none of their finished Citadels stands. Citadels claim borders, and buildings go inside your borders (see 1.1).
 - **Modes:** FFA (2–6), teams (2v2 or 3v3, shared vision, a team is out when every Citadel has fallen), and AI bots to fill slots or for practice.
 - **Spectators:** anyone who joins a full or running room, players beyond a smaller map's limit, and players whose Citadel has fallen can watch (see "Online play since M5").
-- **Pacing guards:** a surrender vote, and at 25 minutes "Sudden Siege" (Citadels take +50% damage). Hard end at 30 minutes, decided by score.
+- **Pacing guards:** a surrender vote, and from 28 minutes "Sudden Siege" (Citadel damage taken ramps up to +50% by minute 36). Hard end at 40 minutes, decided by score.
 
 ### Economy (light)
-- **Gold:** settlers build a **Gold Mine** (wood cost) on a gold deposit, and settlers dig it (up to 4 per mine, 1 gold/s each). A settler carries 10 gold, walks it back to the nearest Citadel to deposit, then returns. Builders of a mine start digging when it finishes. Gold buys units; the Citadel adds only a tiny passive trickle so nobody soft-locks.
+- **Gold:** settlers dig gold veins directly (no mine building). Veins come in three kinds (1.5): a **main** vein inside each start (1,200 gold, 4 diggers), a **natural** just outside it (1,800, 4) and a contested **rich** vein at the third base (3,600, 6). Each digger makes 1 gold/s. A settler carries 10 gold, walks it back to the nearest Citadel to deposit, then returns. Builders of a mine start digging when it finishes. Gold buys units; the Citadel adds only a tiny passive trickle so nobody soft-locks.
 - **Wood:** settlers chop trees, carry 10 wood at a time and walk it back to the Citadel to deposit (a Lumber Camp is a later idea). Wood pays for structures.
 - **Trees:** a cut tree respawns after **75 s** (you asked for 60 s) and a burnt tree regrows after **4 min** (you asked for 5). Research said 60 s makes wood close to infinite and 5 min is a quarter of a match, so both were nudged. A forest also regrows to at most **70%** of its original trees while being chopped. All values are in `data/world.ts`; we'll log wood per minute in bot matches and adjust.
 
@@ -25,11 +25,10 @@ Starting values are tunable; real numbers live in `packages/sim/src/data/`.
   - **Square:** −30% damage from cavalry and the front, −40% speed.
 
 ### Buildings
-- **Citadel:** the starting building. It trains settlers, is the commander's respawn point, and fires arrows.
+- **Citadel:** the starting building, and buildable (1.5: 350 gold + 300 wood, up to 4, 18 tiles apart, inside your borders). It trains settlers, takes deposits, claims a border, is the commander's respawn point, and fires arrows.
 - **Barracks** (wood): trains infantry and archers.
 - **Stable** (more wood): trains cavalry.
-- **Gold Mine:** built on a deposit.
-- **Lumber Camp.**
+- **Armoury** (1.5, 200 wood): researches one-time upgrades (Fletching, Forged Mail, Wheelbarrows, Knight's Stables).
 - **Archer Tower:** shoots enemy units first, then enemy buildings, in range. At most **10 per player** (standing or under construction).
 - **Settler improvements:**
   - **Watchtower:** built on hills only, a **lookout**: large vision (14), no weapon. It never shoots (that is the archer tower's job).
@@ -61,11 +60,11 @@ Starting values are tunable; real numbers live in `packages/sim/src/data/`.
     - **Ababil swarm:** anyone who damages a mosque gets an abstract swarm of birds pelting their nearby troops.
   - **Ruined watchtowers** on key high ground.
   - **Oases or wells**, which boost nearby gold mines.
-  - **Ancient ruins**, with a one-time loot cache for the first to arrive.
+  - **Ancient ruins:** pay about 1 gold/s to whoever holds them (plus a small bonus on first capture); retakeable.
 - **Events:**
   - **River flood:** once per match, after minute 8, with a 10 s audio and visual warning. Units in the riverbed or on fords are **swept downstream, lose about 60% HP and are stunned briefly**. Fords stay impassable for 90 s.
   - **Sandstorm:** once per match. It is a **moving storm front** that crosses the map and **never enters a fixed radius around any Citadel**. Inside it there is **total fog**: units see nothing and can't be seen. It is ideal cover for raids.
-- **Fog of war:** enemy positions show as ghosts for about 20 s after they were last seen. Watchtowers and high ground are the scouting tools.
+- **Fog of war:** you see only what your team sees; buildings you have seen stay on your map. Enemy bases are not marked anywhere: find them by scouting. The AI plays by the same rules (1.5). Watchtowers and high ground are the scouting tools.
 - **Map generator:** seeded noise plus Poisson-disk resources and JSON feature stamps.
   - **Symmetry:** rotational for FFA, mirror for teams.
   - **Fairness checks:** BFS path checks, at least 2 routes between neighbours, and resources balanced within ±5% per player. Maps that fail are regenerated.
@@ -75,11 +74,11 @@ Players pick from a list of named maps on the setup screen and in the online lob
 
 Launch list (decided with the user, 7 maps):
 - **Open Steppe:** procedural; forests, rivers, plateaus with cliffs and ramps.
-- **Constantinople:** 120x120, 2-4 players (two to a shore). Ruined Byzantine buildings and a **wide strait that splits the map**. Land units cannot cross it; players need **boats**. The monuments (ruins) stand on each shore.
+- **Constantinople:** 192x120, 2-4 players (two to a shore). Ruined Byzantine buildings and a **wide strait that splits the map**. Land units cannot cross it; players need **boats**. The monuments (ruins) stand on each shore.
   - **Dock** (settlers build it on the shore, wood cost) trains **Transport Boats**: carry about 8 land units, slow, weak against archers and towers, can be burnt or sunk. Land units board by moving to a boat at the shore and unload at another shore. There is no navy beyond transports.
 - **Cairo:** the **Great Pyramid** is a neutral fortress anyone can capture by occupying it. The holder can **garrison about 10 units** inside (protected, slowly healing), gets **arrow fire from the top with the high-ground bonus**, and loses it if the garrison is wiped out. A fight for the middle of the map.
-- **Merv and Raqqa (3 players only):** 96x96 maps with 3-fold fairness (every tile is folded into one 60-degree wedge). Merv: an open Silk Road plain with ridges, groves and a Diwan in the middle. Raqqa: three rivers meet at a central plaza (Diwan), each wedge has a stronghold hill with one ramp, one ford per river.
-- **Baghdad (Round City):** 120x120, 2-4 players (two to a bank). A circular walled city on the Tigris with a single **ford at the very centre** as the only natural crossing; everything else is built bridges, made for burning. No centre prize.
+- **Merv and Raqqa (3 players only):** 150x150 maps with 3-fold fairness (every tile is folded into one 60-degree wedge). Merv: an open Silk Road plain with ridges, groves and a Diwan in the middle. Raqqa: three rivers meet at a central plaza (Diwan), each wedge has a stronghold hill with one ramp, one ford per river.
+- **Baghdad (Round City):** 192x120, 2-4 players (two to a bank). A circular walled city on the Tigris with a single **ford at the very centre** as the only natural crossing; everything else is built bridges, made for burning. No centre prize.
 - **Hattin:** dry hills and scrub; fire tactics and ambushes; water is the prize.
 - **Alamut:** a mountain fortress with cliffs and one or two ramps; cavalry is weak here.
 - **Granada / Alhambra:** hills, olive groves and terraced plateaus.
@@ -93,14 +92,13 @@ Launch list (decided with the user, 7 maps):
 - **Death:** a dead commander respawns at the Citadel after 60 s, and the timer grows +20 s with each death. The killer gets a **150 gold bounty**.
 - **Portraits:** each commander is shown only as an **Arabic calligraphy tughra emblem** with banner colours. The hero on the field has a banner bearer and no detailed face.
 
+Ertugrul Gazi, Ibn Taymiyyah and Nizam al-Mulk retired in 1.5 (see Milestone B below).
+
 | Commander | Mount / weapon | Signature attack | Personal ability | Passive (modest) |
 |---|---|---|---|---|
 | Salahuddin al-Ayyubi | On foot, sword | Swordsman with a green mantle and spiked helm | **Forced March:** +60% speed for 4 s | Units within 4 tiles +10% armour |
-| Ertugrul Gazi | On foot, bow | Archer in felt cap and russet cape | **Kayi Arrow:** one target slowed 50% for 4 s | Cavalry −10% gold cost |
 | Suleiman the Magnificent | On foot, heavy armour and mace | Slow, tanky, bonus damage vs buildings | **Fortify:** one friendly building +50% armour for 12 s | Buildings +15% HP |
 | Harun al-Rashid | On foot, scimitar | Medium melee | **Purse of Baghdad:** pay gold to convert one damaged enemy basic unit (cost 1.5× unit price) | Gold mines +10% |
-| Ibn Taymiyyah | On foot, scholar's staff | **Healing beam** heals one friendly unit at a time (ranged), weak melee staff | **Ruqya:** one unit fully cleansed (fire, slow, stun) and healed 50% | Captures mosques 30% faster |
-| Nizam al-Mulk | On foot, ink and ledger | Weak ranged (thrown ink) | **Informant:** places a hidden spy marker that reveals a small area for 60 s | Settlers within 4 tiles build 20% faster |
 | Baybars | On foot, sword | Fast, hard-hitting swordsman | **Feigned Retreat:** dashes backwards; his next hit within 5 s deals double damage | Roads give him +40% speed (Barid) |
 | Alp Arslan | On foot, bow and sword | Strong archer that switches to sword in melee | **Lion's Leap:** short leap that stuns the units it lands on (2 tiles radius) for 1.5 s | Commander +15% HP |
 | Umar Mukhtar | On foot, long rifle | Long-range, slow single shots | **Desert Ghost:** invisible while standing still 3 s, first shot from stealth +50% | +20% speed in desert and badlands |
@@ -202,3 +200,27 @@ Decided with the owner after playtest feedback ("collecting is too addictive, li
 - **Retention:** per-seat handicap, Regicide and King of the Hill mutators (hold the centre prize or pyramid 3 minutes in total), rematch with changes, rivalry by name, post-match key moments, tutorial skip.
 - **Look:** diagonal facings, ambient world life, combat juice, bundled fonts.
 - **Parked:** doctrines and other ideas are in `docs/FUTURE.md`.
+
+
+## 1.5 (in progress)
+Decided with the owner on 2026-12-03 after a friend's review of 1.0 (AI ignores fog, not enough strategy, useless ruins, want StarCraft-style expanding, bigger and wider maps). Milestone A (foundation) is built; Milestone B (six leaders with their own doctrines) waits for the owner's playtest. Details in `CHANGELOG.md`.
+- **Fair AI:** bots act only on what their team has seen and remember it for 90 s; they find enemies by sending a scout through unexplored ground (never by reading start positions); they defend in proportion to the threat, retreat beaten waves, raid settlers, take ruins and the centre, counter what they have seen, and expand.
+- **Expanding:** buildable Citadels; you are out when all have fallen. Buildings left outside your borders crumble over 2 minutes.
+- **Maps:** wide rectangles (2 players 176x104, 4 players 192x120), mirrored or turned so every player has the same ground. Each start has a main base (rock rim, one exit, one small vein), a natural just outside, and a rich third toward the middle with ruins. Opponents are 60-80 s apart on foot in two-player games.
+- **Armoury upgrades** and **team tribute** by caravan (interceptable).
+- **Pacing:** hard end at 40 minutes; Sudden Siege ramps Citadel damage from 1x at 28 minutes to 1.5x at 36.
+- **Phones:** landscape layouts, one-finger box select, a rotate prompt in portrait.
+
+### Milestone B: leaders (kits signed off 2026-12-03)
+Six leaders replace the commander list (Ertugrul, Ibn Taymiyyah and Nizam al-Mulk retire; the easter-egg commanders stay). Each keeps his hero unit on the field and adds one signature rule, unique units or a building, something he gives up, and two map-wide powers on long cooldowns. Numbers are starting values, tuned in B4.
+
+| Leader | Signature | Unique | Gives up | Powers |
+|---|---|---|---|---|
+| Salahuddin | His troops take half damage from fire | Naphtha thrower (trained at the workshop, 80g 60w: range 5, pots splash and set the man hit alight); well (60 wood, puts out fires within 4 tiles) | Mangonels | **Firestorm** (a radius-2.5 blaze for 6 s, even on open ground; burns everyone inside, his own men at half rate; men not under a direct order walk out of it, and swordsmen will not chase into it) · **Rally the Army** (his units heal 30% over 10 s) |
+| Baybars | Riders trained at the Citadel; roads half cost and quick to lay | Mamluk knight, mounted archer | Shield soldiers; weaker towers | **Mamluk Charge** (riders +50% speed and charge damage, 8 s) · **Remount** (riders heal 40%) |
+| Alp Arslan | Pack up: a built Citadel becomes a yurt train (slow unarmed unit, 1500 HP, keeps the Citadel's health share; queued units refunded) after 20 s standing still. Settle: it rolls to any ground no other player holds (18 tiles from his other Citadels) and unpacks for 20 s into a Citadel. While packed its borders, arrows, training and deposits are gone, but a living yurt train keeps him in the game; losing it with no Citadel standing loses | Horse archer at the stable; the yurt train | Palisades, archer towers | **Great Migration** (one Citadel packs and unpacks at once; the train takes no damage for 60 s) · **Steppe Riders** (4 free horse archers at a Citadel) |
+| Suleiman | Gun battery (100g 200w, 2x2): shells the nearest seen enemy building within 13 tiles every 3 s, 6 gold a shell, never men | Janissary musketeer (barracks, 90g: range 5, slow, musket balls ignore shields and forest), bombard (workshop, 220g 120w: range 10, wrecks buildings) | Soldiers cost 15% more gold and march 10% slower; his riders build no charge | **Kanuni Order** (buildings repair 25%, train 30% faster, 20 s) · **Janissary Levy** (4 Janissaries at once at a barracks) |
+| Umar Mukhtar | Camps (30w, 150 HP, build 5 s) replace flags: placed on any ground no other player holds, no link home needed, claim 6 tiles, seen by enemies only within 4 tiles, burn down in seconds. His units hide on dunes as everyone hides in forest (seen only from 2 tiles) and lie in ambush there | Rifleman (barracks, 70g 25w: range 7, fragile, bullets ignore shields and forest) | No workshop and no flags; Citadels have 75% health | **Vanish** (all his units invisible, 15 s) · **Supply Cache** (a finished camp anywhere explored) |
+| Harun al-Rashid | **Market** (180w, 2x2, up to 3) trains **caravans** (camels, 100g, unarmed, at most 6, no orders): each shuttles by itself between his Citadels, Markets and the ruins or Diwan his team holds, going to the farthest stop and paid 0.28 gold per tile of straight-line distance on arrival, so long roads (a far second Citadel, a held ruin) pay and short ones do not. **Hire** (toggle on any training building): a soldier steps out at once for +60% gold, no queue | Caravan, market | Miners dig at half rate; normal training takes 25% longer | **Caravanserai** (caravans 2x speed and income, 30 s) · **Embassy** (enemies in an area stop attacking, 10 s) |
+
+**Fire on/off** is a match option, on by default. Off removes all burning (torching, bridge burning, wildfire, flaming arrows), with one exception: Salahuddin's Firestorm still burns its area but never spreads to trees. With fire off, his wells become field hospitals that heal his units nearby, and the naphtha thrower lobs damaging pots that do not ignite.

@@ -269,3 +269,20 @@
 /* host-only "End game" button */
 #endgame { position: fixed; top: 10px; right: 56px; z-index: 70; height: 38px; padding: 0 12px; cursor: pointer; border-radius: 4px; background: linear-gradient(#4a2a26, #33201d); color: var(--mn-parch); border: 1px solid #8a4a3d; font: inherit; font-size: 13px; }
 #endgame:hover { border-color: #e24b3b; }
+
+/* ---------- phones in landscape (short screens): let menus scroll instead of squeezing panels on top of each other ---------- */
+.mn-title-screen { justify-content: safe center; }
+@media (max-height: 500px) {
+  .mn-screen { flex: none; min-height: 100%; padding: 8px 14px 12px; gap: 8px; }
+  .mn-body { flex: none; grid-auto-rows: auto; }
+  .mn-panel, .mn-side, .mn-seats { flex: none; min-height: auto; overflow: visible; }
+  .mn-preview { flex: none; min-height: 110px; }
+  #picker { overflow-x: hidden; }
+  .mn-seat { flex-wrap: wrap; row-gap: 6px; }
+  .mn-cchip { min-width: 0; }
+  .mn-foot { position: sticky; bottom: 0; z-index: 2; padding: 8px 0 2px; background: linear-gradient(transparent, #0d1716 35%); }
+  .mn-title-screen { gap: 10px; padding-top: 12px; padding-bottom: 12px; }
+  .mn-star { width: 34px; height: 34px; }
+  .mn-logo { font-size: clamp(28px, 6vw, 44px); }
+  .mn-menu { gap: 6px; } .mn-menu .mn-btn { min-height: 38px; padding-top: 6px; padding-bottom: 6px; }
+}

@@ -20,13 +20,20 @@ const countNear = (m: GameMap, s: { x: number; y: number }, r: number, pred: (t:
 };
 
 /** Walking time (in tile-steps at base speed) along the A* route between two tiles. */
-function walkCost(m: GameMap, a: { x: number; y: number }, b: { x: number; y: number }): number {
+export function walkCost(m: GameMap, a: { x: number; y: number }, b: { x: number; y: number }): number {
   const p = findPath(m, "infantry", a.x, a.y, b.x, b.y);
   if (p.length === 0) return Infinity;
   let x = a.x + 0.5, y = a.y + 0.5, c = 0;
   for (let i = 0; i < p.length; i += 2) {
-    c += Math.hypot(p[i]! - x, p[i + 1]! - y) / Math.max(0.3, tileMult(m, "infantry", Math.floor(p[i]!), Math.floor(p[i + 1]!)));
-    x = p[i]!; y = p[i + 1]!;
+    // sample the terrain along the whole segment (path smoothing makes segments long), not just at its end
+    const nx = p[i]!, ny = p[i + 1]!;
+    const len = Math.hypot(nx - x, ny - y);
+    const n = Math.max(1, Math.ceil(len * 2));
+    for (let k = 1; k <= n; k++) {
+      const sx = x + ((nx - x) * k) / n, sy = y + ((ny - y) * k) / n;
+      c += len / n / Math.max(0.3, tileMult(m, "infantry", Math.floor(sx), Math.floor(sy)));
+    }
+    x = nx; y = ny;
   }
   return c;
 }

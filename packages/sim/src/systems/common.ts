@@ -1,11 +1,12 @@
 import { BUILDINGS } from "../data/buildings";
-import { UNITS } from "../data/units";
+import { isCivilian, UNITS } from "../data/units";
 import { COMBAT, STANCE } from "../data/combat";
 import { COMMANDER, GHOST, MOMENTS, SPOILS, VETERANCY } from "../data/world";
 import { HERO_FX } from "../data/commanders";
-import { FIGHT, MATCH, SIM_HZ } from "../data/world";
+import { FIGHT, MATCH, SIM_HZ, siegeMult } from "../data/world";
 import { T } from "../data/terrain";
 import type { Building, Moment, Unit, World, WorldEvent } from "../types";
+import { damageTakenMult } from "../stats";
 
 export const DT = 1 / SIM_HZ;
 
@@ -91,7 +92,7 @@ export function addMoment(w: World, k: Moment["k"], by: number, to: number, x: n
 }
 
 export function damageUnit(w: World, u: Unit, dmg: number, attackerOwner: number | null, attacker?: Unit, arrow = false): void {
-  if (u.dead || dmg <= 0) return;
+  if (u.dead || dmg <= 0 || u.safeT > 0) return; // a yurt train on a Great Migration takes no damage
   provoke(w, attackerOwner, u.owner);
   const team = teamOf(w, u.owner);
   if (arrow) for (const s of w.shields) if (s.team === team && Math.hypot(s.x - u.x, s.y - u.y) <= HERO_FX.shield.radius) return; // force field
@@ -99,6 +100,7 @@ export function damageUnit(w: World, u: Unit, dmg: number, attackerOwner: number
     if (a.team === team && Math.hypot(a.x - u.x, a.y - u.y) <= HERO_FX.aura.radius) { dmg *= HERO_FX.aura.damageMult; break; }
   }
   if (u.stance === 2 && u.kind === "shieldman" && !arrow) dmg *= STANCE.shield.otherMult;
+  dmg *= damageTakenMult(w, u);
   u.hp -= dmg;
   // soldiers that are standing around or marching hit back at whoever is hurting them
   if (attacker && !attacker.dead && u.hp > 0 && isMilitary(u) && !u.stance && !isCoward(w, u.owner) && (u.order.t === "idle" || (u.order.t === "move" && u.amove))) {
@@ -150,7 +152,7 @@ export const rankMult = (u: Unit): number => 1 + VETERANCY.damagePerRank * rankO
 export function damageBuilding(w: World, b: Building, dmg: number, attackerOwner: number | null): void {
   if (b.dead || dmg <= 0) return;
   provoke(w, attackerOwner, b.owner);
-  if (b.kind === "citadel" && w.tick >= MATCH.suddenSiegeAtSec * SIM_HZ) dmg *= MATCH.suddenSiegeCitadelDamageMult;
+  if (b.kind === "citadel") dmg *= siegeMult(w.tick);
   if (b.fortT > 0) dmg *= HERO_FX.fortify.damageMult;
   if (heroAlive(w, b.owner, "suleiman")) dmg *= HERO_FX.buildingDamageMult;
   b.hp -= dmg;
@@ -179,7 +181,7 @@ export function destroyBuilding(w: World, b: Building, attackerOwner: number | n
 /** fire.ts registers the bridge-collapse behaviour here to avoid a circular import. */
 export const collapseHook: { fn: ((w: World, b: Building) => void) | null } = { fn: null };
 
-export const isMilitary = (u: Unit): boolean => u.kind !== "settler" && u.kind !== "boat";
+export const isMilitary = (u: Unit): boolean => !isCivilian(u.kind);
 /** Attack range from a point: high ground extends it. */
 export const hillRange = (w: World, p: { x: number; y: number }, r: number): number => (r > 1 && tileAt(w, p.x, p.y) === T.HILL ? r * COMBAT.hillRangeMult : r);
 

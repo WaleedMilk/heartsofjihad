@@ -91,8 +91,8 @@ describe("bots on a naval map", () => {
       w.ps.forEach((_, o) => cmds.push(...botStep(w, o, mems[o]!)));
       step(w, cmds);
       boatsMade = Math.max(boatsMade, w.units.filter((u) => u.kind === "boat" && u.owner === 0).length);
-      // player 0 starts on the west shore (x < 48): any of its soldiers on the east shore have crossed
-      landed = w.units.some((u) => u.owner === 0 && !u.dead && u.kind !== "settler" && u.kind !== "boat" && !u.inside && u.x > 56);
+      // player 0 starts on the west shore: any of its soldiers past the strait have crossed
+      landed = w.units.some((u) => u.owner === 0 && !u.dead && u.kind !== "settler" && u.kind !== "boat" && !u.inside && u.x > w.map.w / 2 + 12);
     }
     expect(w.buildings.some((b) => b.owner === 0 && b.kind === "dock")).toBe(true);
     expect(boatsMade).toBeGreaterThan(0);

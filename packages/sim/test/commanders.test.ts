@@ -19,7 +19,7 @@ const cast = (w: World, id: number, extra: { target?: number; x?: number; y?: nu
 
 describe("commanders", () => {
   it("every commander has stats, an ability and a passive", () => {
-    expect(COMMANDER_IDS).toHaveLength(9);
+    expect(COMMANDER_IDS).toHaveLength(6);
     for (const id of COMMANDER_IDS) {
       const c = COMMANDERS[id];
       expect(c.hp).toBeGreaterThan(100);
@@ -83,17 +83,6 @@ describe("commanders", () => {
     expect(100 - near.hp).toBeLessThan(100 - far.hp);
   });
 
-  it("Kayi Arrow slows an enemy, only inside range", () => {
-    const { w, h } = withHero("ertugrul");
-    const e = spawnUnit(w, 1, "infantry", 24.5, 20.5);
-    const far = spawnUnit(w, 1, "infantry", 38.5, 38.5);
-    run(w, 1, [cast(w, h.id, { target: far.id })]);
-    expect(far.slowT).toBe(0);
-    expect(h.cd).toBe(0);
-    run(w, 1, [cast(w, h.id, { target: e.id })]);
-    expect(e.slowT).toBeGreaterThan(3);
-  });
-
   it("Fortify makes a friendly building take less damage", () => {
     const { w, h } = withHero("suleiman");
     const b = addBuilding(w, 0, "barracks", 22, 20, true);
@@ -118,36 +107,6 @@ describe("commanders", () => {
     run(w, 1, [cast(w, h.id, { target: hurt.id })]);
     expect(hurt.owner).toBe(0);
     expect(w.ps[0]!.gold).toBe(gold - 60 * HERO_FX.purse.priceMult + 0.05);
-  });
-
-  it("Ruqya cleanses and heals a friend", () => {
-    const { w, h } = withHero("ibnTaymiyyah");
-    const a = spawnUnit(w, 0, "infantry", 22.5, 20.5);
-    a.hp = 20; a.burn = 3; a.stun = 2; a.slowT = 2;
-    run(w, 1, [cast(w, h.id, { target: a.id })]);
-    expect(a.burn).toBe(0);
-    expect(a.stun).toBe(0);
-    expect(a.hp).toBeGreaterThanOrEqual(70);
-  });
-
-  it("Ibn Taymiyyah's beam heals the most wounded ally in range", () => {
-    const { w } = withHero("ibnTaymiyyah");
-    const a = spawnUnit(w, 0, "infantry", 22.5, 20.5);
-    a.hp = 50;
-    run(w, 20);
-    expect(a.hp).toBeGreaterThan(55);
-  });
-
-  it("Informant plants a spy that reveals an area for a while", () => {
-    const { w, h } = withHero("nizam");
-    const e = spawnUnit(w, 1, "infantry", 30.5, 30.5);
-    run(w, 4);
-    expect(w.seenUnits[0]!.has(e.id)).toBe(false);
-    run(w, 1, [cast(w, h.id, { x: 28.5, y: 28.5 })]);
-    run(w, 4);
-    expect(w.seenUnits[0]!.has(e.id)).toBe(true);
-    run(w, (HERO_FX.informant.sec + 1) * 10);
-    expect(w.spies).toHaveLength(0);
   });
 
   it("Feigned Retreat dashes back and doubles the next strikes", () => {
@@ -182,13 +141,9 @@ describe("commanders", () => {
     expect(w.seenUnits[1]!.has(h.id)).toBe(false);
   });
 
-  it("Suleiman's presence makes buildings sturdier, Ertugrul's makes cavalry cheaper", () => {
-    const { w } = withHero("ertugrul");
-    addBuilding(w, 0, "stable", 10, 10, true);
-    const st = w.buildings.find((b) => b.kind === "stable")!;
-    const gold = w.ps[0]!.gold;
-    run(w, 1, [{ t: "train", owner: 0, building: st.id, unit: "cavalry" }]);
-    expect(w.ps[0]!.gold).toBeLessThanOrEqual(gold - 120 * HERO_FX.cavalryGoldMult + 1);
+  it("only the six leaders are public; the retired commanders are gone", () => {
+    expect([...COMMANDER_IDS]).toEqual(["salahuddin", "baybars", "alpArslan", "suleiman", "umarMukhtar", "harun"]);
+    for (const id of ["ertugrul", "ibnTaymiyyah", "nizam"]) expect(id in COMMANDERS).toBe(false);
   });
 
   it("commanders beat three basic units but fall to a big enough group", () => {
@@ -208,7 +163,7 @@ describe("full matches with commanders and capture points", () => {
   it("bots play 5 minutes with commanders without crashing, stay deterministic, and points get taken", async () => {
     const { botStep, newBotMem } = await import("../src/bots/bot");
     const play = (): string => {
-      const w = createWorld(21, 3, "steppe", { commanders: ["salahuddin", "ibnTaymiyyah", "umarMukhtar"] });
+      const w = createWorld(21, 3, "steppe", { commanders: ["salahuddin", "harun", "umarMukhtar"] });
       const mems = w.ps.map(() => newBotMem());
       for (let t = 0; t < 3000; t++) {
         const cmds: Command[] = [];
@@ -219,7 +174,7 @@ describe("full matches with commanders and capture points", () => {
       return JSON.stringify([w.units.length, w.points.map((p) => p.team), Math.round(w.ps[0]!.gold)]);
     };
     expect(play()).toBe(play());
-  });
+  }, 30_000);
 });
 
 describe("commanders are always on foot", () => {

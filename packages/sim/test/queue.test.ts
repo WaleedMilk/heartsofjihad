@@ -46,11 +46,33 @@ describe("resigning", () => {
 });
 
 describe("roster", () => {
-  it("spearmen and shieldmen join infantry and archers at the barracks; knights are still held back", async () => {
+  it("spearmen and shieldmen join infantry and archers at the barracks; knights only at the stable, behind an upgrade", async () => {
     const { BUILDINGS } = await import("../src/data/buildings");
-    const trainable = new Set(Object.values(BUILDINGS).flatMap((b) => b.trains));
+    const { upgradeNeededFor } = await import("../src/data/upgrades");
+    const trainers = Object.entries(BUILDINGS).filter(([, b]) => b.trains.includes("knight")).map(([k]) => k);
     expect(BUILDINGS.barracks.trains).toEqual(["infantry", "archer", "spearman", "shieldman"]);
-    expect(trainable.has("knight")).toBe(false);
+    expect(trainers).toEqual(["stable"]);
+    expect(upgradeNeededFor("knight")).toBe("stables");
     expect(BUILDINGS.workshop.trains).toEqual(["mangonel"]);
+  });
+});
+
+describe("training queue in snapshots", () => {
+  it("packs every queued kind exactly, with room for the leaders' new units", async () => {
+    const { MAX_QUEUE } = await import("../src/data/buildings");
+    const { UNIT_KINDS } = await import("../src/data/units");
+    const { BUILDING_FLOATS, QUEUE_BASE, snapshotFor } = await import("../src/world");
+    // every kind fits a digit, and a full queue stays exact in a Float32 (2^24)
+    expect(UNIT_KINDS.length).toBeLessThan(QUEUE_BASE);
+    expect(QUEUE_BASE ** MAX_QUEUE).toBeLessThanOrEqual(2 ** 24);
+    const w = testWorld(rows(40, 20));
+    const b = addBuilding(w, 0, "barracks", 10, 10, true);
+    const last = UNIT_KINDS[UNIT_KINDS.length - 1]!;
+    b.queue = Array.from({ length: MAX_QUEUE }, (_, i) => ({ kind: i % 2 ? last : "infantry", left: 10, paid: 0 }));
+    const s = snapshotFor(w, 0);
+    const i = s.buildings.findIndex((v, j) => j % BUILDING_FLOATS === 0 && v === b.id);
+    const kinds: string[] = [];
+    for (let p = s.buildings[i + 12]!; p >= 1; p = Math.floor(p / QUEUE_BASE)) kinds.push(UNIT_KINDS[(p % QUEUE_BASE) - 1]!);
+    expect(kinds).toEqual(b.queue.map((q) => q.kind));
   });
 });

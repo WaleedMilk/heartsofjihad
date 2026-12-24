@@ -1,3 +1,4 @@
+import type { VeinKind } from "../data/combat";
 import type { PointKind } from "../data/points";
 
 export interface MapPoint {
@@ -16,7 +17,8 @@ export interface GameMap {
   /** 1 = road (runtime, +speed) */
   road: Uint8Array;
   starts: Array<{ x: number; y: number }>;
-  gold: Array<{ x: number; y: number }>;
+  /** gold veins; `kind` sets how much gold and how many diggers (unset = natural) */
+  gold: Array<{ x: number; y: number; kind?: VeinKind }>;
   /** neutral capture points */
   points: MapPoint[];
   /** authored neutral features (e.g. the Cairo pyramid), optional on generated maps */

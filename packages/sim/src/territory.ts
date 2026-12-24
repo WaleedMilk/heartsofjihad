@@ -2,16 +2,19 @@ import { BUILDINGS, type BuildingKind } from "./data/buildings";
 import { TERRITORY } from "./data/territory";
 import { MOVE_MULT, type Terrain } from "./data/terrain";
 
-/** Anything that claims ground: a built Citadel or flag. */
+/** Anything that claims ground: a built Citadel, flag or camp (Umar Mukhtar's flag). */
 export interface TSource { id: number; owner: number; x: number; y: number; r: number; citadel: boolean }
 export interface TBuilding { id: number; owner: number; kind: BuildingKind; x: number; y: number; built: boolean; dead: boolean }
+
+export const claimsGround = (k: BuildingKind): boolean => k === "citadel" || k === "flag" || k === "camp";
 
 export function sourcesOf(buildings: ReadonlyArray<TBuilding>): TSource[] {
   const out: TSource[] = [];
   for (const b of buildings) {
-    if (b.dead || !b.built || (b.kind !== "citadel" && b.kind !== "flag")) continue;
+    if (b.dead || !b.built || !claimsGround(b.kind)) continue;
     const d = BUILDINGS[b.kind];
-    out.push({ id: b.id, owner: b.owner, x: b.x + d.w / 2, y: b.y + d.h / 2, r: b.kind === "citadel" ? TERRITORY.citadelRadius : TERRITORY.flagRadius, citadel: b.kind === "citadel" });
+    const r = b.kind === "citadel" ? TERRITORY.citadelRadius : b.kind === "camp" ? TERRITORY.campRadius : TERRITORY.flagRadius;
+    out.push({ id: b.id, owner: b.owner, x: b.x + d.w / 2, y: b.y + d.h / 2, r, citadel: b.kind === "citadel" });
   }
   return out;
 }
@@ -64,6 +67,13 @@ export function connectedSources(sources: ReadonlyArray<TSource>, owner: number)
   return conn;
 }
 
+/** A new Citadel at x,y (top-left) keeps its distance from the owner's other Citadels (`spots` are their centres). */
+export function citadelSpaced(spots: ReadonlyArray<{ owner: number; x: number; y: number; citadel?: boolean }>, owner: number, x: number, y: number): boolean {
+  const d = BUILDINGS.citadel;
+  const cx = x + d.w / 2, cy = y + d.h / 2;
+  return !spots.some((s) => s.owner === owner && s.citadel !== false && Math.hypot(s.x - cx, s.y - cy) < TERRITORY.citadelSpacing);
+}
+
 /** Does `owner` have any claim at all? Without one (hand-made test worlds, a fallen player) the border rules are off. */
 export const hasClaim = (sources: ReadonlyArray<TSource>, owner: number): boolean => sources.some((s) => s.owner === owner);
 
@@ -79,9 +89,34 @@ export function territoryAllows(grid: Int8Array, w: number, h: number, sources: 
   const d = BUILDINGS[kind];
   const own = (tx: number, ty: number): boolean => tx >= 0 && ty >= 0 && tx < w && ty < h && grid[ty * w + tx] === owner;
   if (kind === "bridge") return true; // the one building allowed anywhere, so rivers can be crossed into unclaimed ground
+  if (kind === "camp") {
+    // Umar Mukhtar's camp goes anywhere no other player holds, clear of his other flags and camps; it needs no link home
+    return freeGround(grid, w, h, owner, x, y, d.w, d.h) && spacedFromOwn(sources, owner, x + 0.5, y + 0.5);
+  }
   for (let yy = y; yy < y + d.h; yy++) for (let xx = x; xx < x + d.w; xx++) if (!own(xx, yy)) return false;
+  if (kind === "citadel") return citadelSpaced(sources, owner, x, y);
   if (kind !== "flag") return true;
   const cx = x + 0.5, cy = y + 0.5;
-  for (const s of sources) if (s.owner === owner && Math.hypot(s.x - cx, s.y - cy) < TERRITORY.flagSpacing) return false;
+  if (!spacedFromOwn(sources, owner, cx, cy)) return false;
   return connectedSources(sources, owner).some((s) => Math.hypot(s.x - cx, s.y - cy) <= s.r);
+}
+
+/** A new flag or camp keeps `flagSpacing` from every Citadel, flag and camp of its owner. */
+const spacedFromOwn = (sources: ReadonlyArray<TSource>, owner: number, cx: number, cy: number): boolean =>
+  !sources.some((s) => s.owner === owner && Math.hypot(s.x - cx, s.y - cy) < TERRITORY.flagSpacing);
+
+/** Every tile of a w*h footprint is on the map and held by nobody, or by `owner`. */
+function freeGround(grid: Int8Array, w: number, h: number, owner: number, x: number, y: number, fw: number, fh: number): boolean {
+  for (let yy = y; yy < y + fh; yy++) for (let xx = x; xx < x + fw; xx++) {
+    if (xx < 0 || yy < 0 || xx >= w || yy >= h) return false;
+    const o = grid[yy * w + xx]!;
+    if (o !== -1 && o !== owner) return false;
+  }
+  return true;
+}
+
+/** Where Alp Arslan's yurt train may unpack a Citadel (x,y top-left): any ground no other player holds, spaced from his other Citadels. */
+export function settleAllows(grid: Int8Array, w: number, h: number, sources: ReadonlyArray<TSource>, owner: number, x: number, y: number): boolean {
+  const d = BUILDINGS.citadel;
+  return freeGround(grid, w, h, owner, x, y, d.w, d.h) && citadelSpaced(sources, owner, x, y);
 }

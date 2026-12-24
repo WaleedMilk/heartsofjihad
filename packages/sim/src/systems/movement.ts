@@ -1,7 +1,9 @@
+import { POWER_FX } from "../data/leaders";
 import { TERRITORY } from "../data/territory";
 import { FORMATION_MODS } from "../data/combat";
-import { isMounted, speedClassOf } from "../data/units";
-import { HERO_FX, unitDef } from "../data/commanders";
+import { isCivilian, speedClassOf } from "../data/units";
+import { HERO_FX } from "../data/commanders";
+import { chargesFor, statsFor } from "../stats";
 import { T } from "../data/terrain";
 import { GHOST, MOVEMENT } from "../data/world";
 import { findPath, passable, tileMult, walkClear } from "../pathfinding";
@@ -35,7 +37,7 @@ export function stopUnit(u: Unit): void {
 }
 
 /** Soldiers on foot and siege march faster than the raw speed table (settlers, cavalry and boats do not). */
-const marchMult = (u: Unit): number => (u.kind !== "settler" && speedClassOf(u.kind) !== "mounted" && u.kind !== "boat" ? MOVEMENT.armyFootMult : 1);
+const marchMult = (u: Unit): number => (!isCivilian(u.kind) && speedClassOf(u.kind) !== "mounted" ? MOVEMENT.armyFootMult : 1);
 
 /** Advance one tick along the path. Returns true if the unit moved. */
 export function stepMovement(w: World, u: Unit): boolean {
@@ -60,7 +62,7 @@ export function stepMovement(w: World, u: Unit): boolean {
   const m = Math.max(tileMult(w.map, u.kind, Math.floor(u.x), Math.floor(u.y)), MOVEMENT.minMult);
   // a formation's speed penalty (Square) applies while marching under a move order, not while chasing or fighting
   const formSpeed = u.order.t === "move" ? FORMATION_MODS[u.formation].speed : 1;
-  const sp = Math.min(unitDef(u).speed, u.speedCap) * u.run * MOVEMENT.tilesPerSpeedUnit * marchMult(u) * m * formSpeed * heroSpeed(w, u) * (w.overCap[u.owner] ? TERRITORY.overCapSpeed : 1) * DT;
+  const sp = Math.min(statsFor(w, u).speed, u.speedCap) * u.run * MOVEMENT.tilesPerSpeedUnit * marchMult(u) * m * formSpeed * heroSpeed(w, u) * (w.overCap[u.owner] ? TERRITORY.overCapSpeed : 1) * DT;
   if (d > 0.001) u.facing = Math.atan2(dy, dx);
   const step = Math.min(d, sp);
   // crowds jostling for the same corner never quite reach its exact centre: close enough counts for a waypoint that is not the last, as long as the shortcut to the next one clips no wall
@@ -87,7 +89,7 @@ export function stepMovement(w: World, u: Unit): boolean {
   u.x = px;
   u.y = py;
   if (arrive && !slid) u.pi++;
-  if (isMounted(u.kind)) u.runDist += step;
+  if (chargesFor(w, u)) u.runDist += step;
   return true;
 }
 
@@ -156,7 +158,8 @@ function tryShift(w: World, u: Unit, dx: number, dy: number): void {
 function heroSpeed(w: World, u: Unit): number {
   let k = w.ps[u.owner]?.ghost && u.hero ? GHOST.speedMult : 1;
   if (u.hasteT > 0) k *= HERO_FX.gallop.speedMult;
-  if (u.slowT > 0) k *= HERO_FX.kayi.speedMult;
+  if (u.slowT > 0) k *= HERO_FX.slow.speedMult;
+  if (u.chargeT > 0) k *= POWER_FX.mamlukCharge.speedMult; // Mamluk Charge (riders only)
   if (u.hero === "baybars" && w.map.road[Math.floor(u.y) * w.map.w + Math.floor(u.x)]) k *= HERO_FX.baybarsRoadMult;
   if (u.hero === "umarMukhtar" && w.map.tiles[Math.floor(u.y) * w.map.w + Math.floor(u.x)] === T.DUNES) k *= HERO_FX.umarDunesMult;
   return k;

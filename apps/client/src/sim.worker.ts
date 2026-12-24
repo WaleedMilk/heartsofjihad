@@ -34,7 +34,7 @@ self.onmessage = (ev: MessageEvent<SimIn>) => {
   const m = ev.data;
   if (m.t === "init") {
     if (timer) clearInterval(timer);
-    world = createWorld(m.seed, m.players, m.map, { sandbox: m.sandbox, ...(m.regicide ? { regicide: true } : {}), ...(m.koth ? { koth: true } : {}), ...(m.handicaps ? { handicaps: m.handicaps } : {}), ...(m.flood === false ? { flood: false } : {}), ...(m.storm === false ? { storm: false } : {}), ...(m.teams ? { teams: m.teams } : {}), ...(m.commanders ? { commanders: m.commanders.map((c) => (c && c in COMMANDERS ? (c as CommanderId) : null)) } : {}) });
+    world = createWorld(m.seed, m.players, m.map, { sandbox: m.sandbox, ...(m.regicide ? { regicide: true } : {}), ...(m.koth ? { koth: true } : {}), ...(m.handicaps ? { handicaps: m.handicaps } : {}), ...(m.flood === false ? { flood: false } : {}), ...(m.fire === false ? { fire: false } : {}), ...(m.storm === false ? { storm: false } : {}), ...(m.teams ? { teams: m.teams } : {}), ...(m.commanders ? { commanders: m.commanders.map((c) => (c && c in COMMANDERS ? (c as CommanderId) : null)) } : {}) });
     bots = m.bots ?? [];
     levels = m.levels ?? [];
     mems.clear();
@@ -43,7 +43,7 @@ self.onmessage = (ev: MessageEvent<SimIn>) => {
     paused = false;
     viewer = 0;
     const map = world.map;
-    post({ t: "ready", map: { w: map.w, h: map.h, tiles: map.tiles.slice(), starts: map.starts, gold: map.gold, seed: map.seed }, players: m.players, teams: world.ps.map((p) => p.team) });
+    post({ t: "ready", map: { w: map.w, h: map.h, tiles: map.tiles.slice(), starts: map.starts, gold: map.gold, seed: map.seed }, players: m.players, teams: world.ps.map((p) => p.team), ...(world.fire ? {} : { fire: false }) });
     timer = setInterval(tick, 1000 / SIM_HZ);
   } else if (m.t === "cmd") pending.push(m.cmd);
   else if (m.t === "viewer") viewer = m.player;

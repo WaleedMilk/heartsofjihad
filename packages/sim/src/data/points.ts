@@ -15,7 +15,8 @@ export const POINTS = {
   /** the Sultan's Diwan: one contested prize at the map centre. Holders heal nearby, see far, and raise their unit limit. The Cairo pyramid gives the same cap bonus. */
   diwan: { healRadius: 6, healPerSec: 3, vision: 12, capBonus: 5 },
   oasis: { mineRadius: 9, mineMult: 1.5 },
-  ruins: { gold: 150, wood: 100 },
+  /** ruins pay their holder a steady trickle while held, and a little extra the first time anyone takes them */
+  ruins: { goldPerSec: 1, firstGold: 50 },
   /** the Great Pyramid: a 4x4 neutral fortress. Holders garrison units inside; the garrison shoots from the top */
   pyramid: {
     captureRadius: 4.5, capacity: 10, healPerSec: 1,

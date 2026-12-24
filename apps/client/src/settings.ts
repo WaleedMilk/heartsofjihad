@@ -22,7 +22,7 @@ const get = (k: string): string | null => { try { return localStorage.getItem(k)
 const put = (k: string, v: string): void => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
 const scaleNow = (): number => { const n = Number(get("hoj-ui-scale")); return Number.isFinite(n) && n >= 0.8 && n <= 1.4 ? n : 1; };
 /** The HUD shrinks on short screens (laptops) so the bottom bar never swallows the map; the Settings slider multiplies this. */
-const autoFit = (): number => Math.min(1, Math.max(0.78, window.innerHeight / 900));
+const autoFit = (): number => Math.min(1, Math.max(window.innerHeight < 500 ? 0.62 : 0.78, window.innerHeight / 900)); // phones in landscape shrink further
 const applyScale = (n: number): void => { document.documentElement.style.setProperty("--ui-scale", String(+(n * autoFit()).toFixed(3))); };
 const pct = (v: number, min: number, max: number): string => `${Math.round(((v - min) / (max - min)) * 100)}%`;
 

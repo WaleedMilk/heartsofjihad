@@ -23,9 +23,9 @@ export function planEvents(map: GameMap, seed: number): { flood: FloodState; sto
   const a = Math.floor(rng.next() * 8) * (Math.PI / 4);
   const dx = Math.cos(a);
   const dy = Math.sin(a);
-  const half = map.w / 2;
-  const side = (rng.next() * 2 - 1) * S.lateralFraction * map.w;
-  const reach = half * 1.42 + S.radius;
+  // across the long diagonal of any rectangle, kept off-centre by a share of the short side so it stays on the map
+  const side = (rng.next() * 2 - 1) * S.lateralFraction * Math.min(map.w, map.h);
+  const reach = Math.hypot(map.w, map.h) / 2 + S.radius;
   const cx = map.w / 2 + -dy * side;
   const cy = map.h / 2 + dx * side;
   const storm: StormState = {
@@ -44,8 +44,14 @@ export function stormCovers(storm: { x: number; y: number; r: number }, starts: 
   return true;
 }
 
+/** Storm speed (tiles/s): faster on bigger maps, so it crosses any map in about the same time. */
+export const stormSpeed = (map: { w: number; h: number }): number =>
+  EVENTS.storm.speed * Math.max(1, Math.hypot(map.w, map.h) / EVENTS.storm.refDiagonal);
+
 export const stormActive = (w: World): boolean => w.storm.phase === 2;
-export const inStorm = (w: World, x: number, y: number): boolean => w.storm.phase === 2 && stormCovers(w.storm, w.map.starts, x, y);
+/** Centres of every standing Citadel: the storm never covers ground this close to one. */
+export const citadelSpots = (w: World): Array<{ x: number; y: number }> => w.buildings.filter((b) => !b.dead && b.kind === "citadel").map((b) => ({ x: b.x + 1.5, y: b.y + 1.5 }));
+export const inStorm = (w: World, x: number, y: number): boolean => w.storm.phase === 2 && stormCovers(w.storm, citadelSpots(w), x, y);
 
 function stepFlood(w: World): void {
   const f = w.flood;
@@ -88,8 +94,9 @@ function stepStorm(w: World): void {
   } else if (s.phase === 1) {
     if (w.tick >= s.at) { s.phase = 2; addEvent(w, "storm", s.x, s.y); }
   } else if (s.phase === 2) {
-    s.x += s.dx * EVENTS.storm.speed * DT;
-    s.y += s.dy * EVENTS.storm.speed * DT;
+    const v = stormSpeed(w.map);
+    s.x += s.dx * v * DT;
+    s.y += s.dy * v * DT;
     if ((s.x - s.endX) * s.dx + (s.y - s.endY) * s.dy >= 0) { s.phase = 3; addEvent(w, "stormEnd", s.x, s.y); }
   }
 }

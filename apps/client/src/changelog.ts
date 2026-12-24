@@ -3,6 +3,70 @@ export interface ReleaseNotes { version: string; title: string; groups: Array<{ 
 
 export const RELEASES: readonly ReleaseNotes[] = [
   {
+    version: "1.5",
+    title: "Expand, scout and outfit your army",
+    groups: [
+      {
+        name: "Bases and maps",
+        items: [
+          "Maps are bigger and wider. Each start has a main base with one small gold vein, a natural expansion just outside, and a rich third base out toward the middle.",
+          "Build more Citadels (350 gold, 300 wood) to claim new bases. You are out only when every Citadel has fallen.",
+          "Buildings left outside your borders slowly crumble.",
+          "Ruins now pay about 1 gold a second to whoever holds them.",
+          "Mountains are smaller and broken up; every map was rebuilt on the new base layout.",
+        ],
+      },
+      {
+        name: "Scouting",
+        items: [
+          "Enemy bases are no longer marked on the minimap: scout to find them.",
+          "The AI plays fair: it only knows what it has seen, sends scouts to find you, raids, and counters your army.",
+          "The AI builds its base the same way from every start, so no starting corner is stronger.",
+          "Trained units step out of a building on the side facing its rally point (or the middle of the map), not always the bottom.",
+        ],
+      },
+      {
+        name: "Armoury",
+        items: [
+          "New Armoury (200 wood) researches four upgrades: Fletching, Forged Mail, Wheelbarrows and Knight's Stables.",
+          "Knight's Stables lets the stable train heavy knights.",
+        ],
+      },
+      {
+        name: "Teams and pacing",
+        items: [
+          "Send gold to an ally with the +100 / +250 buttons by their name. A caravan carries it, and enemies who catch it keep the gold.",
+          "Matches can run to 40 minutes. Sudden Siege now builds up from minute 28 to minute 36 instead of switching on at once.",
+          "Right-clicking a tree or vein outside your borders now walks your settlers there instead of showing an error.",
+        ],
+      },
+      {
+        name: "Leaders",
+        items: [
+          "Six leaders remain: Salahuddin, Baybars, Alp Arslan, Suleiman, Umar Mukhtar and Harun al-Rashid. Ertugrul, Ibn Taymiyyah and Nizam al-Mulk have retired.",
+          "Fire can be switched off in match setup and the online lobby: no torches, burning bridges or wildfire.",
+          "Each leader now has a doctrine: some units or buildings he gives up, and two map-wide powers on long cooldowns (R and T, or the buttons on the commander card).",
+          "Powers so far: Rally the Army, Mamluk Charge, Remount, Kanuni Order, Vanish and Embassy. The rest arrive with each leader's own units.",
+          "Baybars: his Citadels train cavalry, knights and the new mounted archers; his knights need no Armoury research; his roads cost half and are laid from farther away. In return he has no shield soldiers and his archer towers are 25% weaker.",
+          "Salahuddin: his workshop trains naphtha throwers instead of mangonels (fire pots that splash and set men alight), he can raise wells that put out fires nearby (or heal his troops when Fire is off), and his troops take half damage from fire. Firestorm sets an area ablaze, even open ground.",
+          "Soldiers left to themselves walk out of a Firestorm instead of standing in it, and swordsmen will not chase an enemy into one. A unit you ordered to stand or attack keeps your order.",
+          "Suleiman: Janissary musketeers at the barracks (their musket balls ignore shields and forest cover), bombards at the workshop, and gun batteries that shell enemy buildings from 13 tiles for 6 gold a shot. Janissary Levy brings four Janissaries out of a barracks at once. In return his soldiers cost 15% more gold, march 10% slower, and his riders don't charge.",
+          "Umar Mukhtar: cheap camps in place of flags, which you can pitch on any ground no other player holds, far from home. Enemies only spot a camp from close by, and it burns down fast. Riflemen at the barracks outrange archers. His men hide on dunes as well as in forest. Supply Cache drops a finished camp anywhere you have explored. In return he has no siege workshop and his Citadels have three quarters of the health.",
+          "Alp Arslan: Pack up turns a Citadel into a yurt train you can drive anywhere and Settle on any free ground, so you can follow the gold. Packing and unpacking take 20 s each, standing still, and the Citadel can't shoot, train or take deposits while it's on the road. Horse archers at the stable. Great Migration packs and unpacks at once, and the train takes no damage for a minute. Steppe Riders brings four free horse archers. He still builds no palisades or archer towers.",
+          "Harun al-Rashid: build a Market and train caravans that walk between your Citadels and the ruins you hold, earning gold for every tile of road, so far roads pay most and raiders may cut them. Hire turns any soldier into an instant purchase for 60% more gold. In return your miners dig at half speed and normal training takes a quarter longer. Caravanserai doubles caravan speed and pay for 30 s; Embassy makes enemies in an area stop attacking for 10 s.",
+        ],
+      },
+      {
+        name: "Phones",
+        items: [
+          "Menus fit phones held sideways, and the in-game bar no longer covers the battlefield.",
+          "Drag one finger to box-select units; two fingers pan and pinch zooms.",
+          "Holding a phone upright during a match asks you to turn it sideways.",
+        ],
+      },
+    ],
+  },
+  {
     version: "1.1",
     title: "Borders, tactics and polish",
     groups: [

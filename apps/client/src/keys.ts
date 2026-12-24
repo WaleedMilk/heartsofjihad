@@ -8,6 +8,8 @@ export const KEY_ACTIONS: readonly KeyAction[] = [
   { id: "stance", label: "Brace / shield stance", def: "b" },
   { id: "torch", label: "Torch", def: "f" },
   { id: "ability", label: "Commander ability", def: "q" },
+  { id: "power1", label: "Leader power 1", def: "r" },
+  { id: "power2", label: "Leader power 2", def: "t" },
   { id: "soldiers", label: "Select soldiers", def: "e" },
   { id: "settlers", label: "Select settlers", def: "v" },
   { id: "idle", label: "Select idle settlers", def: "i" },

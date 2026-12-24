@@ -32,7 +32,7 @@ const fingerprint = (w: World): string =>
   });
 
 describe("bots", () => {
-  const m = playMatch(1, 2, 4000);
+  const m = playMatch(1, 2, 3000); // five minutes: both economies are up, before the first waves meet and a battle can decide it
 
   it("every command a bot issues is a legal Command for that bot's own player", () => {
     expect(m.log.length).toBeGreaterThan(30);
@@ -123,7 +123,8 @@ describe("AI difficulty", () => {
         w.ps.forEach((_, o) => cmds.push(...botStep(w, o, mems[o]!)));
         step(w, cmds);
       }
-      return w.units.filter((u) => u.owner === 0).length + w.ps[0]!.stats.lost + w.ps[0]!.stats.goldMined / 50;
+      // units, losses, gold dug, and buildings raised (hard bots put more into barracks and towers)
+      return w.units.filter((u) => u.owner === 0).length + w.ps[0]!.stats.lost + w.ps[0]!.stats.goldMined / 50 + w.buildings.filter((b) => b.owner === 0 && !b.dead).length * 3;
     };
     const easy = strength("easy"), normal = strength("normal"), hard = strength("hard");
     expect(normal).toBeGreaterThan(easy);

@@ -1,4 +1,5 @@
-import { COMMANDERS, FOLLOW, HERO_FX, unitDef, type CommanderId } from "../data/commanders";
+import { COMMANDERS, FOLLOW, HERO_FX, type CommanderId } from "../data/commanders";
+import { statsFor } from "../stats";
 import { BUILDINGS } from "../data/buildings";
 import { UNITS } from "../data/units";
 import { GHOST } from "../data/world";
@@ -65,7 +66,7 @@ export function followStep(w: World, u: Unit): void {
   pathTo(w, u, x, y);
 }
 
-/** Cooldowns, timed effects, respawns, auras, spies and Ibn Taymiyyah's healing. */
+/** Cooldowns, timed effects, respawns and auras. */
 export function stepHeroes(w: World): void {
   w.auras = [];
   for (const u of w.units) {
@@ -77,7 +78,6 @@ export function stepHeroes(w: World): void {
     if (u.markT > 0) u.markT -= DT;
     if (u.ghostT > 0) { u.ghostT -= DT; if (u.atkT > 0) u.ghostT = 0; }
     if (u.hero === "salahuddin") w.auras.push({ team: teamOf(w, u.owner), x: u.x, y: u.y });
-    if (u.hero === "ibnTaymiyyah") healBeam(w, u);
     if (!u.inside && u.stun <= 0 && isCoward(w, u.owner) && (w.tick + u.id) % 3 === 0) flee(w, u);
   }
   for (let o = 0; o < w.ps.length; o++) {
@@ -89,24 +89,6 @@ export function stepHeroes(w: World): void {
     else if (p.heroRespawn <= 0) p.heroRespawn = DT; // no Citadel yet: keep trying
   }
   stepStrikes(w);
-  for (const s of w.spies) s.t -= DT;
-  if (w.spies.length && w.spies.some((s) => s.t <= 0)) w.spies = w.spies.filter((s) => s.t > 0);
-}
-
-function healBeam(w: World, h: Unit): void {
-  const team = teamOf(w, h.owner);
-  let best: Unit | null = null;
-  let bestFrac = 1;
-  for (const a of w.units) {
-    if (a.dead || a === h || teamOf(w, a.owner) !== team) continue;
-    const frac = a.hp / unitDef(a).hp;
-    if (frac >= 1 || frac >= bestFrac) continue;
-    if (Math.hypot(a.x - h.x, a.y - h.y) <= HERO_FX.healBeam.range) { best = a; bestFrac = frac; }
-  }
-  if (best) {
-    best.hp = Math.min(unitDef(best).hp, best.hp + HERO_FX.healBeam.hps * DT);
-    h.healT = 0.3; h.aimX = best.x; h.aimY = best.y;
-  }
 }
 
 /** Resolve an Ability command. Silently ignored when invalid (out of range, on cooldown, wrong target). */
@@ -142,13 +124,6 @@ export function castAbility(w: World, c: AbilityCmd): void {
       u.markMult = HERO_FX.feigned.mult;
       break;
     }
-    case "kayiArrow": {
-      const t = foe();
-      if (!t) return;
-      t.slowT = HERO_FX.kayi.sec;
-      u.aimX = t.x; u.aimY = t.y; u.atkT = 0.35;
-      break;
-    }
     case "fortify": {
       const b = c.target === undefined ? undefined : w.buildingById.get(c.target);
       if (!b || b.dead || areEnemies(w, c.owner, b.owner) || !within(b.x + 0.5, b.y + 0.5, def.range)) return;
@@ -157,7 +132,7 @@ export function castAbility(w: World, c: AbilityCmd): void {
     }
     case "purse": {
       const t = foe();
-      if (!t || t.hero || t.hp > unitDef(t).hp * HERO_FX.purse.hpFraction) return;
+      if (!t || t.hero || t.hp > statsFor(w, t).hp * HERO_FX.purse.hpFraction) return;
       const price = UNITS[t.kind];
       const gold = price.costGold * HERO_FX.purse.priceMult;
       const wood = price.costWood * HERO_FX.purse.priceMult;
@@ -166,19 +141,6 @@ export function castAbility(w: World, c: AbilityCmd): void {
       t.owner = c.owner;
       t.order = { t: "idle" };
       stopUnit(t);
-      break;
-    }
-    case "ruqya": {
-      const t = friend();
-      if (!t) return;
-      t.burn = 0; t.stun = 0; t.slowT = 0;
-      t.hp = Math.min(unitDef(t).hp, t.hp + unitDef(t).hp * HERO_FX.ruqya.healFraction);
-      break;
-    }
-    case "informant": {
-      const g = ground();
-      if (!g) return;
-      w.spies.push({ team: teamOf(w, c.owner), x: g[0], y: g[1], t: HERO_FX.informant.sec });
       break;
     }
     case "missileStrike": {
@@ -253,7 +215,7 @@ function stepStrikes(w: World): void {
     for (let ty = Math.floor(s.y - R); ty <= s.y + R; ty++) {
       for (let tx = Math.floor(s.x - R); tx <= s.x + R; tx++) {
         if (tx < 0 || ty < 0 || tx >= w.map.w || ty >= w.map.h || Math.hypot(tx + 0.5 - s.x, ty + 0.5 - s.y) > R) continue;
-        if (w.map.tiles[ty * w.map.w + tx] === T.FOREST) { torchForest(w, tx, ty); w.ps[s.owner]!.stats.treesBurned++; }
+        if (w.fire && w.map.tiles[ty * w.map.w + tx] === T.FOREST) { torchForest(w, tx, ty); w.ps[s.owner]!.stats.treesBurned++; }
       }
     }
   }

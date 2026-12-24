@@ -1,4 +1,5 @@
-import { ALL_COMMANDER_IDS, BUILDINGS, FLAG, COMMANDERS, ECONOMY, FORMATIONS, KOTH, MAX_QUEUE, POINTS, UNITS, type BuildingKind, type UnitKind } from "@hoj/sim";
+import { unitCost, TRIBUTE, UPGRADES, UPGRADE_IDS, leaderOf, mayUseBuilding, POWERS, ruleOf, trainsAt, upgradeNeededFor } from "@hoj/sim";
+import { ALL_COMMANDER_IDS, BUILDINGS, NOMAD, TERRITORY, VEINS, FLAG, COMMANDERS, ECONOMY, FORMATIONS, KOTH, MAX_QUEUE, POINTS, UNITS, type BuildingKind, type UnitKind } from "@hoj/sim";
 import { audio } from "./audio";
 import { keyLabel } from "./keys";
 import { BUILDING_LABEL, hexColor, KIND_LABEL, TEAM_COLORS, TILE } from "./config";
@@ -11,10 +12,10 @@ const $ = (id: string): HTMLElement => document.getElementById(id)!;
 const HELP = `<h4>Controls</h4>
 <b>Drag</b> select &middot; <b>double-click</b> all of a kind &middot; <b>Ctrl/Cmd+click</b> add<br>
 <b>Right-click</b> or <b>Shift+click</b> move / attack / gather (drag sets facing)<br>
-<b>Touch:</b> tap selects, or orders your selection; drag pans; pinch zooms<br>
+<b>Touch:</b> tap selects, or orders your selection; drag a box to select; two fingers pan; pinch zooms<br>
 <b>E</b> soldiers &middot; <b>V</b> settlers &middot; <b>I</b> idle settlers &middot; <b>Ctrl+A</b> all<br>
 <b>Ctrl+1..9</b> set group &middot; <b>1..9</b> recall (twice: look at it)<br>
-<b>C</b> attack-move &middot; <b>X</b> stop &middot; <b>F</b> torch &middot; <b>Q</b> ability &middot; <b>Z</b> formation<br>
+<b>C</b> attack-move &middot; <b>X</b> stop &middot; <b>F</b> torch &middot; <b>Q</b> ability &middot; <b>R</b> <b>T</b> leader powers &middot; <b>Z</b> formation<br>
 <b>U</b> unload / leave pyramid &middot; <b>P</b> pause &middot; <b>Space</b> last alert &middot; <b>.</b> centre on selection<br>
 <b>WASD</b>, screen edge or middle mouse pan &middot; <b>wheel</b> zoom &middot; <b>H</b> home &middot; <b>Tab</b> switch view<br><span class="dim">Age of Sultanate ${VERSION}</span>`;
 
@@ -23,12 +24,14 @@ interface Tile { a: string; v?: string; ic: string; label: string; hk?: string; 
 /** Buildings are shown in three colour-coded groups (one grid, no extra click) so a newcomer can tell them apart. */
 type BuildGroup = "production" | "defense" | "extra";
 const BUILD_GROUPS: ReadonlyArray<{ id: BuildGroup; kinds: readonly BuildingKind[] }> = [
-  { id: "production", kinds: ["barracks", "stable", "workshop", "dock"] },
-  { id: "defense", kinds: ["archerTower", "watchtower", "palisade"] },
-  { id: "extra", kinds: ["flag", "bridge"] },
+  { id: "production", kinds: ["citadel", "barracks", "stable", "workshop", "dock", "armoury", "market"] },
+  { id: "defense", kinds: ["archerTower", "watchtower", "palisade", "well", "battery"] },
+  { id: "extra", kinds: ["flag", "camp", "bridge"] },
 ];
 /** shorter names on the small tiles; tooltips keep the full name */
 const TILE_LABEL: Partial<Record<BuildingKind, string>> = { workshop: "Siege", archerTower: "Tower", watchtower: "Lookout" };
+/** which icon stands for each upgrade on its research tile */
+const UPGRADE_ICON: Record<string, string> = { fletching: "archer", mail: "shieldman", wheelbarrows: "settler", stables: "knight" };
 const GROUP_LABEL: Record<BuildGroup, string> = { production: "Production", defense: "Defense", extra: "Extra" };
 /** Up to this many selected units get an individual card; more collapse into one chip per kind. */
 const MAX_UNIT_CARDS = 8;
@@ -45,7 +48,7 @@ function pointInfo(kind: string): { name: string; text: string } {
     case "diwan": return { name: "Sultan's Diwan", text: `The centre prize. Hold it to heal your units within ${P.diwan.healRadius} tiles (${P.diwan.healPerSec} HP/s), see ${P.diwan.vision} tiles around it, and raise your unit limit by ${P.diwan.capBonus}.` };
     case "ruinTower": return { name: "Ruined watchtower", text: `Gives you vision ${P.ruinTower.vision} tiles around it.` };
     case "oasis": return { name: "Oasis", text: `Gold mines within ${P.oasis.mineRadius} tiles produce x${P.oasis.mineMult}.` };
-    case "ruins": return { name: "Ancient ruins", text: `First to arrive loots ${P.ruins.gold} gold and ${P.ruins.wood} wood.` };
+    case "ruins": return { name: "Ancient ruins", text: `Pays its holder ${P.ruins.goldPerSec} gold every second (${P.ruins.goldPerSec * 60} a minute) for as long as they hold it. The first to take it also finds ${P.ruins.firstGold} gold.` };
     default: return { name: "Great Pyramid", text: `Garrison up to ${P.pyramid.capacity} units inside; they shoot from the top and soak damage.` };
   }
 }
@@ -77,6 +80,8 @@ export class Hud {
     $("helpbtn").innerHTML = icon("help");
     $("help").innerHTML = HELP;
     try { if (localStorage.getItem("hoj-help") === "0") this.helpAuto = false; } catch { /* ignore */ }
+    // on a phone the controls card would cover the battlefield: open it only from the ? button
+    if (window.matchMedia("(pointer: coarse)").matches) this.helpAuto = false;
     if (online) $("speed").style.display = "none";
     $("ctl").addEventListener("click", (e) => {
       const t = (e.target as HTMLElement).closest("button");
@@ -230,7 +235,12 @@ export class Hud {
       const ghost = g.fallen.has(p) && (g.heroes[p * 3] ?? 0) > 0;
       const out = ghost || (g.tick > 30 && st + ml === 0);
       const crown = g.leader === p ? `<i class="crown" title="Leading: the strongest army and base">${icon("crown")}</i>` : "";
-      rows.push(`<div class="p${out ? " out" : ""}" style="--tc:${hexColor(TEAM_COLORS[p % 6]!)}"><b>${crown}${g.nameOf(p)}${p === g.viewer ? " (you)" : ally ? " ally" : ""}</b>${ghost ? `<span title="Defeated: their commander haunts the map">${icon("ghost")}</span>` : out ? icon("skull") : `<span title="Soldiers">${icon("sword")}${ml}</span><span title="Settlers">${icon("pick")}${st}</span>`}</div>`);
+      // allies get tribute buttons: the gold goes by caravan, which enemies can intercept
+      const myGold = g.res[g.viewer * 2] ?? 0;
+      const gift = ally && p !== g.viewer && !out && !g.fallen.has(g.viewer)
+        ? TRIBUTE.amounts.map((a) => `<button class="tribute" data-a="tribute" data-v="${p}:${a}" ${myGold < a ? "disabled" : ""} title="Send ${a} gold to ${g.nameOf(p)} by caravan (enemies who kill it take the gold; once every ${TRIBUTE.cooldownSec}s)">+${a}</button>`).join("")
+        : "";
+      rows.push(`<div class="p${out ? " out" : ""}" style="--tc:${hexColor(TEAM_COLORS[p % 6]!)}"><b>${crown}${g.nameOf(p)}${p === g.viewer ? " (you)" : ally ? " ally" : ""}</b>${ghost ? `<span title="Defeated: their commander haunts the map">${icon("ghost")}</span>` : out ? icon("skull") : `<span title="Soldiers">${icon("sword")}${ml}</span><span title="Settlers">${icon("pick")}${st}</span>`}${gift}</div>`);
     }
     const pl = $("players");
     const clock = (sec: number): string => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
@@ -252,7 +262,13 @@ export class Hud {
       const c = COMMANDERS[ALL_COMMANDER_IDS[hi - 1]!];
       const cd = hv ? Math.min(100, (hv.cd / Math.max(1, c.ability.cooldownSec)) * 100) : 100;
       const state = hv ? (hv.cd > 0.2 ? `${c.ability.name} in ${Math.ceil(hv.cd)}s` : `<b>Q</b> ${c.ability.name} ready`) : `fallen, returns in ${Math.ceil(g.heroes[g.viewer * 3 + 1] ?? 0)}s`;
-      const hh = `<span class="emb" style="--cd:${cd.toFixed(0)}">${c.arabic}<i class="cdsweep"></i></span><div><b>${c.name}</b><div class="dim">${state}</div></div>`;
+      // the leader's two map-wide powers, each with its own cooldown sweep
+      const powers = (leaderOf(ALL_COMMANDER_IDS[hi - 1]!)?.powers ?? []).map((id, slot) => {
+        const pd = POWERS[id], left = g.powerCd[slot] ?? 0, key = keyLabel(slot ? "power2" : "power1");
+        const sweep = Math.min(100, (left / pd.cooldownSec) * 100);
+        return `<button class="power${left > 0.2 ? " cooling" : ""}" data-a="power" data-v="${slot}" style="--cd:${sweep.toFixed(0)}" title="${pd.name} (${key}): ${pd.blurb} Every ${Math.round(pd.cooldownSec / 60 * 10) / 10} min."><b>${key}</b> ${pd.name}<small>${left > 0.2 ? `${Math.ceil(left)}s` : "ready"}</small></button>`;
+      }).join("");
+      const hh = `<span class="emb" style="--cd:${cd.toFixed(0)}">${c.arabic}<i class="cdsweep"></i></span><div><b>${c.name}</b><div class="dim">${state}</div>${powers ? `<div class="powers">${powers}</div>` : ""}</div>`;
       if (hc.dataset["h"] !== hh) { hc.dataset["h"] = hh; hc.innerHTML = hh; }
       hc.style.display = "flex";
     } else hc.style.display = "none";
@@ -282,7 +298,12 @@ export class Hud {
     const ui = this.ui;
     const out: Tile[] = [];
     const hero = sel.find((u) => u.hero) ?? null;
-    if (sel.some((u) => u.kind !== "settler")) {
+    const yurts = sel.filter((u) => u.kind === "yurt");
+    if (yurts.length) {
+      const busy = yurts.every((u) => (u.flags & FLAG.working) !== 0);
+      out.push({ a: "settle", ic: "citadel", label: busy ? "Busy" : "Settle", dis: busy, on: ui.mode.t === "build" && ui.mode.settle === true, title: busy ? `Packing or unpacking: it cannot move until it is done` : `Settle: roll to a spot on any ground no other player holds and unpack a Citadel there (${NOMAD.unpackSec}s, standing still)` });
+    }
+    if (sel.some((u) => u.kind !== "settler" && u.kind !== "yurt")) {
       out.push({ a: "attack", ic: "sword", label: "Attack", hk: keyLabel("attack"), on: ui.mode.t === "attack", title: `Attack-move: click an enemy, or the ground to fight whatever you meet (${keyLabel("attack")})` });
       out.push({ a: "stop", ic: "stop", label: "Stop", hk: keyLabel("stop"), title: `Stop (${keyLabel("stop")})` });
       const diggers = sel.filter((u) => (u.kind === "spearman" || u.kind === "shieldman") && !(u.flags & FLAG.inside));
@@ -292,7 +313,7 @@ export class Hud {
         out.push({ a: "stance", ic: "stance", label: down ? "Stand down" : shields ? "Shield" : diggers.every((u) => u.kind === "spearman") ? "Brace" : "Dig in", hk: keyLabel("stance"), on: down, title: down ? `Stand down: takes a couple of seconds (${keyLabel("stance")})` : `Spearmen brace: a charge into them hurts the charger and they hit back. Shieldmen raise shields: arrows do nothing, but they cannot move or fight until you stand them down. Takes a couple of seconds (${keyLabel("stance")})` });
       }
       out.push({ a: "formcycle", ic: "formation", label: ui.formation, hk: keyLabel("formation"), title: `Formation: ${ui.formation} (${keyLabel("formation")} cycles)` });
-      if (sel.some((u) => u.kind === "infantry")) out.push({ a: "torch", ic: "flame", label: "Torch", hk: keyLabel("torch"), on: ui.mode.t === "torch", title: `Brutes set trees, bridges and palisades alight (${keyLabel("torch")})` });
+      if (this.game.fireOn && sel.some((u) => u.kind === "infantry")) out.push({ a: "torch", ic: "flame", label: "Torch", hk: keyLabel("torch"), on: ui.mode.t === "torch", title: `Brutes set trees, bridges and palisades alight (${keyLabel("torch")})` });
     }
     if (hero) {
       const c = COMMANDERS[ALL_COMMANDER_IDS[hero.hero - 1]!];
@@ -302,13 +323,16 @@ export class Hud {
       const owned = (k: BuildingKind): number => [...this.game.buildings.values()].filter((x) => x.kind === k && x.owner === this.game.viewer).length;
       const buildTile = (k: BuildingKind, grp: BuildGroup, first: boolean): Tile => {
         const d = BUILDINGS[k];
-        const lack = wood < d.costWood;
+        const lack = wood < d.costWood || gold < d.costGold;
         const n = d.maxPerPlayer === undefined ? 0 : owned(k);
         const capped = d.maxPerPlayer !== undefined && n >= d.maxPerPlayer;
-        return { a: "build", v: k, ic: k, label: TILE_LABEL[k] ?? BUILDING_LABEL[k] ?? k, grp, first, cost: capped ? `${n}/${d.maxPerPlayer}` : `${d.costWood}w`, lack: lack || capped, dis: lack || capped, on: ui.mode.t === "build" && ui.mode.kind === k, title: `${GROUP_LABEL[grp]}. ${BUILDING_LABEL[k] ?? k}: ${d.costWood} wood, ${d.buildSec}s to build, ${d.hp} HP${d.maxPerPlayer ? `, max ${d.maxPerPlayer}` : ""}${d.arrow ? `, shoots arrows (range ${d.arrow.range})` : d.vision >= 12 ? `, sees ${d.vision} tiles, does not shoot` : ""}` };
+        const price = d.costGold > 0 ? `${d.costGold}g ${d.costWood}w` : `${d.costWood}w`;
+        const priceLong = d.costGold > 0 ? `${d.costGold} gold, ${d.costWood} wood` : `${d.costWood} wood`;
+        const note = k === "citadel" ? `. A new base: settlers drop gold and wood at the nearest Citadel, it trains settlers and claims ground. Must stand ${TERRITORY.citadelSpacing} tiles from your other Citadels. You are out only when every Citadel has fallen` : "";
+        return { a: "build", v: k, ic: k, label: TILE_LABEL[k] ?? BUILDING_LABEL[k] ?? k, grp, first, cost: capped ? `${n}/${d.maxPerPlayer}` : price, lack: lack || capped, dis: lack || capped, on: ui.mode.t === "build" && ui.mode.kind === k, title: `${GROUP_LABEL[grp]}. ${BUILDING_LABEL[k] ?? k}: ${priceLong}, ${d.buildSec}s to build, ${d.hp} HP${d.maxPerPlayer ? `, max ${d.maxPerPlayer}` : ""}${d.arrow ? `, shoots arrows (range ${d.arrow.range})` : d.vision >= 12 ? `, sees ${d.vision} tiles, does not shoot` : ""}${note}` };
       };
       for (const g of BUILD_GROUPS) {
-        g.kinds.filter((k) => BUILDINGS[k].buildable).forEach((k, i) => out.push(buildTile(k, g.id, i === 0)));
+        g.kinds.filter((k) => mayUseBuilding(this.game.commanderOf(this.game.viewer), k)).forEach((k, i) => out.push(buildTile(k, g.id, i === 0)));
         if (g.id === "extra") {
           out.push({ a: "road", ic: "road", label: "Road", grp: "extra", cost: "1w/tile", on: ui.mode.t === "road", title: `${GROUP_LABEL.extra}. Drag to paint a road: units move faster on roads` });
           // a settlers-only selection has no army commands, so Stop sits at the end of the Extra row
@@ -317,18 +341,41 @@ export class Hud {
       }
     }
     if (b && this.game.isMine(b.owner) && b.flags & 2) {
-      for (const k of BUILDINGS[b.kind].trains) {
-        const d = UNITS[k];
-        const poor = gold < d.costGold || wood < d.costWood;
+      const lead = this.game.commanderOf(b.owner);
+      const premium = ruleOf(lead, "hireGoldMult", 0);
+      const hirable = premium > 0 && trainsAt(lead, b.kind).some((k) => k !== "settler" && k !== "trader");
+      if (hirable) out.push({ a: "hiremode", ic: "star", label: "Hire", on: ui.hire, title: `Hire: soldiers step out at once for ${Math.round((premium - 1) * 100)}% more gold, with no queue. Click, then pick a soldier` });
+      const hiring = hirable && ui.hire;
+      for (const k of trainsAt(this.game.commanderOf(b.owner), b.kind)) {
+        if (hiring && (k === "settler" || k === "trader")) continue;
+        const base = unitCost(this.game.commanderOf(b.owner), k); // Suleiman pays more gold for soldiers
+        const d = hiring ? { gold: Math.round(base.gold * premium), wood: base.wood } : base;
+        const poor = gold < d.gold || wood < d.wood;
         // the sim refuses silently at the unit limit (units plus everything queued) or with a full queue: say so and grey the tile out
         let queued = 0;
         for (const q of this.game.buildings.values()) if (this.game.isMine(q.owner)) queued += q.qLen;
         const cap = this.game.unitCap(), pop = (this.game.pop[this.game.viewer * 2] ?? 0) + (this.game.pop[this.game.viewer * 2 + 1] ?? 0);
-        const full = b.qLen >= MAX_QUEUE, atCap = pop + queued >= cap;
-        const lack = poor || full || atCap;
-        const why = full ? "Queue full" : atCap ? `Unit limit reached (${cap}): hold more ground with flags` : "";
-        out.push({ a: "train", v: k, ic: k, label: KIND_LABEL[k], cost: full ? "full" : atCap ? "limit" : `${d.costGold}g${d.costWood ? ` ${d.costWood}w` : ""}`, lack, dis: lack, title: `${why ? why + ". " : ""}${KIND_LABEL[k]}: ${stats(k)}` });
+        const full = !hiring && b.qLen >= MAX_QUEUE, atCap = pop + queued >= cap;
+        const needs = upgradeNeededFor(k);
+        const locked = needs !== undefined && !this.game.hasUpgrade(needs) && !ruleOf(this.game.commanderOf(b.owner), "freeUnits", []).includes(k); // Baybars's knights need no research
+        const lack = poor || full || atCap || locked;
+        const why = locked ? `Needs ${UPGRADES[needs]!.name} (research it at an Armoury)` : full ? "Queue full" : atCap ? `Unit limit reached (${cap}): hold more ground with flags` : "";
+        out.push({ a: "train", v: k, ic: k, label: KIND_LABEL[k], cost: locked ? "locked" : full ? "full" : atCap ? "limit" : `${d.gold}g${d.wood ? ` ${d.wood}w` : ""}`, lack, dis: lack, title: `${why ? why + ". " : ""}${KIND_LABEL[k]}: ${stats(k)}` });
       }
+    }
+    if (b && b.kind === "armoury" && this.game.isMine(b.owner) && b.flags & 2) {
+      // one upgrade at a time per Armoury; each is bought once, and not twice at once in two Armouries
+      const busyElsewhere = new Set([...this.game.buildings.values()].filter((o) => o.id !== b.id && this.game.isMine(o.owner) && o.research).map((o) => o.research!));
+      for (const id of UPGRADE_IDS) {
+        const u = UPGRADES[id]!;
+        const done = this.game.hasUpgrade(id), here = b.research === id, busy = b.research !== null || busyElsewhere.has(id);
+        const poor = gold < u.costGold || wood < u.costWood;
+        const dis = done || busy || poor;
+        out.push({ a: "research", v: id, ic: UPGRADE_ICON[id] ?? "armoury", label: u.name, cost: done ? "done" : here ? "working" : `${u.costGold}g ${u.costWood}w`, lack: !done && !busy && poor, dis, on: here, title: `${u.name}: ${u.blurb}. ${u.researchSec}s${done ? " (done)" : ""}` });
+      }
+    }
+    if (b && this.game.isMine(b.owner) && b.kind === "citadel" && b.progress >= 1 && ruleOf(this.game.commanderOf(b.owner), "mobileCitadels", false)) {
+      out.push({ a: "pack", ic: "yurt", label: "Pack up", title: `Pack up: this Citadel becomes a yurt train you can move and settle on any free ground. Packing takes ${NOMAD.packSec}s, standing still; meanwhile it cannot shoot, train or take deposits, and its borders are gone (queued units are refunded)` });
     }
     if (b && this.game.isMine(b.owner) && b.kind !== "citadel") out.push({ a: "demolish", ic: "trash", label: "Demolish", hk: "Del", title: "Demolish (refunds part of the cost)" });
     return out;
@@ -346,7 +393,7 @@ export class Hud {
     if (ui.panelSig === "") { this.sig = ""; ui.panelSig = "x"; }
     let sig = "";
     for (const u of sel) sig += `${u.id},${Math.ceil((u.hp / maxHp(u)) * 12)},${u.hero ? Math.ceil(u.cd) : 0};`;
-    sig += `|${b?.id}|${b?.qLen}|${b ? b.flags : 0}|${ui.mode.t}|${ui.mode.t === "build" ? ui.mode.kind : ""}|${ui.formation}|${Math.floor(gold / 10)}|${Math.floor(wood / 10)}|${Math.floor(g.unitCap())}|${(g.pop[g.viewer * 2] ?? 0) + (g.pop[g.viewer * 2 + 1] ?? 0)}`;
+    sig += `|${b?.id}|${b?.qLen}|${b?.research ?? ""}|${g.upgrades}|${b ? b.flags : 0}|${ui.mode.t}|${ui.mode.t === "build" ? ui.mode.kind : ""}|${ui.formation}|${Math.floor(gold / 10)}|${Math.floor(wood / 10)}|${Math.floor(g.unitCap())}|${(g.pop[g.viewer * 2] ?? 0) + (g.pop[g.viewer * 2 + 1] ?? 0)}`;
     const el = $("panel");
     if (sig !== this.sig && !this.pressing) { // never rebuild the buttons under a pressed pointer, or the click is lost
       this.sig = sig;
@@ -369,14 +416,18 @@ export class Hud {
       if (own) {
         const d = BUILDINGS[own.kind];
         const slots: string[] = [];
-        if (own.flags & 2 && d.trains.length) {
+        if (own.flags & 2 && trainsAt(this.game.commanderOf(own.owner), own.kind).length) {
           const q = this.game.queueOf(own.id);
           for (let i = 0; i < MAX_QUEUE; i++) {
             const k = q[i];
             slots.push(k ? `<button class="qslot" data-a="qcancel" data-i="${i}" title="${KIND_LABEL[k]}: click to cancel and refund">${icon(k)}${i === 0 ? `<i class="fill" id="qfill"></i>` : ""}</button>` : `<button class="qslot empty">${icon("zzz")}</button>`);
           }
         }
-        selcol += `<div class="sum">${BUILDING_LABEL[own.kind] ?? own.kind}${own.flags & 2 ? "" : " (under construction)"}<small>${Math.ceil(own.hp)}/${own.maxHp} HP</small></div>${slots.length ? `<div class="queue">${slots.join("")}</div><div class="hint">Right-click the ground to set the rally point (shown as a flag)</div>` : ""}`;
+        if (own.flags & 2 && own.research) {
+          const u = UPGRADES[own.research]!;
+          slots.push(`<button class="qslot" data-a="rcancel" title="${u.name}: click to cancel and refund">${icon(UPGRADE_ICON[own.research] ?? "armoury")}<i class="fill" id="qfill"></i></button>`);
+        }
+        selcol += `<div class="sum">${BUILDING_LABEL[own.kind] ?? own.kind}${own.flags & 2 ? "" : " (under construction)"}<small>${Math.ceil(own.hp)}/${own.maxHp} HP</small></div>${slots.length ? `<div class="queue">${slots.join("")}</div>${d.trains.length ? `<div class="hint">Right-click the ground to set the rally point (shown as a flag)</div>` : ""}` : ""}`;
       } else if (b) selcol += `<div class="sum">${BUILDING_LABEL[b.kind] ?? b.kind}<small>enemy</small></div>`;
       const tiles = this.tiles(sel, b, gold, wood);
       const cmd = tiles.map((t) => `<button class="cmd${t.grp ? ` g-${t.grp}` : ""}${t.first ? " gstart" : ""}${t.lack ? " lack" : ""}${t.on ? " on" : ""}${!t.lack && !t.dis ? " afford" : ""}" data-a="${t.a}"${t.v ? ` data-v="${t.v}"` : ""} ${t.dis ? "disabled" : ""} title="${t.title.replace(/"/g, "&quot;")}">${t.hk ? `<span class="hk">${t.hk}</span>` : ""}${icon(t.ic)}<span>${t.label}</span>${t.cost ? `<span class="cost">${t.cost}</span>` : ""}</button>`).join("");
@@ -401,7 +452,14 @@ export class Hud {
     } else if (a === "ustack") {
       for (const id of [...g.selected]) if (g.units.get(id)?.kind !== v) g.selected.delete(id);
       ui.panelSig = "";
-    } else if (a === "qcancel" && g.selectedBuilding !== null) ui.cmd({ t: "cancelTrain", owner: ui.me(), building: g.selectedBuilding, index: Number(el.dataset["i"]) });
+    } else if (a === "power" && v) {
+      ui.startPower(Number(v));
+    } else if (a === "tribute" && v) {
+      const [to, amount] = v.split(":").map(Number) as [number, number];
+      ui.cmd({ t: "tribute", owner: ui.me(), to, amount });
+      ui.toast(`Caravan sent: ${amount} gold to ${g.nameOf(to)}. Guard the road!`);
+    } else if (a === "rcancel" && g.selectedBuilding !== null) ui.cmd({ t: "cancelResearch", owner: ui.me(), building: g.selectedBuilding });
+    else if (a === "qcancel" && g.selectedBuilding !== null) ui.cmd({ t: "cancelTrain", owner: ui.me(), building: g.selectedBuilding, index: Number(el.dataset["i"]) });
     else if (a === "grp") this.recallGroup(Number(v));
     else if (a === "attack") ui.toggleAttack();
     else if (a === "formcycle") ui.setFormation(FORMATIONS[(FORMATIONS.indexOf(ui.formation) + 1) % FORMATIONS.length]!);
@@ -436,7 +494,10 @@ export class Hud {
       html = `<b>${d.name}</b> <span class="dim">${holder}</span><br>${d.text}<br><span class="dim">Stand a unit beside it, alone, for ${POINTS.captureSec}s to claim it</span>`;
     } else {
       const left = g.veins[h.id * 2] ?? 0, w = g.veins[h.id * 2 + 1] ?? 0;
-      html = `<b>Gold vein</b><br>${Math.round(left)} gold left, ${w}/${ECONOMY.minersPerVein} diggers<br><span class="dim">${left <= 0 ? "Run dry" : sel.some((u) => u.kind === "settler") ? "Right-click to mine" : "Settlers dig gold here"}</span>`;
+      const kind = g.map.gold[h.id]?.kind;
+      const crew = kind ? VEINS[kind].miners : ECONOMY.minersPerVein;
+      const name = kind === "rich" ? "Rich gold vein" : kind === "main" ? "Home gold vein" : "Gold vein";
+      html = `<b>${name}</b><br>${Math.round(left)} gold left, ${w}/${crew} diggers<br><span class="dim">${left <= 0 ? "Run dry" : sel.some((u) => u.kind === "settler") ? "Right-click to mine" : "Settlers dig gold here"}</span>`;
     }
     if (el.dataset["h"] !== html) { el.dataset["h"] = html; el.innerHTML = html; }
     el.style.display = "block";

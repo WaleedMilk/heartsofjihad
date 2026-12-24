@@ -11,7 +11,7 @@ export const ECONOMY = {
   mineGoldPerSec: 1,
   /** settlers that can dig one gold vein at once (hard limit: extra settlers are sent elsewhere) */
   minersPerVein: 4,
-  /** gold in each vein at the start; it runs dry (about 7.5 minutes with a full crew of four) */
+  /** gold in a vein of unspecified kind (same as a natural vein) */
   veinGold: 1800,
   /** builders scale almost linearly: progress per second = workers ^ this */
   buildScalePow: 0.9,
@@ -23,7 +23,20 @@ export const ECONOMY = {
   depositRange: 1.3,
   woodPerForestTile: 40,
   roadCostWood: 2,
+  /** settlers lay a road tile once within this many tiles of it */
+  roadReach: 1.2,
   demolishRefund: 0.5,
+};
+
+/**
+ * Gold veins come in three kinds. The one inside a starting border is small, so players must expand;
+ * natural expansions hold more; rich veins out in contested ground hold the most and take a bigger crew.
+ */
+export type VeinKind = "main" | "natural" | "rich";
+export const VEINS: Record<VeinKind, { gold: number; miners: number }> = {
+  main: { gold: 1200, miners: 4 },
+  natural: { gold: 1800, miners: 4 },
+  rich: { gold: 3600, miners: 6 },
 };
 
 export const COMBAT = {
@@ -33,9 +46,13 @@ export const COMBAT = {
   minAcquire: 9,
   /** how far an auto-engaged soldier will chase before giving up and walking back (tiles from where it stood) */
   leash: 14,
+  /** an ordered unit target out of sight this long is given up: the attackers sweep the spot where it was last seen */
+  lostSightSec: 3,
+  /** ticks a target may flicker out of sight (vision refreshes every few ticks) before it counts as lost */
+  lostSightGraceTicks: 4,
   meleeReach: 1.1,
   /** damage multipliers vs buildings */
-  vsBuildings: { settler: 0.3, infantry: 1, archer: 0.5, cavalry: 0.5, boat: 0, spearman: 0.8, knight: 0.7, mangonel: 3.5, shieldman: 0.8 } as Record<UnitKind, number>,
+  vsBuildings: { settler: 0.3, infantry: 1, archer: 0.5, cavalry: 0.5, boat: 0, spearman: 0.8, knight: 0.7, mangonel: 3.5, shieldman: 0.8, horseArcher: 0.4, naphtha: 1.2, janissary: 0.6, bombard: 4.5, rifleman: 0.5, yurt: 0, trader: 0 } satisfies Record<UnitKind, number>,
   /** all damage dealt to UNITS (melee, arrows, charge impact) is scaled by this so fights breathe; damage to buildings is untouched */
   unitDamageMult: 0.85,
   hillRangeMult: 1.3,
@@ -102,8 +119,20 @@ export const FIRE = {
   buildingBurnDps: 30,
 };
 
+/** Suleiman's gun battery: shells the nearest seen enemy building in range every `reloadSec`, if he can pay `shellGold` */
+export const BATTERY = { range: 13, reloadSec: 3, damage: 60, shellGold: 6 };
+
+/** men walking out of a Firestorm blaze head this many tiles past its edge */
+export const FIRE_ESCAPE = 1.5;
+
+/** Salahuddin's naphtha thrower: each pot also hurts other enemies this close to the target, by this share of its damage */
+export const NAPHTHA = { splashRadius: 1.2, splashShare: 0.3 };
+
+/** Salahuddin's well: puts out burning forest and burning men within `radius`; with the Fire option off it heals his units there instead */
+export const WELL = { radius: 4, healPerSec: 2.5 };
+
 export const VISION = {
-  unit: { settler: 6, infantry: 7, archer: 8, cavalry: 9, boat: 8, spearman: 7, knight: 9, mangonel: 9, shieldman: 7 } as Record<UnitKind, number>,
+  unit: { settler: 6, infantry: 7, archer: 8, cavalry: 9, boat: 8, spearman: 7, knight: 9, mangonel: 9, shieldman: 7, horseArcher: 9, naphtha: 7, janissary: 7, bombard: 9, rifleman: 8, yurt: 8, trader: 7 } satisfies Record<UnitKind, number>,
   hillBonus: 4,
   /** a viewer standing inside forest sees only this far */
   forestViewer: 2,

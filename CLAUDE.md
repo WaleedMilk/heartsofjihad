@@ -1,6 +1,6 @@
 # Age of Sultanate
 
-Browser RTS for friends, hosted on Cloudflare. Light economy (gold/wood), 4 units, Muslim historical commanders as heroes, terrain + fire tactics, destroy the Citadel to win. Matches 15-25 min.
+Browser RTS for friends, hosted on Cloudflare. Light economy (gold/wood), expanding to new bases with extra Citadels, eight soldier types plus settlers and boats, Muslim historical commanders as heroes, terrain + fire tactics, destroy every enemy Citadel to win. Matches 20-40 min.
 
 **Read first:** `docs/GDD.md` (design, source of truth), `docs/PLAN.md` (architecture + milestones), `docs/STYLE_GUIDE.md` (assets), `docs/FUTURE.md` (parked ideas, not to be built unprompted). Do not duplicate them here.
 
@@ -9,11 +9,11 @@ Browser RTS for friends, hosted on Cloudflare. Light economy (gold/wood), 4 unit
 - `pnpm test` — Vitest (sim + asset pipeline)
 - `pnpm dev` — client dev server · `pnpm worker:dev` — Wrangler (Worker + room Durable Object on port 8787)
 - `pnpm assets` — render the shipped cartoon sprites (`tools/assets/src/toon/gen.mjs`) into `apps/client/public/assets/toon`. The older low-poly 3D kit (`tools/assets/src/models/*.ts`, 8-direction sheets, not used by the game) builds with `pnpm --filter @hoj/assets models`; one model: `pnpm --filter @hoj/assets check-model src/models/<file>.ts` then Read `tools/assets/out/<id>.preview.png`; viewer at `/models.html`
-- `pnpm sim-run [seeds] [players] [map] [easy|normal|hard]` — headless bot-vs-bot batches (winner, length, kills, wood/gold, lowest Citadel HP; resolves the 30-minute cap)
+- `pnpm --filter @hoj/sim matrix [games] [map] [level] [part/parts]` — leader-vs-leader matrix (15 pairs, seats swap); `pnpm sim-run [seeds] [players] [map] [easy|normal|hard]` — headless bot-vs-bot batches (winner, length, kills, wood/gold, lowest Citadel HP; resolves the 30-minute cap)
 - `pnpm deploy` — build + `wrangler deploy` (user runs `wrangler login` themselves). Production URL is https://cordobatech.ca/war (Worker route in `apps/worker/wrangler.toml`). The client builds with base `/war/` into `apps/client/dist/war/` so static files are served straight from the asset store without invoking the Worker (they don't count against the free request limit); the Worker only handles `/war/ws/<room>` WebSockets and fallbacks. Don't re-add `run_worker_first`. Dev stays at the root; never hard-code root-absolute asset URLs, use `import.meta.env.BASE_URL`.
 
 ## Layout
-`packages/sim` pure sim (`src/systems/*` one system per file: movement, combat, economy, fire, vision, orders, victory; `src/maps/` selectable maps; `src/bots/`) · `packages/protocol` shared messages · `apps/client` Vite+PixiJS v8 (`game.ts` scene, `ui.ts` HUD+input, `art.ts` procedural trees/peaks, `terrainRender.ts` ground bake, `sim.worker.ts` local sim) · `apps/worker` Worker + RoomDO (`room.ts` is the whole lobby/match room as a plain class, unit-tested without Cloudflare in `test/room.test.ts`) · `tools/assets` sprite pipeline (model kit in `src/model/`, auto-discovers `src/models/*.ts`; old flat 2D assets archived in `src/legacy/`).
+`packages/sim` pure sim (`src/systems/*` one system per file: movement, combat, economy, fire, vision, orders, victory; `src/maps/` selectable maps (`frame.ts` symmetry, `builder.ts` base slots); `src/bots/`) · `packages/protocol` shared messages · `apps/client` Vite+PixiJS v8 (`game.ts` scene, `ui.ts` HUD+input, `art.ts` procedural trees/peaks, `terrainRender.ts` ground bake, `sim.worker.ts` local sim) · `apps/worker` Worker + RoomDO (`room.ts` is the whole lobby/match room as a plain class, unit-tested without Cloudflare in `test/room.test.ts`) · `tools/assets` sprite pipeline (model kit in `src/model/`, auto-discovers `src/models/*.ts`; old flat 2D assets archived in `src/legacy/`).
 
 ## Online rooms (`apps/worker`)
 - One Durable Object per room code. Lobby (host sets map, seats, teams, commanders, AI; players can rename, the host can kick) then the authoritative 10 Hz sim. Extra people spectate: anyone joining a full or running room, players beyond a smaller map's limit, and players whose Citadel fell. Spectators follow one player's (fogged) view; Tab switches it (`watch` message). Rematch (`rematch` message) returns everyone to the same lobby.

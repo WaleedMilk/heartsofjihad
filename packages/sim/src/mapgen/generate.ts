@@ -1,130 +1,192 @@
-import { POINTS } from "../data/points";
-import { MAPGEN as G, MOVE_MULT, N4, N8, T, type Terrain } from "../data/terrain";
+import type { PointKind } from "../data/points";
+import { BASE, MAPGEN as G, MOVE_MULT, N4, N8, T, type Terrain } from "../data/terrain";
+import { MapBuilder } from "../maps/builder";
+import { canonTile, pointCopies, type Sym } from "../maps/frame";
 import { mapFairness } from "./fairness";
 import { fbm } from "./noise";
 import type { GameMap, MapPoint } from "./types";
 
-/**
- * Seeded map generation with N-fold rotational symmetry: every tile samples noise at its
- * "canonical" point folded into the first sector, so all players' surroundings are alike.
- */
-function build(seed: number, players: number, size: number): GameMap {
-  const c = size / 2;
-  const sector = (Math.PI * 2) / Math.max(1, players);
-  const canon = (x: number, y: number): [number, number] => {
-    const dx = x - c;
-    const dy = y - c;
-    const r = Math.hypot(dx, dy);
-    const th = Math.atan2(dy, dx);
-    const t2 = ((th % sector) + sector) % sector;
-    return [c + r * Math.cos(t2), c + r * Math.sin(t2)];
-  };
+type XY = [number, number];
 
-  const a0 = -Math.PI / 2;
-  const R = size * G.startRadiusFrac;
-  const starts: GameMap["starts"] = [];
-  const gold: GameMap["gold"] = [];
-  // unrounded positions keep clearing circles exactly symmetric; the integer lists are what the game uses
-  const startsF: Array<{ x: number; y: number }> = [];
-  const goldF: Array<{ x: number; y: number }> = [];
-  for (let i = 0; i < players; i++) {
-    const a = a0 + i * sector;
-    const sx = c + R * Math.cos(a);
-    const sy = c + R * Math.sin(a);
-    startsF.push({ x: sx, y: sy });
-    starts.push({ x: Math.floor(sx), y: Math.floor(sy) });
-    const addGold = (gx: number, gy: number): void => {
-      goldF.push({ x: gx, y: gy });
-      gold.push({ x: Math.floor(gx), y: Math.floor(gy) });
+/** The look of one generated map, picked from the seed so matches differ: open plains, three lanes split by ridges, or highlands. */
+export type Variant = "plain" | "ridges" | "highlands";
+export const VARIANTS: readonly Variant[] = ["plain", "ridges", "highlands"];
+
+/** Where player 0's bases and the neutral points go; the symmetry copies them to every other player. */
+interface Layout {
+  w: number;
+  h: number;
+  sym: Sym;
+  main: XY;
+  natural: XY;
+  third: XY;
+  points: Array<{ kind: PointKind; at: XY }>;
+  /** ridges that split a wide map into lanes; each gap is a choke with a lookout tower */
+  ridges: Array<{ pts: XY[]; gaps: XY[] }>;
+}
+
+function layoutFor(players: number, variant: Variant): Layout {
+  const [w, h] = G.sizes[Math.max(1, Math.min(6, players))]!;
+  const ridged = variant === "ridges";
+  if (players <= 2) {
+    // two players, a half-turn apart: mains at the far ends, three lanes across the middle on ridged maps
+    const cx = w / 2, cy = Math.floor(h / 2);
+    return {
+      w, h, sym: "rot180", main: [20, cy], natural: [37, cy - 15], third: [52, cy + 25],
+      points: [
+        { kind: "mosque", at: [cx - 14, 20] },
+        { kind: "oasis", at: [60, cy + 26] },
+        ...(ridged ? [] : [{ kind: "ruinTower" as const, at: [cx - 16, cy - 6] as XY }]),
+      ],
+      ridges: ridged ? [{ pts: [[48, cy - 18], [cx, cy - 14]], gaps: [[cx - 16, cy - 16]] }, { pts: [[52, cy + 15], [cx, cy + 14]], gaps: [[cx - 14, cy + 15]] }] : [],
     };
-    addGold(sx + G.goldOffset * Math.cos(a + G.goldAngle), sy + G.goldOffset * Math.sin(a + G.goldAngle));
-    addGold(sx + G.goldFarOffset * Math.cos(a + G.goldFarAngle), sy + G.goldFarOffset * Math.sin(a + G.goldFarAngle));
-    if (players > 1) {
-      const ma = a + sector / 2;
-      const mr = size * G.midGoldRadiusFrac;
-      addGold(c + mr * Math.cos(ma), c + mr * Math.sin(ma));
-    }
   }
-
-  // neutral capture points sit between players; one set per sector keeps maps symmetric
-  const points: MapPoint[] = [];
-  const pointsF: Array<{ x: number; y: number }> = [];
-  for (let i = 0; i < players; i++) {
-    const a = a0 + i * sector;
-    for (const kind of ["mosque", "oasis", "ruins", "ruinTower"] as const) {
-      const pl = POINTS.place[kind];
-      const pa = a + sector * pl.angle;
-      const px = c + size * pl.radius * Math.cos(pa);
-      const py = c + size * pl.radius * Math.sin(pa);
-      pointsF.push({ x: px, y: py });
-      points.push({ kind, x: Math.floor(px), y: Math.floor(py) });
-    }
+  if (players === 4) {
+    // four corners, mirrored both ways: teammates share a side (top and bottom), the enemy holds the far side
+    return {
+      w, h, sym: "mirrorXY", main: [22, 24], natural: [40, 38], third: [60, 18],
+      points: [
+        { kind: "oasis", at: [64, 25] },
+        { kind: "mosque", at: [84, 52] },
+        ...(ridged ? [] : [{ kind: "ruinTower" as const, at: [72, 44] as XY }]),
+      ],
+      ridges: ridged ? [{ pts: [[52, 46], [96, 43]], gaps: [[74, 44]] }] : [],
+    };
   }
+  // 3, 5 or 6 players on a square, turned about the centre; player 0 starts at the top
+  const n = players;
+  const half = Math.PI / n;
+  const c = w / 2, R = w * G.radialStartFrac;
+  const polar = (r: number, off: number): XY => [c + r * Math.sin(off), c - r * Math.cos(off)];
+  const main: XY = [Math.floor(c), Math.floor(c - R)];
+  return {
+    w, h, sym: n === 3 ? "radial3" : n === 5 ? "radial5" : "radial6", main,
+    natural: [main[0] + 17, main[1] + 14], third: [main[0] - 13, main[1] + 31],
+    points: [
+      { kind: "mosque", at: polar(w * 0.3, half * 0.55) },
+      { kind: "oasis", at: polar(w * 0.2, -half * 0.45) },
+      { kind: "ruinTower", at: polar(w * 0.33, -half * 0.7) },
+    ],
+    ridges: [],
+  };
+}
 
-  points.push({ kind: "diwan", x: Math.floor(c), y: Math.floor(c) }); // the contested centre prize
-  pointsF.push({ x: c, y: c });
+/** The raw noise terrain at a tile (before plateaus are shaped and bases stamped). */
+function noiseTerrain(x: number, y: number, seed: number, variant: Variant): Terrain {
+  const hillLo = G.hillLo + (variant === "plain" ? 0.04 : variant === "highlands" ? -0.05 : 0);
+  const cliffLo = G.cliffLo + (variant === "highlands" ? -0.03 : 0);
+  const forestMoist = G.forestMoist + (variant === "plain" ? 0.04 : 0);
+  const e = Math.min(1, Math.max(0, 0.5 + (fbm(x * G.elevFreq, y * G.elevFreq, seed + 1) - 0.5) * G.elevContrast));
+  const m = fbm(x * G.moistFreq, y * G.moistFreq, seed + 2);
+  const rv = fbm(x * G.riverFreq, y * G.riverFreq, seed + 3, 2);
+  const ford = fbm(x * G.fordFreq, y * G.fordFreq, seed + 5, 2);
+  if (e < cliffLo && Math.abs(rv - 0.5) < G.riverWidth) return ford > G.fordThreshold ? T.FORD : T.WATER;
+  // plateau; walls and ramps are authored below. A finer noise breaks big highs into small mesas, so no plateau swallows a lane
+  if (e >= hillLo && fbm(x * G.hillBreakFreq, y * G.hillBreakFreq, seed + 7) > G.hillBreak) return T.HILL;
+  if (m > forestMoist) return T.FOREST;
+  if (m < G.dunesMoist) return T.DUNES;
+  return T.STEPPE;
+}
 
-  const tiles = new Uint8Array(size * size);
-  const noise = new Float32Array(size * size);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const [qx, qy] = canon(x + 0.5, y + 0.5);
-      const e = Math.min(1, Math.max(0, 0.5 + (fbm(qx * G.elevFreq, qy * G.elevFreq, seed + 1) - 0.5) * G.elevContrast));
-      const m = fbm(qx * G.moistFreq, qy * G.moistFreq, seed + 2);
-      const rv = fbm(qx * G.riverFreq, qy * G.riverFreq, seed + 3, 2);
-      const ford = fbm(qx * G.fordFreq, qy * G.fordFreq, seed + 5, 2);
-      let t: Terrain = T.STEPPE;
-      if (e < G.cliffLo && Math.abs(rv - 0.5) < G.riverWidth) {
-        t = ford > G.fordThreshold ? T.FORD : T.WATER;
-      } else if (e >= G.hillLo) t = T.HILL; // plateau; walls and ramps are authored below
-      else if (m > G.forestMoist) t = T.FOREST;
-      else if (m < G.dunesMoist) t = T.DUNES;
-      tiles[y * size + x] = t;
-      noise[y * size + x] = fbm(qx * 0.15, qy * 0.15, seed + 6, 2);
-    }
+/**
+ * Build one candidate map. Player 0's part is drawn on a scratch map (noise, plateaus, bases, lanes, points); then every
+ * tile takes the value at its folded position in player 0's part, so all players get the same ground with no seams or holes.
+ */
+function build(seed: number, players: number, variant: Variant): GameMap {
+  const L = layoutFor(players, variant);
+  const { w, h, sym } = L;
+  const n = w * h;
+  const b = new MapBuilder(w, h, T.STEPPE, seed, "none");
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let t = noiseTerrain(x + 0.5, y + 0.5, seed, variant);
+    // no plateau may straddle the fold: it would lose its ramp when the map is folded and turn into a wall of rock
+    if ((t === T.HILL) && seamDist(sym, w, h, x + 0.5, y + 0.5) < G.seamClear) t = T.STEPPE;
+    b.tiles[y * w + x] = t;
   }
-  const ramps = shapePlateaus(tiles, size, c, startsF);
-  const protect = new Uint8Array(size * size);
+  const centre = { x: w / 2, y: h / 2 };
+  const ramps = shapePlateaus(b.tiles, w, h, centre, [{ x: L.main[0], y: L.main[1] }]);
 
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      let t: Terrain = tiles[y * size + x]! as Terrain;
-      // forest belt around each start so wood is always near
-      for (const s of startsF) {
-        const d = Math.hypot(x + 0.5 - s.x, y + 0.5 - s.y);
-        if (d <= G.startClearRadius) t = T.STEPPE;
-        else if (d <= G.startForestOuter && d >= G.startForestInner && (t === T.STEPPE || t === T.DUNES)) {
-          if (noise[y * size + x]! > 0.48) t = T.FOREST;
-        }
-      }
-      let keep = false;
-      for (const s of startsF) if (Math.hypot(x + 0.5 - s.x, y + 0.5 - s.y) <= G.startForestOuter) keep = true;
-      for (const g of goldF) if (Math.hypot(x + 0.5 - g.x, y + 0.5 - g.y) <= 2) { t = T.STEPPE; keep = true; }
-      for (const g of pointsF) if (Math.hypot(x + 0.5 - g.x, y + 0.5 - g.y) <= POINTS.place.clearRadius) { t = T.STEPPE; keep = true; }
-      if (keep) protect[y * size + x] = 1; // bases, veins and capture points are never walled in
-      tiles[y * size + x] = t;
-    }
+  // lanes first, so the bases and points clear their own ground over them
+  for (const r of L.ridges) {
+    b.path(r.pts, 4, T.ROCK);
+    for (const [gx, gy] of r.gaps) { b.disc(gx + 0.5, gy + 0.5, 3.5, T.STEPPE); b.point("ruinTower", gx, gy); }
   }
-  const skip = ramps.map((v, i) => v | protect[i]!);
-  wallPlateaus(tiles, size, skip);
-  sealLeaks(tiles, size, ramps);
-  dropIslands(tiles, size);
-  return { w: size, h: size, tiles, blocked: new Uint8Array(size * size), road: new Uint8Array(size * size), starts, gold, points, seed };
+  b.base({ main: L.main, natural: L.natural, third: L.third });
+  // every point gets its own open ground, even where it fell on a cliff or a river
+  for (const p of L.points) { b.disc(p.at[0] + 0.5, p.at[1] + 0.5, 3, T.STEPPE); b.point(p.kind, p.at[0], p.at[1]); }
+  b.clear(centre.x, centre.y, 6);
+
+  // ground that must never be walled in: the bases, points, and the centre
+  const protect = new Uint8Array(n);
+  const keep = (cx: number, cy: number, r: number): void => {
+    for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(h - 1, cy + r); y++) for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(w - 1, cx + r); x++) {
+      if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= r) protect[y * w + x] = 1;
+    }
+  };
+  keep(L.main[0] + 0.5, L.main[1] + 0.5, BASE.rimOuter + 1.5);
+  keep(L.natural[0] + 0.5, L.natural[1] + 0.5, BASE.naturalClear + 2);
+  keep(L.third[0] + 0.5, L.third[1] + 0.5, BASE.thirdClear + 2);
+  for (const p of b.points) keep(p.x + 0.5, p.y + 0.5, 3);
+  for (const g of b.gold) keep(g.x + 0.5, g.y + 0.5, 2.5);
+  keep(centre.x, centre.y, 6);
+
+  // fold: every tile copies player 0's tile at its canonical position
+  const tiles = new Uint8Array(n);
+  const mask = new Uint8Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const [cx, cy] = canonTile(sym, w, h, x, y);
+    const rx = Math.round(cx), ry = Math.round(cy);
+    if (rx < 0 || ry < 0 || rx >= w || ry >= h) {
+      // a corner of a turned square folds to somewhere off the map: plain noise ground there (never high ground)
+      const t = noiseTerrain(cx + 0.5, cy + 0.5, seed, variant);
+      tiles[y * w + x] = t === T.HILL ? T.STEPPE : t;
+      continue;
+    }
+    const j = ry * w + rx;
+    tiles[y * w + x] = b.tiles[j]!;
+    mask[y * w + x] = ramps[j]! | protect[j]!;
+  }
+  // the local cliff rules are the same in every direction, so they keep the map symmetric
+  wallPlateaus(tiles, w, h, mask);
+  sealLeaks(tiles, w, h, mask);
+  dropIslands(tiles, w, h);
+
+  const copiesOf = (x: number, y: number): XY[] => pointCopies(sym, w, h, x + 0.5, y + 0.5).map(([px, py]) => [Math.min(w - 1, Math.max(0, Math.floor(px))), Math.min(h - 1, Math.max(0, Math.floor(py)))]);
+  const starts = copiesOf(L.main[0], L.main[1]).slice(0, players).map(([x, y]) => ({ x, y }));
+  const gold = b.gold.flatMap((g) => copiesOf(g.x, g.y).map(([x, y]) => (g.kind ? { x, y, kind: g.kind } : { x, y })));
+  const points: MapPoint[] = b.points.flatMap((p) => copiesOf(p.x, p.y).map(([x, y]) => ({ kind: p.kind, x, y })));
+  points.push({ kind: "diwan", x: Math.floor(centre.x), y: Math.floor(centre.y) }); // the contested centre prize
+  return { w, h, tiles, blocked: new Uint8Array(n), road: new Uint8Array(n), starts, gold, points, seed };
+}
+
+/** How far a point in player 0's part is from the edge of that part (where the copies meet). */
+function seamDist(sym: Sym, w: number, h: number, x: number, y: number): number {
+  switch (sym) {
+    case "rot180": return Math.abs(x - w / 2);
+    case "mirrorXY": return Math.min(Math.abs(x - w / 2), Math.abs(y - h / 2));
+    case "radial3": case "radial5": case "radial6": {
+      const n = sym === "radial3" ? 3 : sym === "radial5" ? 5 : 6;
+      const dx = x - w / 2, dy = y - h / 2, r = Math.hypot(dx, dy);
+      const off = Math.abs(Math.atan2(dx, -dy)); // angle from straight up
+      return r * Math.sin(Math.max(0, Math.PI / n - off));
+    }
+    default: return Infinity;
+  }
 }
 
 /** Ground a unit can stand on that is not part of a plateau (water and fords are natural walls, not entrances). */
 const isLowGround = (t: number): boolean => t !== T.HILL && t !== T.ROCK && t !== T.MOUNTAIN && t !== T.WATER && t !== T.FORD;
 
-/** Ring every plateau with a cliff wall (on the low tiles around it), except lane tiles marked in `ramps`. */
-function wallPlateaus(tiles: Uint8Array, size: number, ramps: Uint8Array): void {
+/** Ring every plateau with a cliff wall (on the low tiles around it), except lane tiles marked in `skip`. */
+function wallPlateaus(tiles: Uint8Array, w: number, h: number, skip: Uint8Array): void {
   const wall: number[] = [];
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const i = y * size + x;
-      if (ramps[i] || !isLowGround(tiles[i]!)) continue;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (skip[i] || !isLowGround(tiles[i]!)) continue;
       for (const [dx, dy] of N8) {
         const nx = x + dx, ny = y + dy;
-        if (nx >= 0 && ny >= 0 && nx < size && ny < size && tiles[ny * size + nx] === T.HILL) { wall.push(i); break; }
+        if (nx >= 0 && ny >= 0 && nx < w && ny < h && tiles[ny * w + nx] === T.HILL) { wall.push(i); break; }
       }
     }
   }
@@ -132,21 +194,21 @@ function wallPlateaus(tiles: Uint8Array, size: number, ramps: Uint8Array): void 
 }
 
 /** Any plateau tile still touching low ground that is not part of a real ramp becomes cliff (an override cut into the plateau). */
-function sealLeaks(tiles: Uint8Array, size: number, ramps: Uint8Array): void {
+function sealLeaks(tiles: Uint8Array, w: number, h: number, ramps: Uint8Array): void {
   const leaks: number[] = [];
   for (let i = 0; i < tiles.length; i++) {
     if (tiles[i] !== T.HILL || ramps[i]) continue;
-    const x = i % size, y = (i / size) | 0;
+    const x = i % w, y = (i / w) | 0;
     for (const [dx, dy] of N4) {
       const nx = x + dx, ny = y + dy;
-      if (nx >= 0 && ny >= 0 && nx < size && ny < size && isLowGround(tiles[ny * size + nx]!)) { leaks.push(i); break; }
+      if (nx >= 0 && ny >= 0 && nx < w && ny < h && isLowGround(tiles[ny * w + nx]!)) { leaks.push(i); break; }
     }
   }
   for (const i of leaks) tiles[i] = T.ROCK;
 }
 
 /** A plateau left with no way in (an override cut its ramp off) becomes a rock outcrop instead of an unreachable island. */
-function dropIslands(tiles: Uint8Array, size: number): void {
+function dropIslands(tiles: Uint8Array, w: number, h: number): void {
   const seen = new Uint8Array(tiles.length);
   for (let s0 = 0; s0 < tiles.length; s0++) {
     if (tiles[s0] !== T.HILL || seen[s0]) continue;
@@ -155,11 +217,11 @@ function dropIslands(tiles: Uint8Array, size: number): void {
     let open = false;
     for (let k = 0; k < list.length; k++) {
       const c = list[k]!;
-      const cx = c % size, cy = (c / size) | 0;
+      const cx = c % w, cy = (c / w) | 0;
       for (const [dx, dy] of N4) {
         const nx = cx + dx, ny = cy + dy;
-        if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
-        const ni = ny * size + nx;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const ni = ny * w + nx;
         if (isLowGround(tiles[ni]!)) open = true;
         else if (tiles[ni] === T.HILL && !seen[ni]) { seen[ni] = 1; list.push(ni); }
       }
@@ -172,9 +234,9 @@ function dropIslands(tiles: Uint8Array, size: number): void {
  * Plateaus get a continuous cliff wall and a few deliberate 3-wide ramps: one facing the map centre and, on big
  * plateaus, a second on the far side. Tiny hills become rock outcrops. Returns the ramp-lane mask.
  */
-function shapePlateaus(tiles: Uint8Array, size: number, centre: number, starts: ReadonlyArray<{ x: number; y: number }>): Uint8Array {
-  const ramps = new Uint8Array(size * size);
-  const comp = new Int32Array(size * size).fill(-1);
+function shapePlateaus(tiles: Uint8Array, w: number, h: number, centre: { x: number; y: number }, starts: ReadonlyArray<{ x: number; y: number }>): Uint8Array {
+  const ramps = new Uint8Array(w * h);
+  const comp = new Int32Array(w * h).fill(-1);
   const comps: number[][] = [];
   for (let i = 0; i < tiles.length; i++) {
     if (tiles[i] !== T.HILL || comp[i]! >= 0) continue;
@@ -183,18 +245,18 @@ function shapePlateaus(tiles: Uint8Array, size: number, centre: number, starts: 
     comp[i] = id;
     for (let k = 0; k < list.length; k++) {
       const cur = list[k]!;
-      const cx = cur % size, cy = (cur / size) | 0;
+      const cx = cur % w, cy = (cur / w) | 0;
       for (const [dx, dy] of N4) {
         const nx = cx + dx, ny = cy + dy;
-        if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
-        const ni = ny * size + nx;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const ni = ny * w + nx;
         if (tiles[ni] === T.HILL && comp[ni]! < 0) { comp[ni] = id; list.push(ni); }
       }
     }
     comps.push(list);
   }
   for (const list of comps) if (list.length < 12) for (const i of list) tiles[i] = T.ROCK;
-  wallPlateaus(tiles, size, ramps);
+  wallPlateaus(tiles, w, h, ramps);
   const lane = (cx: number, cy: number, angle: number): boolean => {
     const dx = Math.cos(angle), dy = Math.sin(angle);
     const cells: number[] = [];
@@ -202,14 +264,14 @@ function shapePlateaus(tiles: Uint8Array, size: number, centre: number, starts: 
     let exited = false;
     for (let t = 0; t < 40 && !exited; t += 0.5) {
       const x = Math.floor(cx + dx * t), y = Math.floor(cy + dy * t);
-      if (x < 1 || y < 1 || x >= size - 1 || y >= size - 1) return false;
-      const here = tiles[y * size + x]!;
+      if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) return false;
+      const here = tiles[y * w + x]!;
       if (here === T.MOUNTAIN || here === T.WATER || here === T.FORD) return false;
       const exit = isLowGround(here);
       for (let o = -1; o <= 1; o++) {
         const px = Math.floor(cx + dx * t - dy * o), py = Math.floor(cy + dy * t + dx * o);
-        if (px < 0 || py < 0 || px >= size || py >= size) continue;
-        const ti = py * size + px;
+        if (px < 0 || py < 0 || px >= w || py >= h) continue;
+        const ti = py * w + px;
         const tt = tiles[ti]!;
         if (exit) mouth.push(ti);
         else if (tt === T.HILL || tt === T.ROCK) cells.push(ti);
@@ -221,19 +283,29 @@ function shapePlateaus(tiles: Uint8Array, size: number, centre: number, starts: 
     for (const i of mouth) ramps[i] = 1;
     return true;
   };
+  // a ramp is cut from the plateau's edge nearest its goal (the map centre, and on big plateaus also the nearest base),
+  // so even a huge plateau always gets a way up
+  const nearestTo = (list: number[], gx: number, gy: number): { x: number; y: number } => {
+    let best = list[0]!, bd = Infinity;
+    for (const i of list) { const d = Math.hypot((i % w) + 0.5 - gx, ((i / w) | 0) + 0.5 - gy); if (d < bd) { bd = d; best = i; } }
+    return { x: (best % w) + 0.5, y: ((best / w) | 0) + 0.5 };
+  };
+  const tries = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2];
   for (const list of comps) {
     if (list.length < 12) continue;
-    let sx = 0, sy = 0;
-    for (const i of list) { sx += i % size; sy += (i / size) | 0; }
-    const cx = sx / list.length + 0.5, cy = sy / list.length + 0.5;
-    let toward = Math.atan2(centre - cy, centre - cx);
-    if (Math.hypot(centre - cx, centre - cy) < 8) {
-      let best = Infinity;
-      for (const s of starts) { const d = Math.hypot(s.x - cx, s.y - cy); if (d < best) { best = d; toward = Math.atan2(s.y - cy, s.x - cx); } }
+    const goals: Array<{ x: number; y: number }> = [centre];
+    if (list.length >= 70) {
+      let sb = starts[0]!, bd = Infinity;
+      for (const st of starts) { const o = nearestTo(list, st.x, st.y); const d = Math.hypot(o.x - st.x, o.y - st.y); if (d < bd) { bd = d; sb = st; } }
+      goals.push(sb);
     }
-    const tries = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2];
-    tries.some((o) => lane(cx, cy, toward + o));
-    if (list.length >= 70) tries.some((o) => lane(cx, cy, toward + Math.PI + o));
+    for (const g of goals) {
+      const o = nearestTo(list, g.x, g.y);
+      const toward = Math.atan2(g.y - o.y, g.x - o.x);
+      // start a few tiles inside the plateau so the ramp is a proper lane, not a notch
+      const ox = o.x - Math.cos(toward) * 3, oy = o.y - Math.sin(toward) * 3;
+      tries.some((d) => lane(ox, oy, toward + d));
+    }
   }
   return ramps;
 }
@@ -263,15 +335,18 @@ export function startsConnected(map: GameMap, kind: "infantry" | "cavalry"): boo
   return map.starts.every((s) => seen[s.y * w + s.x] === 1);
 }
 
+/** The variant a seed plays on (kept through re-rolls, so a seed always means the same kind of map). */
+export const variantOf = (seed: number): Variant => VARIANTS[((seed % 3) + 3) % 3]!;
+
 /**
  * Generate a connected map and prefer a fair one: layouts whose starts differ too much (wood, open ground, high ground, cliffs,
- * walk to the centre and to the nearest enemy) are re-rolled; if none of the attempts is fair, the fairest connected one is kept.
+ * walks to the centre, the nearest enemy and the bases) are re-rolled; if none of the attempts is fair, the fairest connected one is kept.
  */
-export function generateMap(seed: number, players: number, size: number = G.defaultSize): GameMap {
+export function generateMap(seed: number, players: number, variant: Variant = variantOf(seed)): GameMap {
   let best: { map: GameMap; score: number } | null = null;
   for (let attempt = 0; attempt < G.maxAttempts; attempt++) {
     const s = seed + attempt * 7919;
-    const m = build(s, players, size);
+    const m = build(s, players, variant);
     const connected = startsConnected(m, "infantry") && (attempt >= G.maxAttempts * 0.66 || startsConnected(m, "cavalry"));
     if (!connected) continue;
     const f = mapFairness(m);

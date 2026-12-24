@@ -160,20 +160,6 @@ describe("units and economy rules", () => {
     const nearCorner = path.some((_, i) => i % 2 === 0 && (Math.hypot(path[i]! - 20.5, path[i + 1]! - 4.5) < 2.5 || Math.hypot(path[i]! - 20.5, path[i + 1]! - 14.5) < 2.5));
     expect(nearCorner).toBe(true);
   });
-  it("Ibn Taymiyyah heals the wounded automatically, visibly", () => {
-    const w = field();
-    w.ps[0]!.commander = "ibnTaymiyyah";
-    const h = spawnHero(w, 0)!;
-    h.x = 20.5; h.y = 15.5;
-    const a = spawnUnit(w, 0, "infantry", 26.5, 15.5);
-    a.hp = 40;
-    run(w, 10);
-    expect(a.hp).toBeGreaterThan(40);
-    const s = snapshotFor(w, 0);
-    let healing = false;
-    for (let i = 0; i < s.units.length; i += UNIT_FLOATS) if (s.units[i]! === h.id && (s.units[i + 7]! & FLAG.healing)) healing = true;
-    expect(healing).toBe(true);
-  });
 });
 
 describe("escorting a commander", () => {
@@ -277,6 +263,8 @@ describe("army march speed", () => {
     const e = spawnUnit(w3, 1, "archer", 40, 15.5);
     e.hp = BIGHP;
     e.order = { t: "idle" };
+    e.stun = 1e9; // stands still
+    addBuilding(w3, 0, "watchtower", 40, 13, true); // so the target can be seen (orders need sight)
     run(w3, 1, [{ t: "attack", owner: 0, ids: [s.id], target: { k: "u", id: e.id } }]);
     const z0 = s.x;
     run(w3, 10);

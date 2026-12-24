@@ -7,7 +7,7 @@ import type { Command, World } from "../src/types";
 const run = (w: World, ticks: number, cmds: Command[] = []): void => { for (let i = 0; i < ticks; i++) step(w, i === 0 ? cmds : []); };
 const mk = (kind: "mosque" | "oasis" | "ruins" | "ruinTower" | "pyramid", x = 15, y = 15): World => {
   const w = testWorld(rows(30, 30));
-  w.points.push({ id: 5000, kind, x, y, team: -1, prog: 0, claimant: -1, looted: false, garrison: 0, hadGarrison: false, swarm: [0, 0] });
+  w.points.push({ id: 5000, kind, x, y, team: -1, prog: 0, claimant: -1, looted: false, holder: -1, garrison: 0, hadGarrison: false, swarm: [0, 0] });
   return w;
 };
 
@@ -37,17 +37,32 @@ describe("capture points", () => {
     expect(a.hp).toBeGreaterThan(30);
   });
 
-  it("ruins pay a one-time loot to the capturer", () => {
+  it("ruins pay a small one-off on first capture, then gold every second while held", () => {
     const w = mk("ruins");
+    const base = (secs: number): number => secs * 0.5; // the Citadel's own trickle (ECONOMY.baseGoldPerSec)
     const gold = w.ps[0]!.gold;
     spawnUnit(w, 0, "infantry", 15.5, 15.5);
-    run(w, (POINTS.captureSec + 1) * 10);
-    expect(w.ps[0]!.gold).toBeGreaterThanOrEqual(gold + POINTS.ruins.gold);
-    const after = w.ps[0]!.gold;
-    w.points[0]!.team = 1;
-    run(w, (POINTS.captureSec + 1) * 10);
+    run(w, POINTS.captureSec * 10 + 1);
     expect(w.points[0]!.team).toBe(0);
-    expect(w.ps[0]!.gold - after).toBeLessThan(POINTS.ruins.gold);
+    const afterCapture = w.ps[0]!.gold;
+    expect(afterCapture - gold).toBeGreaterThanOrEqual(POINTS.ruins.firstGold);
+    run(w, 100);
+    expect(w.ps[0]!.gold - afterCapture).toBeCloseTo(base(10) + POINTS.ruins.goldPerSec * 10, 0);
+  });
+
+  it("retaken ruins pay the new holder and stop paying the old one, with no second one-off", () => {
+    const w = mk("ruins");
+    const a = spawnUnit(w, 0, "infantry", 15.5, 15.5);
+    run(w, (POINTS.captureSec + 1) * 10);
+    a.x = 2; a.y = 2;
+    const b = spawnUnit(w, 1, "infantry", 15.5, 15.5);
+    b.order = { t: "idle" };
+    run(w, (POINTS.captureSec + 1) * 10);
+    expect(w.points[0]!.team).toBe(1);
+    const g0 = w.ps[0]!.gold, g1 = w.ps[1]!.gold;
+    run(w, 100);
+    expect(w.ps[0]!.gold - g0).toBeCloseTo(5, 0); // trickle only
+    expect(w.ps[1]!.gold - g1).toBeCloseTo(5 + POINTS.ruins.goldPerSec * 10, 0);
   });
 
   it("a held ruined tower reveals its surroundings", () => {

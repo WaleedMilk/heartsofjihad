@@ -7,7 +7,8 @@ type Mode = {
     t: "none";
 } | {
     t: "build";
-    kind: BuildingKind;
+    kind: BuildingKind; /** Alp Arslan's yurt trains unpacking a Citadel, not settlers building */
+    settle?: boolean;
 } | {
     t: "road";
     tiles: Set<number>;
@@ -16,6 +17,9 @@ type Mode = {
     t: "torch";
 } | {
     t: "ability";
+} | {
+    t: "power";
+    slot: number;
 } | {
     t: "attack";
 };
@@ -74,6 +78,9 @@ export declare class UI {
     private updateHover;
     /** B: dig the selected spearmen / shieldmen in, or stand them down if any are dug in. */
     toggleStance(): void;
+    /** Harun's Hire switch: train tiles hire at once for a premium instead of queueing */
+    hire: boolean;
+    private ghostOk;
     cancelMode(): void;
     private bindInput;
     private commitRoad;
@@ -88,6 +95,9 @@ export declare class UI {
     /** the commander to command: the selected one, else mine */
     heroUnit(): ReturnType<Game["myHero"]>;
     startAbility(): void;
+    /** a leader power: army-wide ones go at once, ground and building ones wait for a click */
+    startPower(slot: number): void;
+    private castPowerAt;
     private castAt;
     /** a deliberate attack order; the only way to strike a mosque, so a stray right-click can never call the Ababil */
     private attackAt;

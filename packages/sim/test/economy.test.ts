@@ -474,3 +474,19 @@ describe("demolish", () => {
     expect(w.buildings.includes(theirs)).toBe(true);
   });
 });
+
+describe("vein kinds", () => {
+  it("home, natural and rich veins start with their own gold and take their own crews", async () => {
+    const { VEINS } = await import("../src/data/combat");
+    const { veinMiners } = await import("../src/systems/economy");
+    const { mapFrom } = await import("./helpers");
+    const { worldFromMap } = await import("../src/world");
+    const map = mapFrom(rows(30, 30));
+    map.gold.push({ x: 5, y: 5, kind: "main" }, { x: 15, y: 5, kind: "rich" }, { x: 25, y: 5 });
+    const w = worldFromMap(map, 1, 2);
+    expect(Array.from(w.veinLeft)).toEqual([VEINS.main.gold, VEINS.rich.gold, VEINS.natural.gold]);
+    expect([0, 1, 2].map((i) => veinMiners(w, i))).toEqual([VEINS.main.miners, VEINS.rich.miners, VEINS.natural.miners]);
+    expect(VEINS.main.gold).toBeLessThan(VEINS.natural.gold);
+    expect(VEINS.rich.gold).toBeGreaterThan(VEINS.natural.gold);
+  });
+});

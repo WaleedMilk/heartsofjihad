@@ -117,6 +117,114 @@
     "northeast"
    ]
   },
+  "naphtha": {
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north",
+    "southeast",
+    "northeast"
+   ]
+  },
+  "janissary": {
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north",
+    "southeast",
+    "northeast"
+   ]
+  },
+  "rifleman": {
+   "w": 64,
+   "h": 64,
+   "ax": 32,
+   "ay": 58,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north",
+    "southeast",
+    "northeast"
+   ]
+  },
   "cavalry": {
    "w": 112,
    "h": 80,
@@ -301,7 +409,143 @@
     "north"
    ]
   },
+  "horseArcher": {
+   "w": 112,
+   "h": 80,
+   "ax": 56,
+   "ay": 72,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
   "mangonel": {
+   "w": 96,
+   "h": 72,
+   "ax": 48,
+   "ay": 64,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "bombard": {
+   "w": 96,
+   "h": 72,
+   "ax": 48,
+   "ay": 64,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "yurt": {
+   "w": 96,
+   "h": 72,
+   "ax": 48,
+   "ay": 64,
+   "frames": 22,
+   "anims": {
+    "idle": {
+     "start": 0,
+     "n": 2,
+     "fps": 2.5
+    },
+    "walk": {
+     "start": 2,
+     "n": 8,
+     "fps": 10
+    },
+    "attack": {
+     "start": 10,
+     "n": 6,
+     "fps": 9
+    },
+    "die": {
+     "start": 16,
+     "n": 6,
+     "fps": 8
+    }
+   },
+   "dirs": [
+    "south",
+    "east",
+    "north"
+   ]
+  },
+  "trader": {
    "w": 96,
    "h": 72,
    "ax": 48,
@@ -441,42 +685,6 @@
     "northeast"
    ]
   },
-  "hero_ertugrul": {
-   "w": 64,
-   "h": 64,
-   "ax": 32,
-   "ay": 58,
-   "frames": 22,
-   "anims": {
-    "idle": {
-     "start": 0,
-     "n": 2,
-     "fps": 2.5
-    },
-    "walk": {
-     "start": 2,
-     "n": 8,
-     "fps": 10
-    },
-    "attack": {
-     "start": 10,
-     "n": 6,
-     "fps": 9
-    },
-    "die": {
-     "start": 16,
-     "n": 6,
-     "fps": 8
-    }
-   },
-   "dirs": [
-    "south",
-    "east",
-    "north",
-    "southeast",
-    "northeast"
-   ]
-  },
   "hero_harun": {
    "w": 64,
    "h": 64,
@@ -550,78 +758,6 @@
    ]
   },
   "hero_suleiman": {
-   "w": 64,
-   "h": 64,
-   "ax": 32,
-   "ay": 58,
-   "frames": 22,
-   "anims": {
-    "idle": {
-     "start": 0,
-     "n": 2,
-     "fps": 2.5
-    },
-    "walk": {
-     "start": 2,
-     "n": 8,
-     "fps": 10
-    },
-    "attack": {
-     "start": 10,
-     "n": 6,
-     "fps": 9
-    },
-    "die": {
-     "start": 16,
-     "n": 6,
-     "fps": 8
-    }
-   },
-   "dirs": [
-    "south",
-    "east",
-    "north",
-    "southeast",
-    "northeast"
-   ]
-  },
-  "hero_ibnTaymiyyah": {
-   "w": 64,
-   "h": 64,
-   "ax": 32,
-   "ay": 58,
-   "frames": 22,
-   "anims": {
-    "idle": {
-     "start": 0,
-     "n": 2,
-     "fps": 2.5
-    },
-    "walk": {
-     "start": 2,
-     "n": 8,
-     "fps": 10
-    },
-    "attack": {
-     "start": 10,
-     "n": 6,
-     "fps": 9
-    },
-    "die": {
-     "start": 16,
-     "n": 6,
-     "fps": 8
-    }
-   },
-   "dirs": [
-    "south",
-    "east",
-    "north",
-    "southeast",
-    "northeast"
-   ]
-  },
-  "hero_nizam": {
    "w": 64,
    "h": 64,
    "ax": 32,
@@ -799,6 +935,41 @@
    "h": 60,
    "ax": 16,
    "ay": 52,
+   "team": true
+  },
+  "armoury": {
+   "w": 84,
+   "h": 84,
+   "ax": 42,
+   "ay": 74,
+   "team": true
+  },
+  "well": {
+   "w": 32,
+   "h": 48,
+   "ax": 16,
+   "ay": 36,
+   "team": true
+  },
+  "battery": {
+   "w": 84,
+   "h": 76,
+   "ax": 42,
+   "ay": 68,
+   "team": true
+  },
+  "camp": {
+   "w": 44,
+   "h": 46,
+   "ax": 22,
+   "ay": 38,
+   "team": true
+  },
+  "market": {
+   "w": 84,
+   "h": 76,
+   "ax": 42,
+   "ay": 68,
    "team": true
   }
  },

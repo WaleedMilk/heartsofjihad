@@ -1,6 +1,7 @@
 export * from "./rng";
 export * from "./data/units";
 export * from "./data/commanders";
+export * from "./data/leaders";
 export * from "./data/points";
 export * from "./data/secrets";
 export * from "./data/world";
@@ -22,3 +23,6 @@ export * from "./systems/report";
 export * from "./bots/bot";
 export * from "./data/bots";
 export * from "./persist";
+export * from "./stats";
+export * from "./data/upgrades";
+export { hasUpgrade } from "./systems/research";

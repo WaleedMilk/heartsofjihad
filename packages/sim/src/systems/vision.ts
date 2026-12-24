@@ -2,9 +2,11 @@ import { VISION } from "../data/combat";
 import { BUILDINGS } from "../data/buildings";
 import { POINTS } from "../data/points";
 import { HERO_FX } from "../data/commanders";
-import { blocksSight, isForest, T } from "../data/terrain";
+import { blocksSight, isForest, T, type Terrain } from "../data/terrain";
+import { CAMP } from "../data/territory";
+import { ruleOf } from "../data/leaders";
 import type { Unit, World } from "../types";
-import { inStorm, stormActive } from "./events";
+import { citadelSpots, stormActive, stormCovers } from "./events";
 
 function mark(w: World, fog: Uint8Array, vx: number, vy: number, r: number, onHill: boolean, inForest: boolean): void {
   const { map } = w;
@@ -75,9 +77,10 @@ export function updateVision(w: World): void {
   for (const pt of w.points) {
     if (pt.kind === "pyramid" && pt.team >= 0) viewers.push({ team: pt.team, x: pt.x + 1, y: pt.y + 1, r: POINTS.pyramid.vision, hill: true, forest: false });
   }
-  for (const s of w.spies) viewers.push({ team: s.team, x: Math.floor(s.x), y: Math.floor(s.y), r: HERO_FX.informant.radius, hill: false, forest: false });
   // inside a sandstorm nothing sees and nothing is seen
   const stormOn = stormActive(w);
+  const safe = stormOn ? citadelSpots(w) : [];
+  const inStorm = (_w: World, x: number, y: number): boolean => stormCovers(w.storm, safe, x, y);
   for (const v of viewers) if (!stormOn || !inStorm(w, v.x, v.y)) mark(w, w.fog[v.team]!, v.x, v.y, v.r, v.hill, v.forest);
 
   if (stormOn) {
@@ -104,7 +107,7 @@ export function updateVision(w: World): void {
       const tx = Math.floor(u.x);
       const ty = Math.floor(u.y);
       if (!fog[ty * map.w + tx]) continue;
-      if (isForest(map.tiles[ty * map.w + tx]!)) {
+      if (hiddenOn(w, u, map.tiles[ty * map.w + tx]!)) {
         const near = byTeam[t]!.some((f) => Math.hypot(f.x - u.x, f.y - u.y) <= VISION.forestRevealDist);
         if (!near) continue;
       }
@@ -115,9 +118,28 @@ export function updateVision(w: World): void {
       const d = BUILDINGS[b.kind];
       let seen = false;
       for (let y = b.y; y < b.y + d.h && !seen; y++) for (let x = b.x; x < b.x + d.w; x++) if (fog[y * map.w + x]) { seen = true; break; }
+      // Umar Mukhtar's camps are only spotted from close by
+      if (seen && b.kind === "camp") seen = byTeam[t]!.some((f) => Math.hypot(f.x - (b.x + 0.5), f.y - (b.y + 0.5)) <= CAMP.revealDist) || nearOwnBuilding(w, t, b.x + 0.5, b.y + 0.5);
       if (seen) w.seenBuildings[t]!.add(b.id);
     }
   }
+}
+
+/** Forest hides anyone; a doctrine may add ground that hides its own units (Umar Mukhtar's dunes). */
+export function hiddenOn(w: World, u: Unit, tile: number): boolean {
+  if (isForest(tile)) return true;
+  const hide = ruleOf(w.ps[u.owner]?.commander, "hiddenIn", NONE);
+  return hide.includes(tile as Terrain);
+}
+const NONE: readonly Terrain[] = [];
+
+function nearOwnBuilding(w: World, team: number, x: number, y: number): boolean {
+  for (const o of w.buildings) {
+    if (o.dead || !o.built || w.ps[o.owner]!.team !== team) continue;
+    const d = BUILDINGS[o.kind];
+    if (Math.hypot(o.x + d.w / 2 - x, o.y + d.h / 2 - y) <= CAMP.revealDist + Math.max(d.w, d.h) / 2) return true;
+  }
+  return false;
 }
 
 export const unitVisibleTo = (w: World, team: number, u: Unit): boolean => w.ps[u.owner]!.team === team || w.seenUnits[team]!.has(u.id);

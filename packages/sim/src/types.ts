@@ -12,14 +12,24 @@ export type Target = { k: "u" | "b" | "n"; id: number };
 export type Order =
   | { t: "idle" }
   | { t: "move"; /** running from the enemy (the Agent's army) */ fleeing?: boolean }
-  | { t: "attack"; target: Target; auto: boolean }
+  | { t: "attack"; target: Target; auto: boolean; /** ticks an ordered unit target has been out of sight, and where it was last seen */ lost?: number; lx?: number; ly?: number }
   | { t: "build"; bid: number }
   | { t: "chop"; tx: number; ty: number; back: boolean }
   | { t: "mine"; vein: number; back: boolean }
   | { t: "torch"; tx: number; ty: number; prog: number }
   | { t: "road"; tiles: number[]; i: number }
   | { t: "garrison"; pid: number }
-  | { t: "board"; bid: number };
+  | { t: "board"; bid: number }
+  /** a tribute caravan carrying gold to an ally */
+  | { t: "tribute"; to: number }
+  /** a trade caravan walking from fx,fy to the stop at tx,ty (pays by the distance when it gets there) */
+  | { t: "trade"; fx: number; fy: number; tx: number; ty: number }
+  /** Alp Arslan's yurt train: packing up where its Citadel stood (seconds left) */
+  | { t: "pack"; left: number }
+  /** a yurt train heading for x,y (the new Citadel's top-left tile) to unpack there; `left` is -1 on the road, then seconds of unpacking left */
+  | { t: "settle"; x: number; y: number; left: number; quick: boolean };
+
+export interface Blaze { x: number; y: number; r: number; t: number; owner: number }
 
 export interface Unit {
   id: number;
@@ -51,6 +61,12 @@ export interface Unit {
   ghostT: number;
   /** seconds the healing beam stays shown (Ibn Taymiyyah) */
   healT: number;
+  /** leader power timers (seconds left): Rally the Army healing, Mamluk Charge, Embassy truce (cannot attack) */
+  regenT: number;
+  chargeT: number;
+  truceT: number;
+  /** Great Migration: seconds the yurt train takes no damage */
+  safeT: number;
   /** what this unit is inside: a capture-point id (garrison) or a boat unit id (0 = in the open) */
   inside: number;
   formation: FormationKind;
@@ -100,6 +116,8 @@ export interface Building {
   /** settlers working on it this tick */
   workers: number;
   queue: Array<{ kind: UnitKind; left: number; /** gold actually paid (hero discounts), refunded on cancel */ paid: number }>;
+  /** the upgrade an Armoury is researching (`data/upgrades.ts`) and seconds left; null when idle */
+  research: { id: string; left: number } | null;
   rally: { x: number; y: number } | null;
   /** seconds of burning left (palisades) */
   burning: number;
@@ -136,11 +154,21 @@ export interface PlayerState {
   heroDeaths: number;
   gold: number;
   wood: number;
+  /** ids of finished upgrades (`data/upgrades.ts`), in purchase order */
+  upgrades: string[];
+  /** tick from which this player may send tribute again */
+  tributeAt: number;
+  /** seconds until each of the two leader powers is ready again (empty with no leader) */
+  powerCd: number[];
+  /** seconds of Kanuni Order left: faster training */
+  kanuniT: number;
+  /** Caravanserai (Harun): seconds his caravans move and earn double */
+  caravanT: number;
   stats: { kills: number; lost: number; treesBurned: number; bridgesBurned: number; goldMined: number; woodChopped: number; commanderKills: number; ababilHits: number; razed: number; spoils: number };
 }
 
 export interface WorldEvent {
-  k: "death" | "bridge" | "sweep" | "ignite" | "fall" | "win" | "missile" | "strike" | "laser" | "floodWarn" | "flood" | "floodEnd" | "stormWarn" | "storm" | "stormEnd";
+  k: "death" | "bridge" | "sweep" | "ignite" | "fall" | "win" | "missile" | "strike" | "laser" | "power" | "shell" | "floodWarn" | "flood" | "floodEnd" | "stormWarn" | "storm" | "stormEnd";
   x: number;
   y: number;
   /** end point (laser beams) */
@@ -163,6 +191,16 @@ export type Command =
   | { t: "demolish"; owner: number; building: number }
   /** remove one queued unit from a production queue and refund it */
   | { t: "cancelTrain"; owner: number; building: number; index: number }
+  | { t: "research"; owner: number; building: number; upgrade: string }
+  | { t: "cancelResearch"; owner: number; building: number }
+  | { t: "tribute"; owner: number; to: number; amount: number }
+  /** Alp Arslan packs one of his Citadels into a yurt train, or sends yurt trains to unpack at x,y (the new Citadel's top-left tile) */
+  | { t: "pack"; owner: number; building: number }
+  /** Harun hires a soldier at once from one of his training buildings for a premium */
+  | { t: "hire"; owner: number; building: number; unit: UnitKind }
+  | { t: "settle"; owner: number; ids: number[]; x: number; y: number }
+  /** cast one of your leader's two map-wide powers (slot 0 or 1); x/y for ground powers, target = your building for building powers */
+  | { t: "power"; owner: number; slot: number; x?: number; y?: number; target?: number }
   /** resign: the player is eliminated at once */
   | { t: "surrender"; owner: number }
   /** a commander uses their ability; target is a unit/building id for targeted abilities, x/y for ground ones */
@@ -185,19 +223,15 @@ export interface CapturePoint {
   /** capture progress by the claimant team (0..1) */
   prog: number;
   claimant: number;
+  /** ruins: the one-off first-capture gold has been paid */
   looted: boolean;
+  /** the player whose unit took it (ruins pay this player while their team holds it), -1 = nobody */
+  holder: number;
   /** units garrisoned inside right now, and whether anyone ever was (a wiped-out garrison loses the point) */
   garrison: number;
   hadGarrison: boolean;
   /** per team: seconds of Ababil swarm left against them */
   swarm: number[];
-}
-
-export interface Spy {
-  team: number;
-  x: number;
-  y: number;
-  t: number;
 }
 
 /** phase: 0 waiting, 1 warning, 2 happening, 3 over (or never, `at` < 0) */
@@ -253,7 +287,6 @@ export interface World {
   /** gold left in each vein */
   veinLeft: Float32Array;
   points: CapturePoint[];
-  spies: Spy[];
   /** live Salahuddin-style auras this tick */
   auras: Array<{ team: number; x: number; y: number }>;
   /** arrow-blocking force fields this tick */
@@ -279,8 +312,12 @@ export interface World {
   endedByHost?: boolean;
   /** Regicide: losing your commander eliminates you */
   regicide: boolean;
+  /** false = the Fire match option is off: torches are refused and nothing else starts a fire */
+  fire: boolean;
   /** notable events for the post-match story (bounded) */
   moments: Moment[];
+  /** Salahuddin's Firestorm: open-ground blazes burning down (centre, radius, seconds left, caster) */
+  blazes: Blaze[];
   /** hand-made test worlds only: switch the gather/build border rules off */
   noBorders?: boolean;
   /** walkable tiles each player owns */
